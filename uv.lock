@@ -179,7 +179,7 @@ source = { editable = "." }
 dependencies = [
     { name = "platformdirs" },
     { name = "typer" },
-    { name = "tzdata", marker = "sys_platform == 'win32'" },
+    { name = "tzdata" },
 ]
 
 [package.optional-dependencies]
@@ -203,7 +203,7 @@ requires-dist = [
     { name = "platformdirs", specifier = ">=4.16" },
     { name = "pyside6-essentials", marker = "extra == 'gui'", specifier = ">=6.12.1" },
     { name = "typer", specifier = ">=0.29" },
-    { name = "tzdata", marker = "sys_platform == 'win32'", specifier = ">=2026.6" },
+    { name = "tzdata", specifier = ">=2026.6" },
 ]
 provides-extras = ["gui"]
 

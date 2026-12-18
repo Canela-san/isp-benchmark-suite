@@ -20,7 +20,8 @@ a = Analysis(
     pathex=[str(ROOT / "src")],
     # The SQL migrations and the icon travel as data files of the package.
     datas=collect_data_files("ispbench"),
-    hiddenimports=["ispbench.cli", "ispbench.gui.app", "PySide6.QtSvg"],
+    # tzdata: zoneinfo imports it by name, and PyInstaller only adds it on Windows.
+    hiddenimports=["ispbench.cli", "ispbench.gui.app", "PySide6.QtSvg", "tzdata"],
     excludes=[
         "tkinter",
         "unittest",
@@ -39,10 +40,13 @@ a = Analysis(
     ],
     noarchive=False,
 )
-# What the hooks collect and the app does not use (trim.py), checked against what stays.
+# What the hooks collect and the app does not use (trim.py), checked against what stays; on
+# Linux, the libraries that must come from the system, and what only they needed.
 a.binaries, removed_binaries = trim.split(a.binaries)
 a.datas, _ = trim.split(a.datas)
 trim.check_dependencies(a.binaries, removed_binaries)
+a.binaries, _ = trim.system_provided(a.binaries)
+a.binaries = trim.without_orphans(a.binaries)
 pyz = PYZ(a.pure)
 
 cli = EXE(

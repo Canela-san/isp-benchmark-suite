@@ -1,13 +1,22 @@
-"""What PyInstaller collects and the app does not use, removed at build time.
+"""What PyInstaller collects and the package should not carry, removed at build time.
 
-Nothing the app does depends on what leaves here, and :func:`check_dependencies` refuses a build
-where a library that stays needs one that left (a Qt plugin would otherwise stop loading silently).
+**Unused** (:data:`LEAVE_OUT`). Nothing the app does depends on it, and :func:`check_dependencies`
+refuses a build where a library that stays needs one that left (a Qt plugin would otherwise stop
+loading silently):
 
 - Platforms without a window system (framebuffer, VNC, EGLFS) and their device integrations.
 - Qt's network stack (the app's network is Python's), its TLS plugins, Kerberos and OpenSSL.
 - The GTK 3 platform theme, which drags the build machine's GTK, Pango and Cairo into the
   package; mixed with the user's own GTK they break themes. The app draws its own style (Fusion).
 - Image formats the app never reads (it only uses SVG and PNG) and Qt's own translations.
+
+**From the system**, on Linux (:data:`FROM_THE_SYSTEM`). The package is built on the oldest
+distribution it serves, so every target has these libraries at the same version or newer. They
+must come from the system because they work in pairs with libraries that always do: the bundled
+``libxkbcommon`` of Ubuntu 22.04 next to the system's ``libxkbcommon-x11`` crashed the app on exit
+on Ubuntu 26.04; ``libgbm`` goes with the Mesa drivers, ``libstdc++`` with the LLVM inside Mesa,
+fontconfig with the system's font configuration. ``packaging/linux/deb.py`` declares them, and
+:func:`without_orphans` then drops what only they needed (HarfBuzz, PNG, compression libraries).
 """
 
 from __future__ import annotations
@@ -43,8 +52,26 @@ LEAVE_OUT = tuple(
 )
 
 
+FROM_THE_SYSTEM = re.compile(
+    r"""^lib(
+        stdc\+\+ | gcc_s
+        | X11 | X11-xcb | Xau | Xdmcp | Xext | Xfixes | Xrender
+        | xcb(-[a-z0-9-]+)? | xkbcommon(-x11)?
+        | wayland-[a-z]+ | gbm | drm
+        | fontconfig | freetype
+        | (glib | gobject | gio | gmodule | gthread)-2\.0 | dbus-1
+    )\.so(\.[0-9]+)*$""",
+    re.VERBOSE,
+)
+SYSTEM_DIRS = ("/lib/", "/lib64/", "/usr/lib/", "/usr/lib64/")
+
+
 def left_out(destination: str) -> bool:
     return any(rule.search(destination) for rule in LEAVE_OUT)
+
+
+def from_the_system(destination: str) -> bool:
+    return sys.platform == "linux" and bool(FROM_THE_SYSTEM.match(Path(destination).name))
 
 
 def split(entries: Iterable[Entry]) -> tuple[list[Entry], list[Entry]]:
@@ -55,10 +82,42 @@ def split(entries: Iterable[Entry]) -> tuple[list[Entry], list[Entry]]:
     return kept, removed
 
 
+def system_provided(entries: Iterable[Entry]) -> tuple[list[Entry], list[Entry]]:
+    kept: list[Entry] = []
+    removed: list[Entry] = []
+    for entry in entries:
+        (removed if from_the_system(entry[0]) else kept).append(entry)
+    return kept, removed
+
+
+def without_orphans(entries: list[Entry]) -> list[Entry]:
+    """Drop the build machine's libraries that nothing in the package needs any more (on Linux)."""
+    if sys.platform != "linux":
+        return entries
+    kept = list(entries)
+    while True:
+        wanted = set().union(
+            *(needed(Path(source)) for _, source, kind in kept if kind in ("BINARY", "EXTENSION"))
+        )
+        orphans = [
+            e
+            for e in kept
+            if e[2] == "BINARY"
+            and e[1].startswith(SYSTEM_DIRS)
+            and "/" not in e[0]
+            and Path(e[0]).name not in wanted
+        ]
+        if not orphans:
+            return kept
+        kept = [e for e in kept if e not in orphans]
+
+
 def needed(library: Path) -> set[str]:
-    """The DT_NEEDED names of an ELF file (empty outside Linux or without readelf)."""
-    if sys.platform != "linux" or not shutil.which("readelf"):
+    """The DT_NEEDED names of an ELF file (empty outside Linux)."""
+    if sys.platform != "linux":
         return set()
+    if not shutil.which("readelf"):  # without it, every library would look unneeded
+        raise SystemExit("trim.py needs readelf (package binutils)")
     output = subprocess.run(
         ["readelf", "-d", str(library)], capture_output=True, text=True, check=False
     ).stdout

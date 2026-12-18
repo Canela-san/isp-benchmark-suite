@@ -25,7 +25,7 @@
 
 ## Instalar
 
-**Linux (Debian 12 e 13, Ubuntu 24.04 e 26.04, Pop!_OS, Mint).** A partir da primeira versão publicada, num terminal:
+**Linux (Debian 12 e 13, Ubuntu 22.04, 24.04 e 26.04, Pop!_OS, Mint).** A partir da primeira versão publicada, num terminal:
 
 ```bash
 sudo wget -qO /usr/share/keyrings/ispbench.gpg https://canela-san.github.io/isp-benchmark-suite/ispbench.gpg

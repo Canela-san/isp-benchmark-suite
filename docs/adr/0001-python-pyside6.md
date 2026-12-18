@@ -22,5 +22,5 @@ Python com PySide6 e Qt Widgets, com tema próprio em QSS e gráficos com `pyqtg
 
 - Uma linguagem só, do motor à interface; contribuidores Python entram rápido.
 - PySide6 é LGPL: o app continua MIT, e o pacote leva o Qt como biblioteca trocável.
-- O pacote fica grande (~55 MB o `.deb`), porque leva Python e Qt.
+- O pacote fica grande (~50 MB o `.deb`), porque leva Python e Qt.
 - O núcleo (`domain`, `storage`, medição, análise) não importa Qt; a linha de comando funciona sem a interface.

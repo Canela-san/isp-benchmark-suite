@@ -51,6 +51,20 @@ check_files() {
     echo "menu entry, icon, AppStream page and apt source in place"
 }
 
+check_libraries() {   # every library in the package finds what it needs on this system
+    step "libraries"
+    local lib missing bad=0
+    while IFS= read -r -d '' lib; do
+        missing=$(LD_LIBRARY_PATH=/opt/ispbench/_internal ldd "$lib" 2>/dev/null | grep 'not found' || true)
+        if [[ -n $missing ]]; then
+            printf '%s\n%s\n' "${lib#/opt/ispbench/}" "$missing"
+            bad=1
+        fi
+    done < <(find /opt/ispbench -type f \( -name '*.so' -o -name '*.so.*' \) -print0)
+    (( bad == 0 )) || return 1
+    echo "every library finds its dependencies"
+}
+
 remove() {
     step "remove"
     quiet_apt purge -y ispbench
@@ -66,6 +80,7 @@ case "${1:-}" in
         quiet_apt install -y "$2"
         rm -f /etc/apt/sources.list.d/ispbench.sources.dpkg-new
         check_files
+        check_libraries
         mv /etc/apt/sources.list.d/ispbench.sources /tmp/ispbench.sources.off
         run_app
         mv /tmp/ispbench.sources.off /etc/apt/sources.list.d/ispbench.sources

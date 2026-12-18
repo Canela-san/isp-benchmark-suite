@@ -8,7 +8,7 @@ O app deve ser instalável com `apt install`. O PySide6 não está no Ubuntu 24.
 
 ## Decisão
 
-- O `.deb` leva o app inteiro (Python, Qt e dependências) em `/opt/ispbench`, montado com `dpkg-deb` por `packaging/linux/deb.py` e construído no Ubuntu 22.04, a glibc mais antiga atendida.
+- O `.deb` leva o app com Python e Qt em `/opt/ispbench` (a pilha gráfica e as bibliotecas básicas vêm do sistema, [0009](0009-pyinstaller.md)), montado com `dpkg-deb` por `packaging/linux/deb.py` e construído no Ubuntu 22.04, a glibc mais antiga atendida.
 - Um repositório APT assinado, montado com `apt-ftparchive` por `packaging/linux/apt_repo.py` e publicado na raiz do GitHub Pages do projeto. A chave de assinatura fica no secret `APT_GPG_KEY`; a pública, em `packaging/linux/apt/ispbench.asc`.
 - O `.deb` instala também a chave e o arquivo `.sources` (deb822): quem instala um `.deb` baixado recebe as atualizações pelo sistema.
 - A instalação é a mesma do SH-Analyzer: baixar a chave e o `.sources` com `wget`, `apt update`, `apt install ispbench`.

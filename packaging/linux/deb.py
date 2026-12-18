@@ -16,8 +16,9 @@ What it installs:
   repository first asks nothing.
 
 Menu, icon and AppStream caches are refreshed by dpkg triggers: the package has no maintainer
-scripts. The dependencies are the system libraries PyInstaller leaves out on purpose (OpenGL, xcb,
-Wayland) and fontconfig; the CI checks them by installing the package in clean containers.
+scripts. The dependencies are the system libraries the package does not carry: OpenGL, X11, xcb,
+Wayland, fontconfig, GLib and libstdc++ (``packaging/pyinstaller/trim.py`` says why). The CI checks
+them by installing the package in clean containers and running ``ldd`` on every library in it.
 """
 
 from __future__ import annotations
@@ -49,13 +50,30 @@ SOURCES_FILE = PurePosixPath("/etc/apt/sources.list.d/ispbench.sources")
 
 DEPENDS = (
     "libc6 (>= 2.35)",
+    # what the package takes from the system on purpose (packaging/pyinstaller/trim.py)
+    "libstdc++6",
+    "libgcc-s1",
     "libgl1",
     "libegl1",
+    "libgbm1",
     "libdrm2",
     "libfontconfig1",
+    "libfreetype6",
+    "libglib2.0-0t64 | libglib2.0-0",
     "libdbus-1-3",
-    # xcb (X11): what Qt's platform plugin needs and PyInstaller does not bundle
+    # X11 and xcb: what Qt's platform plugin needs
+    "libx11-6",
+    "libx11-xcb1",
+    "libxext6",
+    "libxfixes3",
+    "libxrender1",
     "libxcb1",
+    "libxcb-glx0",
+    "libxcb-randr0",
+    "libxcb-render0",
+    "libxcb-shm0",
+    "libxcb-sync1",
+    "libxcb-xfixes0",
     "libxcb-cursor0",
     "libxcb-icccm4",
     "libxcb-image0",
