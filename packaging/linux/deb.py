@@ -24,27 +24,28 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import gzip
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parents[2]
 
 PACKAGE = "ispbench"
 APP_ID = "io.github.canela_san.ISPBench"
-INSTALL_DIR = Path("/opt/ispbench")
+INSTALL_DIR = PurePosixPath("/opt/ispbench")
 EXECUTABLES = ("ispbench", "ispbench-gui")
 PROJECT_URL = "https://github.com/Canela-san/isp-benchmark-suite"
 REPO_URL = "https://canela-san.github.io/isp-benchmark-suite"
 """The APT repository (the project's GitHub Pages, published by .github/workflows/apt.yml)."""
 PUBLIC_KEY = ROOT / "packaging" / "linux" / "apt" / "ispbench.asc"
-KEYRING_FILE = Path("/usr/share/keyrings/ispbench.gpg")
-SOURCES_FILE = Path("/etc/apt/sources.list.d/ispbench.sources")
+KEYRING_FILE = PurePosixPath("/usr/share/keyrings/ispbench.gpg")
+SOURCES_FILE = PurePosixPath("/etc/apt/sources.list.d/ispbench.sources")
 
 DEPENDS = (
     "libc6 (>= 2.35)",
@@ -247,6 +248,8 @@ def assemble(app_folder: Path, root: Path, version: str, key: bytes | None) -> N
         root / "usr/share/metainfo" / f"{APP_ID}.metainfo.xml", metainfo(version, _release_date())
     )
     _write(root / "usr/share/doc" / PACKAGE / "copyright", copyright_file())
+    changelog = (ROOT / "CHANGELOG.md").read_bytes()
+    _write(root / "usr/share/doc" / PACKAGE / "changelog.gz", gzip.compress(changelog, 9, mtime=0))
     conffiles = []
     if key is not None:
         _write(root / KEYRING_FILE.relative_to("/"), key)
@@ -256,11 +259,13 @@ def assemble(app_folder: Path, root: Path, version: str, key: bytes | None) -> N
     _write(root / "DEBIAN" / "control", control(version, size))
     if conffiles:
         _write(root / "DEBIAN" / "conffiles", "\n".join(conffiles) + "\n")
-    for path in [root, *root.rglob("*")]:  # owned by root; nobody else writes
+    # Owned by root, nobody else writes. Only folders and the programs run directly are
+    # executable: the libraries come from the wheels with the bit set, and need none.
+    programs = {root / INSTALL_DIR.relative_to("/") / e for e in EXECUTABLES}
+    programs |= {root / "usr/bin" / e for e in EXECUTABLES}
+    for path in [root, *root.rglob("*")]:
         if not path.is_symlink():
-            mode = path.stat().st_mode
-            executable = path.is_dir() or mode & 0o111
-            path.chmod(0o755 if executable else 0o644)
+            path.chmod(0o755 if path.is_dir() or path in programs else 0o644)
 
 
 def build(app_folder: Path, outdir: Path, version: str | None = None) -> Path:
@@ -283,8 +288,9 @@ def build(app_folder: Path, outdir: Path, version: str | None = None) -> Path:
 
 def _release_date() -> dt.date:
     """The day of the last commit (the package is reproducible), or today outside Git."""
-    stamp = int(_commit_time()) or dt.datetime.now(dt.UTC).timestamp()
-    return dt.datetime.fromtimestamp(stamp, dt.UTC).date()
+    utc = dt.timezone.utc  # noqa: UP017 (runs on the build host's python3, 3.10 on Ubuntu 22.04)
+    stamp = int(_commit_time()) or dt.datetime.now(utc).timestamp()
+    return dt.datetime.fromtimestamp(stamp, utc).date()
 
 
 def _commit_time() -> str:
