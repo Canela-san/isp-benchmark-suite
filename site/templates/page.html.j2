@@ -1,0 +1,17 @@
+{% extends "base.html.j2" %}
+{% block title %}{{ title }} · ISP Bench{% endblock %}
+{% block description %}O que o ISP Bench mede, como calcula cada número e veredicto e o que guarda.{% endblock %}
+{% block main %}
+<div class="doc">
+  <aside class="toc" aria-label="Nesta página">
+    <p class="toc-title">Nesta página</p>
+    <ol>
+      {% for id, name in sections %}<li><a href="#{{ id }}">{{ name }}</a></li>{% endfor %}
+    </ol>
+  </aside>
+  <article class="prose">
+    <h1>{{ title }}</h1>
+    {{ body }}
+  </article>
+</div>
+{% endblock %}

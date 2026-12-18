@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}ISP Bench{% endblock %}</title>
+<meta name="description" content="{% block description %}Meça e compare a qualidade da sua internet: velocidade, latência, perda e quedas, hora a hora.{% endblock %}">
+<meta name="theme-color" content="#18223A">
+<link rel="icon" href="{{ root }}favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{ root }}site.css">
+</head>
+<body>
+<a class="skip" href="#conteudo">Pular para o conteúdo</a>
+<header class="top">
+  <nav class="bar" aria-label="Principal">
+    <a class="lockup" href="{{ root }}" aria-label="ispbench, página inicial">
+      <svg viewBox="0 0 256 256" aria-hidden="true"><rect width="256" height="256" rx="56" fill="#FFC21A"/><path d="M60 182L106 120L146 150L190 80" fill="none" stroke="#18223A" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/><circle cx="60" cy="182" r="16" fill="#18223A"/><circle cx="106" cy="120" r="16" fill="#18223A"/><circle cx="146" cy="150" r="16" fill="#18223A"/><circle cx="190" cy="80" r="20" fill="#FFC21A" stroke="#18223A" stroke-width="12"/></svg>
+      <span class="wordmark">ispbench</span>
+    </a>
+    <ul class="links">
+      <li><a href="{{ root }}metodologia/">Como medimos</a></li>
+      <li><a href="{{ root }}#instalar">Instalar</a></li>
+      <li><a href="{{ repository }}">GitHub</a></li>
+    </ul>
+  </nav>
+</header>
+<main id="conteudo">
+{% block main %}{% endblock %}
+</main>
+<footer class="foot">
+  <div class="foot-inner">
+    <p>ISP Bench {{ version }}, software livre com licença MIT. Metodologia versão {{ method_version }}.</p>
+    <ul class="foot-links">
+      <li><a href="{{ root }}metodologia/">Como medimos</a></li>
+      <li><a href="{{ repository }}">Código no GitHub</a></li>
+      <li><a href="{{ repository }}/issues">Relatar um problema</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>

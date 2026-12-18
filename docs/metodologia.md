@@ -1,0 +1,127 @@
+# Como o ISP Bench mede
+
+Esta página explica o que o ISP Bench mede, como transforma as medições em números e veredictos e o que ele guarda. É a versão 1 da metodologia. Cada medição gravada leva o número da versão com que foi feita, e o app avisa quando uma comparação mistura versões.
+
+## O que é uma medição
+
+Uma medição é uma sequência de testes feita de uma vez, sempre na mesma ordem e com a mesma duração. Ela pertence a um **cenário**: a combinação que você quer avaliar, como "Operadora X, plano de 500 Mega, Wi-Fi 6E na sala". Tudo o que o app conclui vem de várias medições de um cenário, nunca de uma só.
+
+Há três perfis:
+
+| Perfil | Duração | O que faz |
+|---|---|---|
+| Rápido | cerca de 1 minuto | 10 s de latência com a rede parada e 10 s de velocidade em cada sentido |
+| Padrão | cerca de 4 minutos | 3 min de latência, 15 s de velocidade em cada sentido, DNS, abertura de sites e rota |
+| Estabilidade | de 15 a 60 minutos | latência o tempo todo para achar quedas e picos, rota no começo e no fim, velocidade no fim |
+
+O perfil Padrão é a unidade das campanhas agendadas: é o que dá números comparáveis de um dia para o outro.
+
+## As fases
+
+1. **Preparação.** O app lê o contexto da conexão (cabo ou Wi-Fi, banda, canal e sinal do Wi-Fi, VPN, tráfego de outros programas), descobre o roteador e o primeiro equipamento da operadora pelos primeiros saltos da rota, escolhe o servidor do teste de velocidade e confere se o IPv6 funciona.
+2. **Latência com a rede parada.** Uma sonda por segundo para cada destino.
+3. **Velocidade.** Download e depois upload. Enquanto isso, cinco sondas por segundo vão para o roteador e para a Cloudflare: é a latência sob carga.
+4. **DNS e sites.** Dez consultas de DNS ao servidor do sistema e ao da Cloudflare, e cinco aberturas de página (o tempo até o primeiro byte por HTTPS).
+5. **Rota.** O caminho até os destinos de referência, salto a salto.
+
+Se você cancelar no meio, o que foi medido até ali fica guardado, marcado como cancelado.
+
+## Os destinos
+
+| Destino | Para quê |
+|---|---|
+| Seu roteador | Separa problema do Wi-Fi ou do cabo de problema da operadora |
+| Primeiro equipamento da operadora | A primeira parada pública depois do roteador |
+| Cloudflare, Google e Quad9 | Referências: a "latência" do app é a mediana delas |
+| NIC.br | Um destino brasileiro neutro |
+| Data center da AWS em São Paulo | Onde muitos serviços brasileiros rodam |
+| Servidores da Steam em São Paulo | Jogos online |
+| AWS nos EUA (Virgínia) | Uma referência internacional |
+| DNS do sistema e da Cloudflare | Quanto tempo leva para achar um endereço |
+| Google e Cloudflare por HTTPS | O tempo de abrir uma página |
+
+A lista completa, com os endereços e as sondas de cada destino, fica no catálogo do app (`src/ispbench/data/targets.toml`). Uma mudança no catálogo muda a versão dele, que também vai gravada em cada medição.
+
+## As sondas
+
+- **ICMP (ping)** é a sonda principal. No Linux o app usa o ping sem privilégio do próprio sistema e o horário de chegada que o kernel marca. No Windows, a API de ping do sistema.
+- **TCP** mede o tempo de abrir uma conexão. Serve quando o ICMP não está disponível e para conferir o ICMP: muitos destinos limitam o ping, e uma perda que só o ICMP mostra é limitação do destino, não defeito da sua conexão. O app marca esses casos e não os conta como perda.
+- Uma sonda sem resposta em 2 segundos é uma **perda**. Uma perda nunca vira 0 ms, e um teste que falhou nunca vira 0 Mbps: o app guarda que falhou e por quê.
+
+## Os números
+
+| Número | Como é calculado |
+|---|---|
+| Latência | Mediana do tempo de ida e volta com a rede parada |
+| p95 | O tempo que 95% das sondas não passaram: mostra os picos |
+| Jitter | Média da diferença entre duas respostas seguidas |
+| Perda | Sondas sem resposta, em porcentagem de todas as enviadas |
+| Download e upload | Mediana da vazão medida a cada 250 ms, depois de 2 s de aquecimento, em 6 conexões |
+| Bufferbloat | Quanto a latência até a Cloudflare sobe com a rede ocupada, comparada com a rede parada |
+| Queda | Todos os destinos de referência sem resposta por 5 segundos ou mais |
+
+A nota de bufferbloat vai de A a F: A abaixo de 5 ms, B abaixo de 30, C abaixo de 60, D abaixo de 200 e F acima.
+
+O teste de velocidade usa a Cloudflare. O app também sabe usar o NDT7 do M-Lab, que é aberto e usado em pesquisa, mas o M-Lab publica cada resultado junto com o IP de quem testou. Por isso ele só roda depois que você concorda com isso.
+
+## O que o app observa
+
+Cada medição leva observações quando algo pode ter afetado o resultado:
+
+- outro programa usando a internet durante a medição;
+- VPN ligada;
+- o computador estava em outro meio (cabo, Wi-Fi) ou em outra banda de Wi-Fi do que o cenário diz;
+- a conexão mudou no meio da medição;
+- o destino limitou o ping;
+- o teste de velocidade falhou;
+- houve queda.
+
+As observações não apagam nada: aparecem junto dos números para você decidir.
+
+## Veredictos
+
+O app diz, para cada uso, se a conexão está **Ótima**, **Boa**, **Regular** ou **Ruim**: navegação, vídeo em 4K, chamadas de vídeo, jogos online e trabalho remoto. Também dá um veredicto para tipos de jogo (tiro competitivo, MOBA, MMO, jogo na nuvem) e de chamada (voz, vídeo em grupo, compartilhar a tela).
+
+- Cada uso tem critérios com limites, e o veredicto é o do pior critério. O app sempre diz qual critério decidiu, por exemplo "Regular para jogos online: perda de 2,1%".
+- Os limites e as fontes de cada um ficam em `src/ispbench/data/thresholds.toml`. Eles são aplicados na hora de mostrar: mudar um limite não muda nenhuma medição gravada.
+- Velocidade conta pelos piores momentos (o percentil 10 entre as medições), porque é neles que a conexão atrapalha.
+- Quando um período do dia é pior que o conjunto, o veredicto diz qual, por exemplo "à noite, ruim".
+- Com menos de 10 medições, o veredicto leva o aviso "poucos dados".
+
+**Nota de chamada.** A nota de 1 a 5 vem do E-model (ITU-T G.107), na forma simplificada de Cole e Rosenbluth. O atraso de uma ponta à outra é metade da latência, mais duas vezes o jitter (o que o programa de chamada segura de reserva) e mais 20 ms do codec. A perda usa os valores de um codec de voz comum com recuperação de perdas. A nota é calculada com a rede parada e também com a rede ocupada enviando, que é o que acontece quando alguém sobe um arquivo durante a chamada.
+
+**Tipo de NAT.** Para jogos, o app pergunta a dois servidores STUN que endereço e porta eles veem. Mesma porta nos dois é um NAT que facilita (cone); portas diferentes é um NAT estrito (simétrico), o que mais atrapalha jogos com outras pessoas. O endereço público que os servidores devolvem só existe na memória durante o teste e nunca é gravado.
+
+## Comparar dois cenários
+
+- **A unidade é a medição, não a sonda.** As sondas de uma mesma medição não são independentes: tratar 1.800 pings como 1.800 observações daria uma certeza falsa.
+- Para cada número, o app compara as medianas das medições de A e de B e calcula um intervalo de confiança de 95% para a diferença, reamostrando as medições (bootstrap, 2.000 reamostras, sempre com a mesma semente: os mesmos dados dão sempre o mesmo resultado).
+- A conclusão sai em palavras:
+  - **A é melhor** ou **B é melhor**: o intervalo não passa pelo zero e a diferença é grande o bastante para notar;
+  - **Sem diferença relevante**: o intervalo inteiro fica dentro do que não dá para notar;
+  - **Inconclusivo**: ainda não dá para dizer;
+  - **Poucos dados**: menos de 5 medições em um dos dois.
+- "Grande o bastante para notar" é 10% da velocidade de A, 5 ms de latência, 2 ms de jitter, 0,5 ponto de perda e 10 ms de bufferbloat.
+- A hora do dia muda muito a internet. Quando A e B foram medidos em horários diferentes, a comparação avisa e compara também período por período: madrugada (0h às 6h), manhã (6h às 12h), tarde (12h às 18h) e noite (18h às 24h).
+
+## Indicadores no estilo da Anatel
+
+A regulamentação da banda larga fixa pede que, das 10h às 22h, a velocidade instantânea chegue a pelo menos 40% da contratada em 95% das medições, e que a média do mês chegue a 80%. Quando o cenário tem a velocidade do plano, o app calcula esses dois números com as suas medições, mês a mês, a partir de 10 medições no mês.
+
+**Não é uma medição oficial**: a oficial é feita por entidade credenciada pela Anatel. Serve como registro para conversar com a operadora ou abrir uma reclamação. Confira a regulamentação em vigor antes de se apoiar nas porcentagens.
+
+## Seus dados
+
+- Tudo fica no seu computador, num banco SQLite na pasta de dados do app. Não há conta nem servidor do ISP Bench.
+- O IP público nunca é gravado.
+- O nome e o identificador da rede Wi-Fi (SSID e BSSID) ficam numa tabela separada e nunca saem do computador: exportar um arquivo `.ispbench`, CSV ou JSON não os leva.
+- Ao exportar, os primeiros saltos públicos da rota perdem o endereço, porque eles podem apontar a região onde você mora. Os tempos ficam.
+- Um arquivo `.ispbench` recebido de outra pessoa é conferido antes de entrar: um arquivo modificado ou que não seja do ISP Bench é recusado inteiro.
+
+## Medições da ferramenta antiga
+
+As medições importadas da primeira versão do projeto (scripts em bash) são da versão 0 da metodologia. Elas guardavam a média do ping em vez da mediana, não mediam jitter nem latência sob carga e usavam o speedtest-cli. O app mostra esses números marcados como aproximados e avisa quando uma comparação mistura as duas versões.
+
+## Formato dos dados
+
+Cada medição exportada em JSON segue o esquema publicado em [`/schemas/run.v1.schema.json`](../schemas/run.v1.schema.json).

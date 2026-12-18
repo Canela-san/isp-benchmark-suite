@@ -12,22 +12,29 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SVG = ROOT / "src" / "ispbench" / "gui" / "resources" / "icon.svg"
+SMALL_SVG = SVG.with_name("icon-small.svg")
+"""Thicker line and no ring, drawn for 24 px and below, where the full icon turns to mush."""
+SMALL_MAX = 24
 ICO_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 
 
-def render_pngs(sizes: tuple[int, ...], svg: Path = SVG) -> dict[int, bytes]:
-    """PNG bytes of the icon, square, for each size in pixels."""
+def render_pngs(sizes: tuple[int, ...], svg: Path | None = None) -> dict[int, bytes]:
+    """PNG bytes of the icon, square, for each size in pixels. Without ``svg``, the small
+    drawing is used up to 24 px and the full one above."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
     from PySide6.QtGui import QGuiApplication, QImage, QPainter
     from PySide6.QtSvg import QSvgRenderer
 
     _app = QGuiApplication.instance() or QGuiApplication(["icons"])
-    renderer = QSvgRenderer(str(svg))
-    if not renderer.isValid():
-        raise SystemExit(f"SVG inválido: {svg}")
+    renderers = {}
+    for path in {svg or SVG, svg or SMALL_SVG}:
+        renderers[path] = QSvgRenderer(str(path))
+        if not renderers[path].isValid():
+            raise SystemExit(f"SVG inválido: {path}")
     result = {}
     for size in sizes:
+        renderer = renderers[svg or (SMALL_SVG if size <= SMALL_MAX else SVG)]
         image = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
         image.fill(Qt.GlobalColor.transparent)
         painter = QPainter(image)

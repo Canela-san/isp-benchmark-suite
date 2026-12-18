@@ -1,0 +1,83 @@
+{% extends "base.html.j2" %}
+{% block main %}
+<section class="hero">
+  <div class="hero-text">
+    <h1>Cada ponto é uma medição. Veja o seu dia inteiro.</h1>
+    <p class="lede">O ISP Bench mede velocidade, latência e perda em horários marcados e mostra em que horas a sua internet piora. Com ele você compara operadoras, planos, Wi-Fi e cabo, e guarda um registro para quando precisar reclamar.</p>
+    <div class="actions">
+      <a class="button primary" href="#instalar">Instalar no Linux</a>
+      <a class="button secondary" href="#windows">Windows</a>
+    </div>
+  </div>
+  <figure class="week" aria-labelledby="week-caption">
+    <figcaption class="week-title">Sua semana, hora a hora</figcaption>
+    <div class="week-body">
+      <ol class="days" aria-hidden="true">
+        {% for day in ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"] %}<li>{{ day }}</li>{% endfor %}
+      </ol>
+      <div class="dots" role="img" aria-label="Exemplo: uma semana de medições, com a noite e o fim de semana mais apagados">
+        {% for row in week %}{% set day = loop.index0 %}{% for level in row %}<i style="--o:{{ level }};--c:{{ loop.index0 }}"></i>{% endfor %}{% endfor %}
+      </div>
+    </div>
+    <ol class="hours" aria-hidden="true"><li>0h</li><li>6h</li><li>12h</li><li>18h</li></ol>
+    <p class="week-note" id="week-caption">Ponto mais apagado: conexão pior naquela hora. Este é um exemplo; o app mostra a sua.</p>
+  </figure>
+</section>
+
+<section class="band">
+  <h2>O que você descobre</h2>
+  <div class="findings">
+    <div class="finding">
+      <h3>Em que horas a internet piora</h3>
+      <p>Medições agendadas ao longo da semana mostram cada hora do dia. Fica claro se o problema é à noite, no fim de semana ou o tempo todo.</p>
+    </div>
+    <div class="finding">
+      <h3>Se ela serve para o que você faz</h3>
+      <p>Vídeo em 4K, chamadas, jogos e trabalho remoto recebem um veredicto de ótimo a ruim, sempre dizendo o que pesou: “Regular para jogos: perda de 2,1% à noite”.</p>
+    </div>
+    <div class="finding">
+      <h3>Qual opção é melhor</h3>
+      <p>Compare operadoras, planos, Wi-Fi 5, Wi-Fi 6E e cabo. A conclusão vem em palavras, com a margem de erro, e o app avisa quando ainda faltam medições para concluir.</p>
+    </div>
+    <div class="finding">
+      <h3>Se a operadora entrega o contratado</h3>
+      <p>Indicadores no estilo dos da Anatel, mês a mês, e um relatório em HTML que abre em qualquer navegador para anexar numa reclamação.</p>
+    </div>
+  </div>
+</section>
+
+<section class="install" id="instalar">
+  <h2>Instalar</h2>
+  <div class="install-grid">
+    <div class="linux">
+      <h3>Linux</h3>
+      <p>Debian 12 e 13, Ubuntu 22.04, 24.04 e 26.04 e os sistemas baseados neles, como Linux Mint e Pop!_OS. Cole no terminal:</p>
+      <pre class="commands"><code>{% for command in commands %}{{ command }}
+{% endfor %}</code></pre>
+      <p class="fine">As versões novas chegam pelo atualizador do sistema, junto com os outros programas.</p>
+    </div>
+    <div id="windows">
+      <h3>Windows</h3>
+      <p>O ISP Bench vai chegar pela Microsoft Store, para o Windows 10 e 11. O pacote de cada versão já fica nas <a href="{{ releases }}">releases do GitHub</a>, para quem quer testar.</p>
+    </div>
+    <div>
+      <h3>Linha de comando</h3>
+      <p>Tudo o que o app faz também funciona no terminal:</p>
+      <pre class="commands"><code>ispbench run --profile standard
+ispbench compare "Casa · Wi-Fi 6E" "Casa · cabo"
+ispbench report relatorio.html</code></pre>
+    </div>
+  </div>
+</section>
+
+<section class="privacy">
+  <h2>Seus dados ficam com você</h2>
+  <ul class="plain">
+    <li>As medições ficam no seu computador. Não há conta nem servidor do ISP Bench.</li>
+    <li>O seu IP público nunca é gravado, e o nome da sua rede Wi-Fi nunca sai do computador, nem quando você exporta os dados.</li>
+    <li>O teste do M-Lab, que publica o IP de quem testa, só roda se você concordar.</li>
+    <li>Este site não usa cookies, contadores nem fontes de outros servidores.</li>
+  </ul>
+  <p><a class="more" href="metodologia/">Como o ISP Bench mede, em detalhes</a></p>
+</section>
+{% endblock %}
