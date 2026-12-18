@@ -14,6 +14,8 @@ Um aplicativo para Linux e Windows que mede a qualidade da sua internet e da sua
 
 O leigo é quem define o padrão: tudo tem que funcionar sem terminal. O técnico ganha atalhos, mas nunca às custas da clareza para o leigo.
 
+Depois da 1.0, o app cresce para atender também gamers, quem trabalha de casa, famílias, quem vai reclamar, pequenas empresas e provedores regionais. As ferramentas de cada grupo estão no [capítulo 11](11-expansao.md).
+
 ## 2.3 Perguntas que o app responde
 
 1. A minha internet entrega o que eu pago? Em que horários não entrega?

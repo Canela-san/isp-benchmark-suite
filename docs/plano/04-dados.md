@@ -76,7 +76,7 @@ CREATE TABLE run (
     campaign_id     TEXT REFERENCES campaign(id),
     title           TEXT,                       -- opcional: "depois de trocar o canal"
     notes           TEXT NOT NULL DEFAULT '',
-    profile         TEXT NOT NULL,              -- quick | standard | stability | lan
+    profile         TEXT NOT NULL,              -- quick | standard | stability | lan | legacy
     trigger         TEXT NOT NULL,              -- manual | scheduled | imported
     status          TEXT NOT NULL,              -- ok | partial | failed | cancelled
     started_at      TEXT NOT NULL,              -- UTC
@@ -152,6 +152,7 @@ CREATE TABLE throughput_test (
     streams         INTEGER,
     duration_s      REAL,
     bytes           INTEGER,
+    mbps_mean       REAL,                       -- média do teste inteiro
     mbps_p50        REAL,
     mbps_p90        REAL,
     status          TEXT NOT NULL,
@@ -238,26 +239,34 @@ Exemplo de medição em JSON, encurtado:
 
 ## 4.8 Importação dos dados antigos
 
-Um comando (`ispbench import-legacy datasets/*.jsonl`) e uma tela no app importam os 17 registros atuais. A tela mostra o mapeamento abaixo e deixa você corrigir títulos e campos antes de confirmar.
+Um comando (`ispbench import-legacy ARQUIVOS.jsonl`) e uma tela no app importam as medições da ferramenta antiga: 182 em 9 arquivos na máquina de medição. A tela mostra o que vai ser criado e deixa você corrigir títulos e campos antes de confirmar.
 
-| Arquivo antigo | Cenário criado (editável) | Campos preenchidos |
-|---|---|---|
-| `Dataset_Claro_<cidade>_Coaxial` | "Claro · Cabo coaxial · Cabo de rede" | operadora Claro, acesso `cable`, meio `ethernet`, link 1000 Mbps |
-| `Dataset_2G` | "Claro · Wi-Fi 2,4 GHz" | meio `wifi`, banda 2,4 |
-| `Dataset_5G` | "Claro · Wi-Fi 5 GHz" | meio `wifi`, banda 5 |
-| `Dataset_wifi6` | "Claro · Wi-Fi 6" | meio `wifi`, padrão `wifi6`, banda desconhecida |
+**Cada arquivo `Dataset_<rótulo>.jsonl` vira um cenário.** O título sugerido é o rótulo com espaços no lugar de `_` e `-`. Os campos são preenchidos só quando o dado não deixa dúvida:
 
-Regras de conversão:
+| De onde | Campo do cenário |
+|---|---|
+| `speedtest.client.isp` mais frequente no arquivo ("Claro NET") | operadora |
+| nome da interface: `wl…` é Wi-Fi, `en…` e `eth…` são cabo | meio |
+| palavra `2G` ou `5G` no rótulo, com interface Wi-Fi | banda de 2,4 ou 5 GHz |
+| palavra `wifi6` ou `wifi6e` no rótulo | padrão do Wi-Fi |
+| palavra `coaxial` ou `fibra` no rótulo | tecnologia de acesso |
+
+O que não dá para deduzir fica vazio: um rótulo como `6G` pode ser a banda de 6 GHz ou o nome de um plano, então a banda fica para você preencher.
+
 
 - **Horário:** o horário local vira UTC usando `America/Sao_Paulo`. Os próprios dados confirmam o fuso: a execução das `18-10-11` locais tem o speedtest carimbado `21:10:12Z`.
 - **Operadora dos cenários de Wi-Fi:** vem do `speedtest.client.isp` ("Claro NET").
 - **Speedtest `{}`** vira um teste de vazão com estado `failed`, e não 0 Mbps.
+- **Speedtest bem-sucedido:** o número do `speedtest-cli` é uma média do teste inteiro, então vai para `mbps_mean`; `mbps_p50` e `mbps_p90` ficam vazios. O provedor é `ookla`, cujos servidores o `speedtest-cli` usa.
+- **Alvo gravado como `null`** não vira série; a medição fica `partial` e o alvo é anotado no contexto.
+- **Velocidade do link 0** fica vazia (desconhecida).
 - **Riot e Valve** viram séries com `received = 0`, estatísticas vazias e a marca `icmp_unreachable`.
 - **NIC.br** recebe a marca `icmp_rate_limit_suspected`.
 - **MTR** vira `route_trace` + `route_hop`.
-- **Ping:** só os resumos existem (não há sondas individuais) e o jitter fica vazio, porque o `mdev` não é jitter.
-- **Descartados:** IP, coordenadas, nome da máquina e a nota da operadora no Ookla.
-- **Marcação:** `trigger = imported`, `origin = legacy`, `method_version = 0`. Ao comparar dados antigos com novos, o app avisa que a forma de medir era outra.
+- **Ping:** só os resumos existem (não há sondas individuais). O `mdev` do `ping` é o desvio padrão, então vai para `rtt_stdev_ms`; o jitter fica vazio, porque o `mdev` não é jitter.
+- **Descartados:** IP, coordenadas, nome da máquina, a nota da operadora no Ookla e a distância até o servidor (que, junto com a posição do servidor, aponta onde você estava).
+- **Importar de novo não duplica:** os IDs dos cenários e das medições importadas são derivados do rótulo e do horário de cada registro.
+- **Marcação:** `profile = legacy`, `trigger = imported`, `origin = legacy`, `method_version = 0`. Ao comparar dados antigos com novos, o app avisa que a forma de medir era outra.
 - Os MasterLogs `.md` não são importados: eram derivados dos mesmos dados.
 
 ## 4.9 As quatro versões do projeto

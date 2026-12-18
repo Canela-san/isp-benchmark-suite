@@ -6,9 +6,9 @@
 
 Hoje o projeto é um script Bash que roda `ping`, `mtr` e `speedtest-cli` e acumula os resultados em arquivos JSONL e Markdown, mais um script Python que gera três gráficos. A ideia é boa e os alvos foram escolhidos com critério. O formato dos dados, porém, não consegue responder às perguntas que o projeto quer responder:
 
-- **"A operadora A é melhor que a B?" e "o Wi-Fi 6E é melhor que o Wi-Fi 5?" caem no mesmo campo** (`isp`), sem título, sem descrição e sem nenhum dado do Wi-Fi: a velocidade do link é 0 em todas as 13 medições por Wi-Fi.
-- **Dois dos oito alvos nunca responderam** (100% de perda em 17 de 17 execuções), e um terceiro mostra perda que vem de limitação de ping no destino, não da sua rede.
-- **O servidor do speedtest muda a cada execução:** 13 servidores diferentes em 15 testes bem-sucedidos.
+- **"A operadora A é melhor que a B?" e "o Wi-Fi 6E é melhor que o Wi-Fi 5?" caem no mesmo campo** (`isp`), sem título, sem descrição e sem nenhum dado do Wi-Fi: a velocidade do link é 0 em todas as 120 medições por Wi-Fi.
+- **Dois dos oito alvos nunca responderam** (100% de perda em 182 de 182 execuções), e um terceiro mostra perda que vem de limitação de ping no destino, não da sua rede.
+- **O servidor do speedtest muda a cada execução:** 69 servidores diferentes em 170 testes bem-sucedidos.
 - **O repositório é público e os datasets incluem o seu IP público, coordenadas aproximadas e o nome da máquina.**
 
 A proposta é refazer o projeto como um aplicativo desktop em **Python com PySide6 (Qt 6)**, apoiado numa biblioteca de medição própria que roda igual no Linux e no Windows. Os dados vão para um banco **SQLite** organizado em **cenários com título e descrição**. A metodologia fica documentada e versionada, e a distribuição sai por **repositório APT** e **Microsoft Store**.
@@ -27,6 +27,7 @@ A proposta é refazer o projeto como um aplicativo desktop em **Python com PySid
 | Linux | `.deb` com Qt embutido num repositório APT próprio e assinado na 1.0; Debian oficial como objetivo seguinte | [cap. 7](07-distribuicao.md) |
 | Windows | MSIX na Microsoft Store (conta individual gratuita; a Store assina e atualiza) | [cap. 7](07-distribuicao.md#74-windows-microsoft-store) |
 | Agendamento | timers do systemd e Agendador de Tarefas, criados pelo app; nada fica rodando sem medição | [cap. 5](05-arquitetura.md#53-agendamento) |
+| Crescimento | diagnóstico guiado e veredictos de jogos e chamadas já na 1.0; depois, versões 1.x com ferramentas para técnicos, casa, consumidores, empresas e integrações | [cap. 11](11-expansao.md) |
 
 ## Capítulos
 
@@ -40,6 +41,7 @@ A proposta é refazer o projeto como um aplicativo desktop em **Python com PySid
 8. [Qualidade de engenharia](08-engenharia.md): convenções, testes, CI, documentação, segurança
 9. [Roteiro](09-roteiro.md): fases, critérios de pronto, o que cortar se precisar
 10. [Riscos e decisões em aberto](10-riscos-e-decisoes.md): o que pode dar errado e o que depende de você
+11. [Expansão](11-expansao.md): ferramentas novas para gamers, trabalho remoto, famílias, consumidores, técnicos e empresas, e em que versão cada uma entra
 
 ## Por onde começar a leitura
 

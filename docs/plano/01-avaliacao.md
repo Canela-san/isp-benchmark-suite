@@ -2,6 +2,8 @@
 
 Esta avaliação cobre o código (`net_analyzer.sh`, `analise_redes.py`), os dados (`datasets/`, `relatórios/`), a documentação e o histórico do Git até o commit `7643be4`. Os números citados vêm dos 17 registros que estão hoje nos quatro arquivos `.jsonl`.
 
+> **Dados mais novos, que estavam só na máquina de medição.** Depois desta avaliação apareceram mais 165 medições ainda sem commit, num total de 182 em 9 arquivos e com outras duas redes. Elas confirmam tudo o que está abaixo: Riot e Valve com 100% de perda em 182 de 182 execuções; velocidade do link 0 em todas as 120 medições por Wi-Fi; 69 servidores de speedtest diferentes em 170 testes que deram certo, e 12 falhas gravadas como `{}`; perda do NIC.br entre 0,6% e 68%. E há um problema novo: alguns alvos foram gravados como `null`, sem nenhum dado. Esses arquivos também saíram do repositório e estão no backup local.
+
 ## 1.1 O que está bom e deve ser mantido
 
 - **A escolha dos alvos tem critério.** DNS anycast como referência, NIC.br para o tráfego nacional, servidores de jogos, nuvem em São Paulo e nos EUA. A seção "Metodologia de Teste de Alvos" do README é a melhor parte do projeto e vira base da documentação de metodologia.
@@ -106,5 +108,5 @@ Remendar o Bash não leva aonde você quer chegar. Ele não roda no Windows, o p
 |---|---|
 | Critérios de escolha dos alvos e o texto de metodologia do README | `net_analyzer.sh` e `analise_redes.py` (vão para `legacy/` e depois saem) |
 | Detecção de link físico, agora também para Wi-Fi | MasterLogs em Markdown (relatórios passam a ser gerados sob demanda) |
-| Os 17 registros, importados para o formato novo e sem dados pessoais | Os arquivos `.jsonl` (depois de importados) |
+| As medições antigas, importadas para o formato novo e sem dados pessoais | Os arquivos `.jsonl` (depois de importados) |
 | Ideia de medir em horários distribuídos (o crontab do README) | Instalação de dependências com `sudo` dentro do script |

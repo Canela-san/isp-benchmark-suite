@@ -16,6 +16,8 @@
 | R10 | Pacote grande (100–150 MB com o Qt) | certa | baixo | excluir módulos do Qt que não são usados (WebEngine, 3D, multimídia); comparar com `pyside6-deploy` |
 | R11 | Limites dos veredictos parecerem arbitrários | média | médio | documentados com fonte (ex.: ITU-T G.114 para voz), ajustáveis nas configurações, calibrados com os dados do beta |
 | R12 | Regra da Anatel mudar | baixa | baixo | conferir o regulamento antes de cada lançamento; percentuais num arquivo de configuração, não no código |
+| R13 | As ferramentas novas tirarem o foco da 1.0 | alta | alto | só três entram na 1.0, todas sobre peças que a 1.0 já constrói; o resto vai para versões 1.x com tema ([11.13](11-expansao.md#1113-prioridade-e-versões)) |
+| R14 | O diagnóstico guiado culpar o trecho errado | média | alto | árvore de decisão versionada e testada na rede simulada; "provavelmente" quando a evidência é fraca; os números que levaram à conclusão sempre visíveis |
 
 ## 10.2 Decisões em aberto
 
@@ -31,6 +33,7 @@ Estas dependem de você. As recomendações já estão refletidas no resto do pl
 | D6 | Provedor padrão de velocidade | Cloudflare; M-Lab só com consentimento | precisão, servidor estável entre medições e privacidade | capítulo 3 |
 | D7 | Sistemas suportados na 1.0 | Debian 12/13, Ubuntu 24.04/26.04, Windows 10 22H2/11 | define a matriz de build e de testes | capítulo 7 |
 | D8 | Plano contratado nos testes de abril | **preciso que você informe** | sem ele os cenários importados não calculam "% do plano" | capítulo 4 |
+| D9 | Ordem das versões 1.x | Ferramentas → Casa → Consumidor e empresas → Integrações | define o que chega primeiro depois da 1.0; pode mudar com o retorno do beta | capítulos 9 e 11 |
 
 ## 10.3 O que fica a critério de quem implementar
 

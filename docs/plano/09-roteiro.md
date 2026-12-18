@@ -40,7 +40,7 @@ Tamanho relativo de cada fase: **P** (pequena), **M** (média), **G** (grande). 
 - **Esqueleto empacotado:** `ispbench --version`, `ispbench doctor` (verifica ICMP sem privilégio, ferramentas de Wi-Fi, pasta de dados) e uma janela PySide6 vazia, gerados como `.deb` e MSIX pelo CI e instalados em Debian/Ubuntu limpos e num Windows limpo. Comparar PyInstaller e `pyside6-deploy`. Testar uma tarefa do Agendador chamando o *alias* do MSIX.
 - ADRs 1 a 7 escritos.
 
-**Pronto quando:** CI verde nos dois sistemas; `ispbench import-legacy` importa os 17 registros seguindo as regras do capítulo 4; o esqueleto instala, abre e é executado pelo agendador no Linux e no Windows.
+**Pronto quando:** CI verde nos dois sistemas; `ispbench import-legacy` importa as 182 medições antigas seguindo as regras do capítulo 4; o esqueleto instala, abre e é executado pelo agendador no Linux e no Windows.
 
 ## Fase 2 — Motor de medição e linha de comando
 
@@ -48,6 +48,7 @@ Tamanho relativo de cada fase: **P** (pequena), **M** (média), **G** (grande). 
 
 - Sondas: ICMP (Linux e Windows), TCP, DNS, HTTPS, rota.
 - Contexto: interfaces, gateway, Wi-Fi (Linux e Windows, com a permissão de localização), tráfego de fundo, VPN.
+- Conexão por dentro: IPv6, CGNAT e NAT duplo ([11.3](11-expansao.md#conexão-por-dentro)).
 - Teste de velocidade: Cloudflare e a interface comum de provedores; NDT7 como opcional.
 - Runner: fases, perfis Rápido, Padrão e Estabilidade, trava, eventos de progresso, detecção de quedas, marcas de medição suspeita.
 - Linha de comando: `scenario`, `run`, `history`, `export`, `doctor`.
@@ -63,6 +64,7 @@ A partir daqui o projeto já é útil para quem usa terminal. Vale lançar uma `
 **Tamanho:** M
 
 - Estatística, veredictos por uso, nota de bufferbloat, indicadores no estilo Anatel.
+- Veredictos de jogos e de chamadas, com a nota de chamada e o tipo de NAT ([11.5](11-expansao.md#prontidão-para-jogos) e [11.6](11-expansao.md#prontidão-para-chamadas)).
 - Comparação com bootstrap, por período do dia, com os veredictos em palavras.
 - Exportação `.ispbench`, CSV e JSON (com JSON Schema); importação com as proteções do [capítulo 8](08-engenharia.md#88-segurança).
 - Relatório HTML.
@@ -76,6 +78,7 @@ A partir daqui o projeto já é útil para quem usa terminal. Vale lançar uma `
 
 - Protótipo visual das telas Início, Medindo e Comparar; fechar tokens, tema e ícone a partir dele.
 - Assistente de primeiro uso, Início, Medindo, Resultado, Cenários, Histórico e detalhe, Comparar, Configurações.
+- Diagnóstico guiado: o botão **Está lento agora** na tela inicial ([11.3](11-expansao.md#diagnóstico-guiado)).
 - Português e inglês; revisão de acessibilidade.
 
 **Pronto quando:** três pessoas que não usam terminal instalam o app, fazem o primeiro teste e criam um segundo cenário sem ajuda.
@@ -116,19 +119,30 @@ A partir daqui o projeto já é útil para quem usa terminal. Vale lançar uma `
 Em ordem, do primeiro a sair para o último:
 
 1. NDT7 e iperf3 (Cloudflare e o modo parceiro bastam)
-2. Alvo na Europa e medição dupla IPv4/IPv6
-3. Relatório "resumo do período"
-4. Comparação "agrupar por dimensão" (fica só cenário contra cenário)
-5. Perfil Estabilidade (o Padrão em campanha cobre a maior parte)
+2. Tipo de NAT e nota de chamada (vão para a 1.1)
+3. Alvo na Europa e medição dupla IPv4/IPv6
+4. Relatório "resumo do período"
+5. Comparação "agrupar por dimensão" (fica só cenário contra cenário)
+6. Perfil Estabilidade (o Padrão em campanha cobre a maior parte)
 
-O que **não** sai: cenários com título e descrição, contexto do Wi-Fi, falha registrada como falha, comparação com aviso de poucos dados, modo parceiro, privacidade.
+O que **não** sai: cenários com título e descrição, contexto do Wi-Fi, falha registrada como falha, comparação com aviso de poucos dados, modo parceiro, diagnóstico guiado, privacidade.
 
 ## Depois da 1.0
 
+As versões 1.x trazem as ferramentas novas do [capítulo 11](11-expansao.md#1113-prioridade-e-versões), uma por tema. Cada uma tem o mesmo rito das fases: critério de pronto, testes na rede simulada e metodologia documentada antes de lançar.
+
+| Versão | Tema | O que entra |
+|---|---|---|
+| 1.1 | Ferramentas | caixa de ferramentas, verificador de DNS, MTU, modo sessão, resumo do mês, horário nobre |
+| 1.2 | Casa | mapa por cômodo, canais e vizinhança, roaming e mesh, planejador de plano, cartão para compartilhar |
+| 1.3 | Consumidor e empresas | diário da reclamação, relatório para reclamação, relatório de SLA, vários pontos de medição, pacote de suporte |
+| 1.4 | Integrações | Prometheus e MQTT, avisos de queda, modo sem tela e `arm64` (Raspberry Pi), teste com e sem VPN, jogos na nuvem |
+| 2.0 | Rede e comunidade | dois links, velocidade por destino, comparação comunitária anônima |
+
+Fora das versões, sem data:
+
 - Debian oficial; PPA para Ubuntu 26.04; Flathub.
-- `arm64` e modo sem tela para um Raspberry Pi medir 24 horas por dia.
 - PDF nativo.
 - macOS.
 - Troca automática de rede Wi-Fi nas comparações A/B (via NetworkManager no Linux).
 - Mais provedores de velocidade (LibreSpeed com servidor próprio, Ookla).
-- Comparação comunitária opcional entre operadoras por região, anônima e agregada. Precisa de um desenho de privacidade próprio antes de qualquer código.
