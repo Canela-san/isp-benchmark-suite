@@ -4,6 +4,7 @@ import asyncio
 import os
 import socket
 import struct
+import sys
 
 import pytest
 
@@ -216,8 +217,10 @@ def test_tcp_connect_reply_and_refusal() -> None:
 
     open_port, closed = asyncio.run(scenario())
     assert open_port.kind is ReplyKind.REPLY and open_port.rtt_us is not None
-    # A refused connection still proves the host answered: it counts as a reply.
-    assert closed.kind is ReplyKind.REPLY
+    # A refused connection still proves the host answered: it counts as a reply. Windows retries
+    # a refused connection for about 2 s before giving up, so there it runs out of time first.
+    expected = ReplyKind.TIMEOUT if sys.platform == "win32" else ReplyKind.REPLY
+    assert closed.kind is expected
 
 
 def test_system_icmp_on_loopback() -> None:

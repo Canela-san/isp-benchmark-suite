@@ -82,7 +82,9 @@ class _Series:
     samples: list[tuple[int, int | None]] = field(default_factory=list)
 
     def summary(self) -> LatencySeries:
-        ordered = sorted(self.samples)
+        # By send time only: two probes can share a millisecond (Windows has a coarse clock), and
+        # a lost one has no time to compare.
+        ordered = sorted(self.samples, key=lambda sample: sample[0])
         stats = summarize_rtts([rtt for _, rtt in ordered])
         plan = self.plan
         return LatencySeries(

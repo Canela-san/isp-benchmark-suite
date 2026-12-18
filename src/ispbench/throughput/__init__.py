@@ -103,9 +103,11 @@ async def speed_test(
             tick = max(tick, (now - start_ns) // round(interval_s * 1e9))
             if now - last_ns < interval_s * 1e9 / 2 and not worker.done():
                 continue
+            t_ms = (now - run_start_ns) // 1_000_000
+            if samples and t_ms <= samples[-1][0]:
+                continue  # one sample per millisecond: the time is the sample's key when stored
             total = counter.total
             mbps = round((total - last_bytes) * 8 / ((now - last_ns) / 1e9) / 1e6, 3)
-            t_ms = (now - run_start_ns) // 1_000_000
             samples.append((t_ms, mbps))
             if on_sample is not None:
                 on_sample(direction, mbps, t_ms)
