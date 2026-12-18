@@ -1,0 +1,315 @@
+"""The ``.deb`` package: the PyInstaller folder (packaging/build.sh) installed by apt.
+
+    python3 packaging/linux/deb.py APP_FOLDER OUTDIR [--version X]
+
+writes ``OUTDIR/ispbench_<version>_amd64.deb``.
+
+What it installs:
+
+- ``/opt/ispbench/``: the app (the whole PyInstaller folder);
+- ``/usr/bin/ispbench`` and ``/usr/bin/ispbench-gui``: small scripts that run the executables;
+- the menu entry, the icon (``hicolor``) and the AppStream page, named after the app id, which is
+  also the Wayland app_id of the window (the right icon in the task bar);
+- the key and the source of the APT repository (``/usr/share/keyrings``,
+  ``/etc/apt/sources.list.d``): whoever installs a downloaded ``.deb`` also gets new versions
+  from the system updater. They are the same files the install commands download, so adding the
+  repository first asks nothing.
+
+Menu, icon and AppStream caches are refreshed by dpkg triggers: the package has no maintainer
+scripts. The dependencies are the system libraries PyInstaller leaves out on purpose (OpenGL, xcb,
+Wayland) and fontconfig; the CI checks them by installing the package in clean containers.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+ROOT = Path(__file__).resolve().parents[2]
+
+PACKAGE = "ispbench"
+APP_ID = "io.github.canela_san.ISPBench"
+INSTALL_DIR = Path("/opt/ispbench")
+EXECUTABLES = ("ispbench", "ispbench-gui")
+PROJECT_URL = "https://github.com/Canela-san/isp-benchmark-suite"
+REPO_URL = "https://canela-san.github.io/isp-benchmark-suite"
+"""The APT repository (the project's GitHub Pages, published by .github/workflows/apt.yml)."""
+PUBLIC_KEY = ROOT / "packaging" / "linux" / "apt" / "ispbench.asc"
+KEYRING_FILE = Path("/usr/share/keyrings/ispbench.gpg")
+SOURCES_FILE = Path("/etc/apt/sources.list.d/ispbench.sources")
+
+DEPENDS = (
+    "libc6 (>= 2.35)",
+    "libgl1",
+    "libegl1",
+    "libdrm2",
+    "libfontconfig1",
+    "libdbus-1-3",
+    # xcb (X11): what Qt's platform plugin needs and PyInstaller does not bundle
+    "libxcb1",
+    "libxcb-cursor0",
+    "libxcb-icccm4",
+    "libxcb-image0",
+    "libxcb-keysyms1",
+    "libxcb-render-util0",
+    "libxcb-shape0",
+    "libxcb-xkb1",
+    "libxkbcommon0",
+    "libxkbcommon-x11-0",
+    # Wayland
+    "libwayland-client0",
+    "libwayland-cursor0",
+    "libwayland-egl1",
+)
+RECOMMENDS = ("iw", "mtr-tiny", "fonts-dejavu-core")
+"""iw: band, channel and signal of the Wi-Fi; mtr-tiny: routes; fonts: a system without any."""
+SUGGESTS = ("iperf3",)
+
+SUMMARY = "Mede a qualidade da internet e compara conexões"
+DESCRIPTION = """\
+Mede a qualidade da internet ao longo do tempo e compara conexões
+ O ISP Bench mede latência, jitter, perda de pacotes, quedas e velocidade,
+ com e sem carga, e guarda cada medição dentro de um cenário com título e
+ descrição: a operadora, o plano, o meio (cabo, Wi-Fi 5, Wi-Fi 6E...), o
+ roteador e o cômodo. Depois compara cenários com estatística honesta,
+ dizendo quando ainda há poucos dados. Os dados ficam no computador, sem
+ telemetria."""
+
+
+def version_from_source(root: Path = ROOT) -> str:
+    """The version in ``src/ispbench/__init__.py``; between tags, with what came after it
+    (``0.1.0+git3.gabc1234``), which apt sorts after the version and before the next one."""
+    text = (root / "src" / "ispbench" / "__init__.py").read_text(encoding="utf-8")
+    found = re.search(r'^__version__ = "([^"]+)"', text, re.MULTILINE)
+    if found is None:
+        raise SystemExit("no __version__ in src/ispbench/__init__.py")
+    version = found[1]
+    described = subprocess.run(
+        ["git", "-C", str(root), "describe", "--tags", "--long", "--match", "v*"],
+        capture_output=True,
+        text=True,
+        check=False,  # no tag (shallow clone): the version stays the source one
+    ).stdout.strip()
+    match = re.fullmatch(r"v(.+)-(\d+)-g([0-9a-f]+)", described)
+    if match is None or (match[2] == "0" and match[1] == version):
+        return version
+    return f"{version}+git{match[2]}.g{match[3]}"
+
+
+def control(version: str, size_kib: int) -> str:
+    return "\n".join(
+        [
+            f"Package: {PACKAGE}",
+            f"Version: {version}",
+            "Architecture: amd64",
+            f"Maintainer: Canela-san <{PROJECT_URL}/issues>",
+            f"Installed-Size: {size_kib}",
+            f"Depends: {', '.join(DEPENDS)}",
+            f"Recommends: {', '.join(RECOMMENDS)}",
+            f"Suggests: {', '.join(SUGGESTS)}",
+            "Section: net",
+            "Priority: optional",
+            f"Homepage: {PROJECT_URL}",
+            f"Description: {DESCRIPTION}",
+            "",
+        ]
+    )
+
+
+def launcher(executable: str) -> str:
+    """A script, not a symlink: PyInstaller finds its folder from the real path of the binary."""
+    return f'#!/bin/sh\nexec {INSTALL_DIR / executable} "$@"\n'
+
+
+def apt_source() -> str:
+    """The repository in deb822 format (apt 2.x)."""
+    return "\n".join(
+        [
+            "Types: deb",
+            f"URIs: {REPO_URL}",
+            "Suites: stable",
+            "Components: main",
+            "Architectures: amd64",
+            f"Signed-By: {KEYRING_FILE}",
+            "",
+        ]
+    )
+
+
+def desktop_entry() -> str:
+    return "\n".join(
+        [
+            "[Desktop Entry]",
+            "Type=Application",
+            "Name=ISP Bench",
+            "GenericName=Medidor de qualidade da internet",
+            "GenericName[en]=Internet quality meter",
+            f"Comment={SUMMARY}",
+            "Comment[en]=Measures your internet quality over time and compares connections",
+            "Exec=/usr/bin/ispbench-gui",
+            f"Icon={APP_ID}",
+            "Terminal=false",
+            "Categories=Network;Monitor;Qt;",
+            "Keywords=internet;wifi;velocidade;latência;ping;operadora;speed;latency;isp;",
+            f"StartupWMClass={APP_ID}",
+            "StartupNotify=true",
+            "",
+        ]
+    )
+
+
+def metainfo(version: str, date: dt.date) -> str:
+    body = " ".join(line.strip() for line in DESCRIPTION.splitlines()[1:])
+    return "\n".join(
+        [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<component type="desktop-application">',
+            f"  <id>{APP_ID}</id>",
+            "  <metadata_license>CC0-1.0</metadata_license>",
+            "  <project_license>MIT</project_license>",
+            "  <name>ISP Bench</name>",
+            f"  <summary>{escape(SUMMARY)}</summary>",
+            f"  <description><p>{escape(body)}</p></description>",
+            f'  <launchable type="desktop-id">{APP_ID}.desktop</launchable>',
+            f'  <url type="homepage">{PROJECT_URL}</url>',
+            f'  <url type="bugtracker">{PROJECT_URL}/issues</url>',
+            "  <provides>",
+            f"    <binary>{EXECUTABLES[0]}</binary>",
+            f"    <binary>{EXECUTABLES[1]}</binary>",
+            "  </provides>",
+            "  <categories><category>Network</category><category>Monitor</category></categories>",
+            '  <content_rating type="oars-1.1"/>',
+            f'  <releases><release version="{version.split("+")[0]}" date="{date.isoformat()}"/>'
+            "</releases>",
+            "</component>",
+            "",
+        ]
+    )
+
+
+def copyright_file() -> str:
+    """Debian's machine-readable copyright format (DEP-5)."""
+    return "\n".join(
+        [
+            "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/",
+            "Upstream-Name: ISP Bench",
+            f"Source: {PROJECT_URL}",
+            "",
+            "Files: *",
+            "Copyright: 2026 Canela-san",
+            "License: MIT",
+            f" The full text is in {INSTALL_DIR}/_internal/LICENSE. The bundled libraries",
+            " (Python, Qt/PySide6 under the LGPL-3.0, Typer, platformdirs and others) keep",
+            " their own licenses.",
+            "",
+        ]
+    )
+
+
+def keyring(asc: Path = PUBLIC_KEY) -> bytes | None:
+    """The repository's public key in the binary form ``Signed-By`` reads, or None without it."""
+    if not asc.is_file():
+        return None
+    return subprocess.run(
+        ["gpg", "--dearmor"], input=asc.read_bytes(), capture_output=True, check=True
+    ).stdout
+
+
+def _write(path: Path, content: str | bytes, mode: int = 0o644) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(content, str):
+        path.write_text(content, encoding="utf-8")
+    else:
+        path.write_bytes(content)
+    path.chmod(mode)
+
+
+def assemble(app_folder: Path, root: Path, version: str, key: bytes | None) -> None:
+    """The package tree in ``root`` (what ``dpkg-deb --build`` packs)."""
+    shutil.copytree(app_folder, root / INSTALL_DIR.relative_to("/"), symlinks=True)
+    shutil.copy2(ROOT / "LICENSE", root / INSTALL_DIR.relative_to("/") / "_internal" / "LICENSE")
+    for executable in EXECUTABLES:
+        _write(root / "usr/bin" / executable, launcher(executable), 0o755)
+    _write(root / "usr/share/applications" / f"{APP_ID}.desktop", desktop_entry())
+    _write(
+        root / "usr/share/icons/hicolor/scalable/apps" / f"{APP_ID}.svg",
+        (ROOT / "src/ispbench/gui/resources/icon.svg").read_bytes(),
+    )
+    _write(
+        root / "usr/share/metainfo" / f"{APP_ID}.metainfo.xml", metainfo(version, _release_date())
+    )
+    _write(root / "usr/share/doc" / PACKAGE / "copyright", copyright_file())
+    conffiles = []
+    if key is not None:
+        _write(root / KEYRING_FILE.relative_to("/"), key)
+        _write(root / SOURCES_FILE.relative_to("/"), apt_source())
+        conffiles.append(str(SOURCES_FILE))
+    size = sum(p.lstat().st_size for p in root.rglob("*") if not p.is_dir()) // 1024
+    _write(root / "DEBIAN" / "control", control(version, size))
+    if conffiles:
+        _write(root / "DEBIAN" / "conffiles", "\n".join(conffiles) + "\n")
+    for path in [root, *root.rglob("*")]:  # owned by root; nobody else writes
+        if not path.is_symlink():
+            mode = path.stat().st_mode
+            executable = path.is_dir() or mode & 0o111
+            path.chmod(0o755 if executable else 0o644)
+
+
+def build(app_folder: Path, outdir: Path, version: str | None = None) -> Path:
+    if not (app_folder / EXECUTABLES[0]).is_file():
+        raise SystemExit(f"{app_folder} is not the PyInstaller folder (no {EXECUTABLES[0]})")
+    version = version or version_from_source()
+    outdir.mkdir(parents=True, exist_ok=True)
+    deb = outdir / f"{PACKAGE}_{version}_amd64.deb"
+    with tempfile.TemporaryDirectory(prefix="deb-", dir=outdir) as temp:
+        root = Path(temp) / "root"
+        root.mkdir()
+        assemble(app_folder, root, version, keyring())
+        subprocess.run(
+            ["dpkg-deb", "--root-owner-group", "-Zxz", "-z6", "--build", str(root), str(deb)],
+            check=True,
+            env={**os.environ, "SOURCE_DATE_EPOCH": _commit_time()},
+        )
+    return deb
+
+
+def _release_date() -> dt.date:
+    """The day of the last commit (the package is reproducible), or today outside Git."""
+    stamp = int(_commit_time()) or dt.datetime.now(dt.UTC).timestamp()
+    return dt.datetime.fromtimestamp(stamp, dt.UTC).date()
+
+
+def _commit_time() -> str:
+    found = subprocess.run(
+        ["git", "-C", str(ROOT), "log", "-1", "--format=%ct"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return found.stdout.strip() or "0"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Builds the ISP Bench .deb from the PyInstaller folder."
+    )
+    parser.add_argument("app_folder", type=Path, help="OUTDIR/dist/ispbench of packaging/build.sh")
+    parser.add_argument("outdir", type=Path)
+    parser.add_argument(
+        "--version", help="package version (default: the source one + git describe)"
+    )
+    args = parser.parse_args(argv)
+    sys.stdout.write(f"{build(args.app_folder.resolve(), args.outdir.resolve(), args.version)}\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
