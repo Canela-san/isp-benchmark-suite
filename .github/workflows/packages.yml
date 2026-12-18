@@ -1,0 +1,262 @@
+# The packages (docs/plano/07-distribuicao.md): the app built by PyInstaller and checked from the
+# inside (packaging/build.sh), then installed for real:
+#
+# - Linux: the .deb (packaging/linux/deb.py), built on Ubuntu 22.04 (the oldest glibc we want to
+#   serve), installed, run, opened under X and removed in clean Debian and Ubuntu containers; the
+#   upgrade is checked through two local signed repositories (packaging/linux/apt_repo.py with a
+#   throwaway key);
+# - Windows: the Microsoft Store MSIX (packaging/windows/msix.py), signed with a throwaway
+#   certificate, installed, run through its aliases, run by the Task Scheduler and removed. The
+#   PyInstaller bootloader is compiled here: the prebuilt one is what antivirus programs flag most.
+#
+# On a v* tag everything goes into a draft release, with SHA256SUMS, which someone reviews and
+# publishes. Publishing the release triggers .github/workflows/apt.yml (the APT repository).
+name: Pacotes
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - "src/**"
+      - "packaging/**"
+      - "tests/fixtures/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/packages.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  QT_LIBS: libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+
+jobs:
+  linux:
+    name: Linux (construir)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # The whole history: the package version between tags comes from git describe.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Tags anotadas
+        run: git fetch --force --tags origin
+
+      - name: uv e bibliotecas do Qt
+        run: |
+          pipx install uv
+          sudo apt-get update -qq
+          # shellcheck disable=SC2086
+          sudo apt-get install -y -qq $QT_LIBS
+
+      - name: Construir e conferir
+        run: packaging/build.sh "$RUNNER_TEMP/build"
+
+      - name: Versão
+        id: version
+        run: |
+          version=$(python3 -c 'import sys; sys.path.insert(0, "packaging/linux"); import deb; print(deb.version_from_source())')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ $GITHUB_REF == refs/tags/v* ]]; then
+            # The tag is the whole version with a v, always three numbers: v0.1.0 (CONTRIBUTING.md).
+            [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $GITHUB_REF_NAME == "v$version" ]] || {
+              echo "::error::a tag $GITHUB_REF_NAME não é v + a versão do código ($version)"; exit 1; }
+          fi
+
+      - name: Os .deb
+        run: |
+          python3 packaging/linux/deb.py "$RUNNER_TEMP/build/dist/ispbench" "$RUNNER_TEMP/deb"
+          # An older version of the same build, for the upgrade test only.
+          python3 packaging/linux/deb.py "$RUNNER_TEMP/build/dist/ispbench" "$RUNNER_TEMP/deb-older" \
+            --version "0.0.0~ci${GITHUB_RUN_NUMBER}"
+          ls -l "$RUNNER_TEMP/deb" "$RUNNER_TEMP/deb-older"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: linux
+          path: ${{ runner.temp }}/deb/*.deb
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: linux-older
+          path: ${{ runner.temp }}/deb-older/*.deb
+          if-no-files-found: error
+          retention-days: 3
+
+  linux-install:
+    name: Linux (instalar no ${{ matrix.image }})
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "debian:13", "ubuntu:24.04", "ubuntu:26.04"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: linux
+          path: ${{ runner.temp }}/deb
+
+      - name: Instalar, rodar, abrir e remover
+        run: |
+          deb=$(basename "$(ls "$RUNNER_TEMP"/deb/ispbench_*_amd64.deb)")
+          docker run --rm -v "$PWD/packaging/linux:/p:ro" -v "$RUNNER_TEMP/deb:/deb:ro" \
+            "${{ matrix.image }}" /p/test_in_container.sh deb "/deb/$deb"
+
+  # The runner itself, not a container: it has a systemd user manager once lingering is on.
+  linux-scheduler:
+    name: Linux (agendador do systemd)
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: linux
+          path: ${{ runner.temp }}/deb
+
+      - name: Instalar o .deb
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "$RUNNER_TEMP"/deb/ispbench_*_amd64.deb
+          # The package's own source points at the published repository, not part of this test.
+          sudo rm -f /etc/apt/sources.list.d/ispbench.sources
+
+      - name: Um timer do usuário roda o ispbench
+        run: |
+          sudo loginctl enable-linger "$USER"
+          XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export XDG_RUNTIME_DIR
+          for _ in $(seq 30); do systemctl --user is-system-running --quiet 2>/dev/null && break; sleep 1; done
+          systemctl --user is-system-running || true
+          packaging/linux/test_scheduler.sh /usr/bin/ispbench deb
+
+  linux-upgrade:
+    name: Linux (atualização pelo apt)
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: linux
+          path: ${{ runner.temp }}/new
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: linux-older
+          path: ${{ runner.temp }}/old
+
+      - name: Dois repositórios assinados com uma chave de teste
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --quiet --passphrase '' --quick-gen-key "ISP Bench (teste da CI)" ed25519 sign 1d
+          python3 packaging/linux/apt_repo.py --test-key "$RUNNER_TEMP/old" "$RUNNER_TEMP/repo-old"
+          python3 packaging/linux/apt_repo.py --test-key "$RUNNER_TEMP/new" "$RUNNER_TEMP/repo-new"
+
+      - name: Instalar a versão antiga e atualizar
+        run: |
+          docker run --rm -v "$PWD/packaging/linux:/p:ro" -v "$RUNNER_TEMP/repo-old:/r1:ro" \
+            -v "$RUNNER_TEMP/repo-new:/r2:ro" ubuntu:24.04 /p/test_in_container.sh upgrade /r1 /r2
+
+  windows:
+    name: Windows (construir e instalar o MSIX)
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Instalar o uv
+        run: pipx install uv
+
+      - name: Construir e conferir
+        timeout-minutes: 40
+        env:
+          ISPBENCH_PYINSTALLER_FROM_SOURCE: "1"
+        run: packaging/build.sh "$RUNNER_TEMP/build"
+
+      # Unsigned (Microsoft signs it in the Store). With the Partner Center identity in the
+      # repository variables it is ready to submit; without them, the test identity
+      # (packaging/windows/STORE.md).
+      - name: MSIX
+        timeout-minutes: 20
+        env:
+          ISPBENCH_STORE_NAME: ${{ vars.ISPBENCH_STORE_NAME }}
+          ISPBENCH_STORE_PUBLISHER: ${{ vars.ISPBENCH_STORE_PUBLISHER }}
+          ISPBENCH_STORE_PUBLISHER_DISPLAY: ${{ vars.ISPBENCH_STORE_PUBLISHER_DISPLAY }}
+          PYTHONUTF8: "1"
+          MSYS2_ARG_CONV_EXCL: "*"
+        run: |
+          set -euo pipefail
+          sdk=$(ls -d "/c/Program Files (x86)/Windows Kits/10/bin/10."*/x64 | sort -V | tail -1)
+          test -f "$sdk/makeappx.exe" -a -f "$sdk/makepri.exe" -a -f "$sdk/signtool.exe"
+          version=$(grep -m1 '^__version__' src/ispbench/__init__.py | cut -d'"' -f2)
+          out=$(cygpath -w "$RUNNER_TEMP/store")
+          .venv-build/Scripts/python.exe packaging/windows/msix.py \
+            "$(cygpath -w "$RUNNER_TEMP/build/dist/ispbench")" "$out" \
+            --version "$version" --makeappx "$(cygpath -w "$sdk/makeappx.exe")"
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/test_msix.ps1 \
+            "$out\\ispbench-$version-windows-x64.msix" "$(cygpath -w "$sdk")"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: store
+          path: ${{ runner.temp }}/store/*.msix
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: rascunho da release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, linux-install, linux-scheduler, linux-upgrade, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          path: ${{ runner.temp }}/artifacts
+
+      - name: Arquivos e somas
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release"
+          cp "$RUNNER_TEMP"/artifacts/linux/*.deb "$RUNNER_TEMP"/artifacts/store/*.msix "$RUNNER_TEMP/release/"
+          cd "$RUNNER_TEMP/release" && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+
+      - name: Rascunho
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "ISP Bench ${GITHUB_REF_NAME#v}" --notes-file CHANGELOG.md "$RUNNER_TEMP"/release/*

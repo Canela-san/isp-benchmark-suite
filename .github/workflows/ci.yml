@@ -1,0 +1,77 @@
+# Continuous integration: on every push to main and every pull request, the code checks and the
+# test suite on Linux and Windows. The same commands run locally with scripts/check.sh.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Qt's offscreen platform still loads these system libraries.
+  QT_LIBS: libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+
+jobs:
+  lint:
+    name: ruff, typos e mypy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Instalar o uv
+        run: pipx install uv
+
+      - name: Ambiente
+        run: uv sync --locked --all-extras
+
+      - name: ruff
+        run: |
+          uv run ruff format --check .
+          uv run ruff check --output-format=github .
+
+      - name: typos
+        run: uv run typos
+
+      # mypy checks the code of one platform at a time: Linux and Windows.
+      - name: mypy
+        run: |
+          uv run mypy
+          uv run mypy --platform win32
+
+  tests:
+    name: testes (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Bibliotecas do Qt
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          # shellcheck disable=SC2086 # one word per package
+          sudo apt-get install -y -qq $QT_LIBS
+
+      - name: Instalar o uv
+        run: pipx install uv
+
+      - name: Ambiente
+        run: uv sync --locked --all-extras
+
+      - name: pytest
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: uv run pytest --cov --cov-report=term
