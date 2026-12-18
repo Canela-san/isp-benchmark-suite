@@ -4,6 +4,10 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+## [0.1.0] - 2026-12-18
+
+A base do aplicativo: instala, abre, verifica o computador e importa as medições da ferramenta antiga. O teste de internet chega na próxima versão.
+
 ### Adicionado
 
 - Base do novo ISP Bench em Python 3.15, com PySide6 6.12.
@@ -12,7 +16,7 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 - `ispbench doctor`: verifica pasta de dados, SQLite, ping sem administrador, ferramentas de Wi-Fi e de rota, agendador e a forma de instalação.
 - `ispbench scenario list`.
 - Janela do aplicativo com tema claro e escuro, mostrando a verificação do computador.
-- Pacote `.deb` com repositório APT assinado e MSIX da Microsoft Store com a linha de comando pelo *alias* `ispbench.exe`, construídos e testados pela CI.
+- Pacote `.deb` para Debian 12 e 13 e Ubuntu 22.04, 24.04 e 26.04, com repositório APT assinado, e MSIX da Microsoft Store com a linha de comando pelo *alias* `ispbench.exe`, construídos e testados pela CI.
 
 ### Mudado
 
@@ -21,3 +25,6 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 ### Removido
 
 - Os dados de medição (`datasets/` e `relatórios/`) saíram de todo o histórico do Git, porque tinham IP público, coordenadas e o nome da máquina.
+
+[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Canela-san/isp-benchmark-suite/releases/tag/v0.1.0

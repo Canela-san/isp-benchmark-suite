@@ -254,9 +254,29 @@ jobs:
           cp "$RUNNER_TEMP"/artifacts/linux/*.deb "$RUNNER_TEMP"/artifacts/store/*.msix "$RUNNER_TEMP/release/"
           cd "$RUNNER_TEMP/release" && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
 
+      # The version's section of CHANGELOG.md (without its title: the release has one), then how
+      # to install.
+      - name: Notas da versão
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          notes="$RUNNER_TEMP/notes.md"
+          awk -v v="$version" 'index($0, "## [" v "]") == 1 {on = 1; next} on && /^## \[/ {exit} on && !/^\[/' \
+            CHANGELOG.md > "$notes"
+          grep -q . "$notes" || { echo "::error::CHANGELOG.md não tem a seção [$version]"; exit 1; }
+          install=$(python3 -c 'import sys; sys.path.insert(0, "packaging/linux"); import apt_repo; print("\n".join(apt_repo.install_commands()))')
+          # shellcheck disable=SC2016 # the backticks are Markdown, not command substitution
+          {
+            printf '## Instalar\n\n**Debian e Ubuntu**, num terminal:\n\n```bash\n%s\n```\n\n' "$install"
+            printf 'Depois, as versões novas chegam pelo atualizador do sistema.\n\n'
+            printf '**Windows:** o `.msix` é o pacote enviado à Microsoft Store. Sem a assinatura da Store, ele não instala direto.\n\n'
+            printf 'Para conferir os arquivos baixados: `sha256sum -c SHA256SUMS`.\n'
+          } >> "$notes"
+          cat "$notes"
+
       - name: Rascunho
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-            --title "ISP Bench ${GITHUB_REF_NAME#v}" --notes-file CHANGELOG.md "$RUNNER_TEMP"/release/*
+            --title "ISP Bench ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP"/release/*
