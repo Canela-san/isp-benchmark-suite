@@ -20,6 +20,8 @@ A medição de verdade e a análise: o ISP Bench mede a internet pela linha de c
 ### Mudado
 
 - Identidade visual nova: ícone amarelo com uma linha de pontos, versão simplificada para 16 e 24 px.
+- O aplicativo, o site e o relatório usam a fonte Instrument Sans (licença OFL), que vai junto no pacote e no próprio arquivo do relatório. As cores do aplicativo seguem a identidade, nos temas claro e escuro.
+- Banner novo no README e imagem de prévia para links do GitHub e do site, em `assets/brand/`.
 
 ## [0.1.0] - 2026-12-18
 

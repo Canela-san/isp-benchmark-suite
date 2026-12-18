@@ -194,7 +194,7 @@ Números no formato do idioma (486,2 Mbps em português), horários relativos qu
 ## 6.6 Identidade visual
 
 - **Tokens de design** num único módulo (`gui/theme/tokens.py`), do qual saem os temas claro e escuro: cores, espaçamentos (múltiplos de 4 px), raios de borda, escala tipográfica (12, 14, 16, 20, 28, 40).
-- **Fonte Inter** (licença OFL) embutida, com **algarismos tabulares** nos números que mudam ao vivo, para os dígitos não "dançarem" durante o teste.
+- **Fonte Instrument Sans** (licença OFL), a da identidade visual, embutida, com **algarismos tabulares** nos números que mudam ao vivo, para os dígitos não "dançarem" durante o teste.
 - **Ícones Lucide** (licença ISC), em SVG, recoloridos pelo tema.
 - **Cores:** base neutra e uma cor de destaque da marca. Cores dos cenários de uma paleta segura para daltônicos (Okabe–Ito). Ótimo, bom, regular e ruim sempre com ícone e texto além da cor.
 - **Tema escuro** acompanha o sistema, com opção manual.

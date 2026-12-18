@@ -1,11 +1,9 @@
-<p align="center">
-  <img src="src/ispbench/gui/resources/icon.svg" width="96" alt="Ícone do ISP Bench">
-</p>
-
-<h1 align="center">ISP Bench</h1>
+<h1 align="center">
+  <img src="assets/brand/banner.svg" width="100%" alt="ispbench: meça e compare a qualidade da sua internet.">
+</h1>
 
 <p align="center">
-  Mede a qualidade da sua internet ao longo do tempo e compara operadoras, planos e meios de conexão.
+  <strong>ISP Bench</strong> mede a qualidade da sua internet ao longo do tempo e compara operadoras, planos e meios de conexão.
 </p>
 
 <p align="center">
@@ -77,6 +75,7 @@ uv run ispbench-gui
 | `tests/` | testes; os dados de exemplo em `tests/fixtures/` são anonimizados |
 | `packaging/` | PyInstaller, `.deb`, repositório APT e MSIX da Microsoft Store |
 | `site/` | o site do projeto, gerado com `uv run --group site python site/build.py SAIDA` |
+| `assets/brand/` | logo, banner, imagem de prévia e a fonte; `uv run --group brand python packaging/brand.py` redesenha tudo |
 | `docs/metodologia.md` | como o app mede, a mesma página do site |
 | `docs/plano/` | avaliação do projeto antigo e plano completo da reestruturação |
 | `docs/adr/` | decisões de arquitetura, uma por arquivo |
@@ -84,4 +83,4 @@ uv run ispbench-gui
 
 ## Licença
 
-[MIT](LICENSE). O pacote leva o Qt (PySide6) sob a LGPL-3.0.
+[MIT](LICENSE). O pacote leva o Qt (PySide6) sob a LGPL-3.0 e a fonte [Instrument Sans](https://github.com/Instrument/instrument-sans) sob a [SIL Open Font License 1.1](assets/brand/fonts/OFL.txt).
