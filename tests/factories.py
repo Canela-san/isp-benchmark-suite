@@ -1,0 +1,45 @@
+"""Small builders for domain objects in tests."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ispbench.domain import (
+    Medium,
+    Profile,
+    Run,
+    RunStatus,
+    Scenario,
+    Trigger,
+    new_id,
+)
+
+NOW = "2026-12-17T12:00:00.000Z"
+
+
+def make_scenario(**changes: Any) -> Scenario:
+    values: dict[str, Any] = {
+        "id": new_id(),
+        "title": "Claro 500 Mega · Wi-Fi 6E · Escritório",
+        "medium": Medium.WIFI,
+        "created_at": NOW,
+        "updated_at": NOW,
+    }
+    values.update(changes)
+    return Scenario(**values)
+
+
+def make_run(scenario_id: str | None = None, **changes: Any) -> Run:
+    values: dict[str, Any] = {
+        "id": new_id(),
+        "scenario_id": scenario_id or new_id(),
+        "profile": Profile.STANDARD,
+        "trigger": Trigger.MANUAL,
+        "status": RunStatus.OK,
+        "started_at": NOW,
+        "local_tz": "America/Sao_Paulo",
+        "app_version": "0.1.0",
+        "method_version": 1,
+    }
+    values.update(changes)
+    return Run(**values)

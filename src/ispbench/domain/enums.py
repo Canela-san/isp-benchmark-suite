@@ -1,0 +1,92 @@
+"""Closed vocabularies stored as text in the database.
+
+The values are part of the data format: never rename one, only add new ones.
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+
+class Medium(StrEnum):
+    ETHERNET = "ethernet"
+    WIFI = "wifi"
+    CELLULAR = "cellular"
+    OTHER = "other"
+
+
+class AccessTech(StrEnum):
+    FIBER = "fiber"
+    CABLE = "cable"
+    DSL = "dsl"
+    FWA_4G = "fwa_4g"
+    FWA_5G = "fwa_5g"
+    SATELLITE = "satellite"
+    RADIO = "radio"
+    OTHER = "other"
+
+
+class WifiStandard(StrEnum):
+    WIFI4 = "wifi4"
+    WIFI5 = "wifi5"
+    WIFI6 = "wifi6"
+    WIFI6E = "wifi6e"
+    WIFI7 = "wifi7"
+
+
+class Profile(StrEnum):
+    QUICK = "quick"
+    STANDARD = "standard"
+    STABILITY = "stability"
+    LAN = "lan"
+    LEGACY = "legacy"
+    """Runs imported from the old Bash tool (method version 0)."""
+
+
+class Trigger(StrEnum):
+    MANUAL = "manual"
+    SCHEDULED = "scheduled"
+    IMPORTED = "imported"
+
+
+class RunStatus(StrEnum):
+    OK = "ok"
+    PARTIAL = "partial"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class Origin(StrEnum):
+    LOCAL = "local"
+    IMPORTED = "imported"
+    LEGACY = "legacy"
+
+
+class Phase(StrEnum):
+    IDLE = "idle"
+    DOWNLOAD = "download"
+    UPLOAD = "upload"
+    STABILITY = "stability"
+
+
+class ProbeKind(StrEnum):
+    ICMP = "icmp"
+    TCP = "tcp"
+    DNS = "dns"
+    HTTPS = "https"
+
+
+class ThroughputKind(StrEnum):
+    INTERNET = "internet"
+    LAN = "lan"
+
+
+class Direction(StrEnum):
+    DOWNLOAD = "download"
+    UPLOAD = "upload"
+
+
+class ResultStatus(StrEnum):
+    OK = "ok"
+    FAILED = "failed"
+    SKIPPED = "skipped"

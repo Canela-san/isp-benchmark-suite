@@ -1,0 +1,267 @@
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from ispbench.domain import (
+    Direction,
+    LatencySeries,
+    Phase,
+    ProbeKind,
+    ResultStatus,
+    RouteHop,
+    RouteTrace,
+    RunBundle,
+    RunPrivate,
+    ThroughputKind,
+    ThroughputTest,
+)
+from ispbench.storage import Database, SchemaTooNewError, connect
+from ispbench.storage import migrations as migrations_module
+from ispbench.storage.migrations import Migration
+from tests.factories import make_run, make_scenario
+
+
+def _tables(conn: sqlite3.Connection) -> set[str]:
+    rows = conn.execute("SELECT name FROM sqlite_schema WHERE type = 'table'").fetchall()
+    return {r[0] for r in rows}
+
+
+def test_new_database_has_the_whole_schema(db: Database) -> None:
+    assert db.schema_version == migrations_module.latest_version() == 1
+    assert {
+        "scenario", "campaign", "run", "run_private", "target", "latency_series",
+        "latency_sample", "throughput_test", "throughput_sample", "route_trace", "route_hop",
+        "run_event",
+    } <= _tables(db.conn)  # fmt: skip
+    assert db.migration.from_version == 0
+    assert db.migration.backup is None
+
+
+def test_connection_settings(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "x.db")
+    try:
+        assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
+    finally:
+        conn.close()
+
+
+def test_strict_tables_refuse_wrong_types(db: Database) -> None:
+    scenario = make_scenario()
+    db.scenarios.add(scenario)
+    with pytest.raises(sqlite3.IntegrityError):
+        db.conn.execute(
+            "UPDATE scenario SET plan_down_mbps = 'quinhentos' WHERE id = ?", (scenario.id,)
+        )
+
+
+def test_reopening_does_not_migrate_again(tmp_path: Path) -> None:
+    path = tmp_path / "x.db"
+    Database.open(path).close()
+    with Database.open(path) as again:
+        assert not again.migration.migrated
+        assert again.migration.backup is None
+
+
+def test_existing_database_is_backed_up_before_migrating(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "x.db"
+    with Database.open(path) as first:
+        first.scenarios.add(make_scenario(title="Antes da migração"))
+
+    shipped = migrations_module.available()
+    extra = Migration(2, "add_note", "ALTER TABLE scenario ADD COLUMN note TEXT;")
+    monkeypatch.setattr(migrations_module, "available", lambda: [*shipped, extra])
+
+    with Database.open(path) as migrated:
+        assert migrated.schema_version == 2
+        backup = migrated.migration.backup
+        assert backup is not None
+        assert backup.parent == tmp_path / "backups"
+    copy = sqlite3.connect(backup)
+    try:
+        assert copy.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert copy.execute("SELECT title FROM scenario").fetchone()[0] == "Antes da migração"
+    finally:
+        copy.close()
+
+
+def test_failed_migration_leaves_the_database_untouched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "x.db"
+    Database.open(path).close()
+    shipped = migrations_module.available()
+    broken = Migration(2, "broken", "CREATE TABLE ok (a INTEGER); THIS IS NOT SQL;")
+    monkeypatch.setattr(migrations_module, "available", lambda: [*shipped, broken])
+    with pytest.raises(sqlite3.OperationalError):
+        Database.open(path)
+    monkeypatch.undo()
+    with Database.open(path) as db:
+        assert db.schema_version == 1
+        assert "ok" not in _tables(db.conn)
+
+
+def test_newer_database_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "x.db"
+    Database.open(path).close()
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA user_version = 99")
+    conn.close()
+    with pytest.raises(SchemaTooNewError, match="atualize"):
+        Database.open(path)
+
+
+def test_migration_gaps_are_detected(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Entry:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def read_text(self, encoding: str) -> str:
+            return ""
+
+    class Folder:
+        def iterdir(self) -> list[Entry]:
+            return [Entry("0001_a.sql"), Entry("0003_c.sql")]
+
+    monkeypatch.setattr(migrations_module.resources, "files", lambda _: Folder())
+    with pytest.raises(RuntimeError, match="0002"):
+        migrations_module.available()
+
+
+def test_scenario_round_trip(db: Database) -> None:
+    scenario = make_scenario(tags=("casa", "teste"), plan_down_mbps=500.0, wifi_band_ghz=6.0)
+    db.scenarios.add(scenario)
+    assert db.scenarios.get(scenario.id) == scenario
+    assert db.scenarios.list() == [scenario]
+    assert db.scenarios.get("missing") is None
+
+
+def test_archived_scenarios_are_hidden_by_default(db: Database) -> None:
+    kept = make_scenario(title="A")
+    archived = make_scenario(title="B", archived=True)
+    db.scenarios.add(kept)
+    db.scenarios.add(archived)
+    assert db.scenarios.list() == [kept]
+    assert len(db.scenarios.list(include_archived=True)) == 2
+
+
+def test_scenario_update(db: Database) -> None:
+    scenario = make_scenario()
+    db.scenarios.add(scenario)
+    renamed = make_scenario(id=scenario.id, title="Novo título", description="com notas")
+    db.scenarios.update(renamed)
+    assert db.scenarios.get(scenario.id) == renamed
+    with pytest.raises(KeyError):
+        db.scenarios.update(make_scenario())
+
+
+def _bundle(scenario_id: str) -> RunBundle:
+    run = make_run(scenario_id, title="Depois de trocar o canal", flags=("vpn",), context={"a": 1})
+    return RunBundle(
+        run=run,
+        private=RunPrivate(run_id=run.id, ssid="Minha rede", bssid="aa:bb:cc:dd:ee:ff"),
+        latency=(
+            LatencySeries(
+                target_id="gateway",
+                address="192.168.0.1",
+                probe=ProbeKind.ICMP,
+                ip_version=4,
+                phase=Phase.IDLE,
+                sent=3,
+                received=2,
+                loss_pct=33.3,
+                rtt_p50_ms=2.0,
+                samples=((0, 2100), (1000, None), (2000, 1900)),
+            ),
+        ),
+        throughput=(
+            ThroughputTest(
+                kind=ThroughputKind.INTERNET,
+                provider="cloudflare",
+                direction=Direction.DOWNLOAD,
+                status=ResultStatus.OK,
+                mbps_p50=480.5,
+                raw={"colo": "GRU"},
+            ),
+            ThroughputTest(
+                kind=ThroughputKind.INTERNET,
+                provider="cloudflare",
+                direction=Direction.UPLOAD,
+                status=ResultStatus.FAILED,
+                error="timeout",
+            ),
+        ),
+        routes=(
+            RouteTrace(
+                target_id="cloudflare",
+                address="1.1.1.1",
+                phase=Phase.IDLE,
+                tool="icmp",
+                reached=True,
+                hops=(RouteHop(hop=1, address="192.168.0.1"), RouteHop(hop=2)),
+            ),
+        ),
+    )
+
+
+def test_run_bundle_is_saved_whole(db: Database) -> None:
+    scenario = make_scenario()
+    db.scenarios.add(scenario)
+    bundle = _bundle(scenario.id)
+    db.runs.add(bundle)
+
+    assert db.runs.get(bundle.run.id) == bundle.run
+    assert db.runs.list_for_scenario(scenario.id) == [bundle.run]
+    assert db.runs.count() == db.runs.count(scenario.id) == 1
+    samples = db.conn.execute(
+        "SELECT seq, t_ms, rtt_us FROM latency_sample ORDER BY seq"
+    ).fetchall()
+    assert [tuple(r) for r in samples] == [(0, 0, 2100), (1, 1000, None), (2, 2000, 1900)]
+    statuses = db.conn.execute("SELECT direction, status, error FROM throughput_test").fetchall()
+    assert {tuple(r) for r in statuses} == {
+        ("download", "ok", None),
+        ("upload", "failed", "timeout"),
+    }
+    assert db.conn.execute("SELECT count(*) FROM route_hop").fetchone()[0] == 2
+    assert db.conn.execute("SELECT ssid FROM run_private").fetchone()[0] == "Minha rede"
+
+
+def test_run_needs_an_existing_scenario(db: Database) -> None:
+    with pytest.raises(sqlite3.IntegrityError):
+        db.runs.add(_bundle("no-such-scenario"))
+    assert db.runs.count() == 0
+
+
+def test_a_failing_bundle_leaves_nothing_behind(db: Database) -> None:
+    scenario = make_scenario()
+    db.scenarios.add(scenario)
+    good = _bundle(scenario.id)
+    db.runs.add(good)
+    duplicate = RunBundle(run=good.run)  # same id: the insert fails
+    fresh = _bundle(scenario.id)
+    with pytest.raises(sqlite3.IntegrityError):
+        db.runs.add_many([fresh, duplicate])
+    assert db.runs.count() == 1
+    assert not db.runs.exists(fresh.run.id)
+
+
+def test_deleting_a_run_removes_its_results(db: Database) -> None:
+    scenario = make_scenario()
+    db.scenarios.add(scenario)
+    bundle = _bundle(scenario.id)
+    db.runs.add(bundle)
+    db.conn.execute("DELETE FROM run WHERE id = ?", (bundle.run.id,))
+    for table in (
+        "run_private",
+        "latency_series",
+        "latency_sample",
+        "throughput_test",
+        "route_hop",
+    ):
+        assert db.conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0  # noqa: S608
