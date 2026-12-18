@@ -1,0 +1,145 @@
+# Limites dos veredictos por uso (docs/metodologia.md, "Veredictos").
+#
+# Cada critério tem três limites: até "great" é Ótimo, até "good" é Bom, até "fair" é Regular, e
+# além disso é Ruim. Em métricas em que maior é melhor (velocidade, nota), a ordem se inverte.
+# Os limites são aplicados na hora de mostrar, não na hora de medir: mudar um número aqui não
+# muda nenhuma medição gravada (docs/plano/03-metodologia.md, 3.15).
+#
+# Métricas disponíveis (calculadas sobre as medições do período):
+#   download_p10_mbps, upload_p10_mbps, upload_p50_mbps: percentis entre as medições
+#   latency_p95_ms, games_p95_ms: mediana do p95 de cada medição
+#   jitter_ms, games_jitter_ms: mediana do jitter de cada medição
+#   loss_pct, games_loss_pct: perda somando todas as sondas
+#   bufferbloat_ms: mediana da latência acrescentada com a rede ocupada
+#   call_mos, call_mos_upload: nota de chamada de 1 a 5 (E-model, ITU-T G.107)
+#   nat_score: 3 sem NAT, 2 NAT que facilita (cone), 1 NAT estrito (simétrico)
+
+version = 1
+
+[[use]]
+id = "browsing"
+label = "Navegação"
+criteria = [
+  { metric = "download_p10_mbps", great = 50, good = 10, fair = 5 },
+  { metric = "latency_p95_ms", great = 50, good = 100, fair = 200 },
+  { metric = "loss_pct", great = 0.2, good = 1, fair = 3 },
+]
+source = "Limites do plano do projeto (3.13): páginas comuns abrem bem a partir de 10 Mbps."
+
+[[use]]
+id = "streaming"
+label = "Vídeo em 4K"
+criteria = [
+  { metric = "download_p10_mbps", great = 50, good = 25, fair = 15 },
+]
+source = "A Netflix recomenda 15 Mbps para 4K; o limite de Bom usa 25 para deixar folga para outros aparelhos."
+
+[[use]]
+id = "calls"
+label = "Chamadas de vídeo"
+criteria = [
+  { metric = "upload_p10_mbps", great = 10, good = 3.8, fair = 1.2 },
+  { metric = "download_p10_mbps", great = 10, good = 3, fair = 1.8 },
+  { metric = "call_mos", great = 4.2, good = 3.8, fair = 3.1 },
+  { metric = "call_mos_upload", great = 4.0, good = 3.6, fair = 3.1 },
+  { metric = "jitter_ms", great = 10, good = 30, fair = 50 },
+  { metric = "loss_pct", great = 0.5, good = 2, fair = 5 },
+]
+source = "Requisitos de vídeo em 1080p em grupo publicados pelo Zoom (3,8 Mbps de envio, 3,0 de recebimento); nota pelo E-model (ITU-T G.107)."
+
+[[use]]
+id = "games"
+label = "Jogos online"
+criteria = [
+  { metric = "games_p95_ms", great = 30, good = 50, fair = 80 },
+  { metric = "games_jitter_ms", great = 5, good = 10, fair = 20 },
+  { metric = "games_loss_pct", great = 0.1, good = 0.5, fair = 2 },
+  { metric = "bufferbloat_ms", great = 5, good = 30, fair = 60 },
+]
+source = "Limites do plano do projeto (3.13), medidos até os servidores de jogos em São Paulo."
+
+[[use]]
+id = "remote_work"
+label = "Trabalho remoto e envio de arquivos"
+criteria = [
+  { metric = "upload_p50_mbps", great = 100, good = 20, fair = 5 },
+]
+source = "Limites do plano do projeto (3.13): 20 Mbps enviam 1 GB em cerca de 7 minutos."
+
+# --- Prontidão para jogos, por tipo (docs/plano/11-expansao.md, 11.5) ---------------------------
+
+[[game]]
+id = "shooter"
+label = "Tiro competitivo"
+criteria = [
+  { metric = "games_p95_ms", great = 20, good = 35, fair = 60 },
+  { metric = "games_jitter_ms", great = 3, good = 5, fair = 12 },
+  { metric = "games_loss_pct", great = 0.1, good = 0.3, fair = 1 },
+  { metric = "bufferbloat_ms", great = 5, good = 30, fair = 60 },
+  { metric = "nat_score", great = 3, good = 2, fair = 1 },
+]
+source = "Jogos de tiro mostram atraso a partir de algumas dezenas de ms; perda causa teleporte."
+
+[[game]]
+id = "moba"
+label = "MOBA"
+criteria = [
+  { metric = "games_p95_ms", great = 30, good = 60, fair = 100 },
+  { metric = "games_jitter_ms", great = 5, good = 10, fair = 20 },
+  { metric = "games_loss_pct", great = 0.2, good = 0.5, fair = 2 },
+  { metric = "bufferbloat_ms", great = 5, good = 30, fair = 60 },
+]
+source = "MOBAs toleram um pouco mais de atraso que jogos de tiro."
+
+[[game]]
+id = "mmo"
+label = "MMO"
+criteria = [
+  { metric = "games_p95_ms", great = 50, good = 100, fair = 180 },
+  { metric = "games_jitter_ms", great = 10, good = 20, fair = 40 },
+  { metric = "games_loss_pct", great = 0.5, good = 1, fair = 3 },
+  { metric = "bufferbloat_ms", great = 30, good = 60, fair = 200 },
+]
+source = "MMOs aceitam mais latência; quedas e perda incomodam mais que atraso."
+
+[[game]]
+id = "cloud"
+label = "Jogo na nuvem"
+criteria = [
+  { metric = "download_p10_mbps", great = 45, good = 25, fair = 15 },
+  { metric = "games_p95_ms", great = 30, good = 40, fair = 80 },
+  { metric = "games_jitter_ms", great = 3, good = 10, fair = 20 },
+  { metric = "games_loss_pct", great = 0.1, good = 0.5, fair = 2 },
+  { metric = "bufferbloat_ms", great = 5, good = 30, fair = 60 },
+]
+source = "O GeForce NOW pede 25 Mbps para 1080p a 60 quadros e menos de 40 ms até o data center (45 Mbps para 4K)."
+
+# --- Prontidão para chamadas (docs/plano/11-expansao.md, 11.6) ---------------------------------
+
+[[call]]
+id = "voice"
+label = "Chamada de voz"
+criteria = [
+  { metric = "call_mos", great = 4.2, good = 3.8, fair = 3.1 },
+  { metric = "call_mos_upload", great = 4.0, good = 3.6, fair = 3.1 },
+]
+source = "Nota de 1 a 5 pelo E-model (ITU-T G.107): 4,3 é a de uma ligação perfeita, abaixo de 3,1 muita gente reclama."
+
+[[call]]
+id = "group_video"
+label = "Vídeo em grupo"
+criteria = [
+  { metric = "upload_p10_mbps", great = 10, good = 3.8, fair = 1.2 },
+  { metric = "download_p10_mbps", great = 10, good = 3, fair = 1.8 },
+  { metric = "call_mos_upload", great = 4.0, good = 3.6, fair = 3.1 },
+]
+source = "Zoom: 3,8 Mbps de envio e 3,0 de recebimento para 1080p em grupo; 720p pede 2,6 e 1,8."
+
+[[call]]
+id = "screen_share"
+label = "Compartilhar a tela"
+criteria = [
+  { metric = "upload_p10_mbps", great = 5, good = 1.5, fair = 0.5 },
+  { metric = "call_mos_upload", great = 4.0, good = 3.6, fair = 3.1 },
+]
+source = "Compartilhar a tela com a câmera ligada pede cerca de 1,5 Mbps de envio."

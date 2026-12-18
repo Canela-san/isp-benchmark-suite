@@ -1,0 +1,180 @@
+"""Whole runs against the simulated network: no internet, no privileges, a few seconds each."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+
+from ispbench.analysis.metrics import run_metrics
+from ispbench.domain import (
+    Direction,
+    EventKind,
+    Medium,
+    Phase,
+    ProbeKind,
+    Profile,
+    ResultStatus,
+    RunBundle,
+    RunStatus,
+    Scenario,
+)
+from ispbench.domain import flags as run_flags
+from ispbench.runner.core import Runner
+from ispbench.runner.profiles import PROFILES, ProfileSpec
+from ispbench.simnet import SimConfig, SimNetwork
+from ispbench.storage import Database
+from ispbench.targets import GATEWAY, ISP_EDGE
+from tests.factories import make_scenario
+
+QUICK = PROFILES[Profile.QUICK].scaled(0.05)
+STANDARD = PROFILES[Profile.STANDARD].scaled(0.03)
+
+
+def measure(
+    config: SimConfig | None = None,
+    spec: ProfileSpec = QUICK,
+    scenario: Scenario | None = None,
+    events: list[dict[str, Any]] | None = None,
+    **toolkit_changes: Any,
+) -> RunBundle:
+    network = SimNetwork(config)
+    toolkit = network.toolkit()
+    for name, value in toolkit_changes.items():
+        setattr(toolkit, name, value)
+    sink = events.append if events is not None else None
+    runner = Runner(
+        toolkit,
+        spec,
+        scenario or make_scenario(medium=Medium.WIFI, wifi_band_ghz=6.0),
+        local_tz="America/Sao_Paulo",
+        sink=sink,
+    )
+    return asyncio.run(runner.run())
+
+
+def no_missing_value_is_zero(bundle: RunBundle) -> None:
+    for series in bundle.latency:
+        if series.received == 0:
+            assert series.rtt_p50_ms is None, series.target_id
+            assert series.loss_pct == 100.0
+        for _t, rtt in series.samples:
+            assert rtt is None or rtt > 0
+    for test in bundle.throughput:
+        if test.status is ResultStatus.FAILED:
+            assert test.mbps_p50 is None
+            assert test.error
+
+
+def test_standard_run_is_complete(tmp_path: Any) -> None:
+    events: list[dict[str, Any]] = []
+    bundle = measure(spec=STANDARD, events=events)
+    run = bundle.run
+    assert run.status is RunStatus.OK, run.flags
+    assert run.profile is Profile.STANDARD
+    phases = {(s.target_id, s.phase) for s in bundle.latency}
+    for target in (GATEWAY, ISP_EDGE, "cloudflare", "google", "quad9", "valve-gru"):
+        assert (target, Phase.IDLE) in phases, target
+    assert (GATEWAY, Phase.DOWNLOAD) in phases
+    assert ("cloudflare", Phase.UPLOAD) in phases
+    assert any(s.probe is ProbeKind.DNS for s in bundle.latency)
+    assert any(s.probe is ProbeKind.HTTPS for s in bundle.latency)
+    assert any(s.ip_version == 6 for s in bundle.latency)
+    down = next(t for t in bundle.throughput if t.direction is Direction.DOWNLOAD)
+    up = next(t for t in bundle.throughput if t.direction is Direction.UPLOAD)
+    assert down.mbps_p50 == pytest.approx(300, rel=0.25)
+    assert up.mbps_p50 == pytest.approx(30, rel=0.25)
+    assert down.samples
+    assert bundle.routes and all(r.reached for r in bundle.routes)
+    assert run.context["nat"] == {"type": "cone"}
+    assert run.context["path"]["isp_edge_hop"] is not None
+    assert run.context["ipv6"] == {"route": True, "works": True}
+    no_missing_value_is_zero(bundle)
+    # The network name stays in the private table, never in the context that can be exported.
+    assert bundle.private is not None and bundle.private.ssid == "Rede simulada"
+    assert "Rede simulada" not in repr(run.context)
+    kinds = [e["event"] for e in events]
+    assert kinds[0] == "run_started" and kinds[-1] == "finished"
+    assert "throughput" in kinds and "latency" in kinds
+    metrics = run_metrics(bundle)
+    assert metrics.bufferbloat_ms is not None and metrics.bufferbloat_ms > 20
+    with Database.open(tmp_path / "runs.db") as db:
+        db.scenarios.add(make_scenario(id=run.scenario_id))
+        db.runs.add(bundle)
+        stored = db.runs.bundle(run.id, private=True)
+    assert stored == bundle
+
+
+def test_lossy_link_records_losses_not_zeros() -> None:
+    from ispbench.simnet import SimLink
+
+    config = SimConfig(default=SimLink(18.0, 2.0, loss=0.3))
+    bundle = measure(config)
+    cloudflare = next(
+        s for s in bundle.latency if s.target_id == "cloudflare" and s.phase is Phase.IDLE
+    )
+    assert 0 < cloudflare.loss_pct < 100
+    assert any(rtt is None for _t, rtt in cloudflare.samples)
+    no_missing_value_is_zero(bundle)
+
+
+def test_without_icmp_the_run_uses_tcp_and_says_so() -> None:
+    bundle = measure(icmp=None, icmp_problem="no_permission")
+    assert run_flags.ICMP_UNAVAILABLE in bundle.run.flags
+    assert all(str(s.probe) != "icmp" for s in bundle.latency)
+    assert any(s.target_id == "cloudflare" and s.received for s in bundle.latency)
+    assert bundle.run.status in (RunStatus.OK, RunStatus.PARTIAL)
+
+
+def test_speed_test_failure_is_failed_not_zero() -> None:
+    bundle = measure(SimConfig(speed_available=False))
+    assert run_flags.SPEED_TEST_FAILED in bundle.run.flags
+    assert bundle.run.status is RunStatus.PARTIAL
+    assert all(t.status is ResultStatus.FAILED for t in bundle.throughput)
+    assert run_metrics(bundle).download_mbps is None
+    no_missing_value_is_zero(bundle)
+
+
+def test_outage_is_detected() -> None:
+    spec = PROFILES[Profile.QUICK].scaled(0.15)
+    bundle = measure(SimConfig(outages=((0.3, 1.2),)), spec=spec)
+    outages = [e for e in bundle.events if e.kind is EventKind.OUTAGE]
+    assert outages, bundle.events
+    assert outages[0].duration_ms is not None and outages[0].duration_ms >= 750
+    assert run_flags.OUTAGE in bundle.run.flags
+
+
+def test_offline_run_fails_with_no_network() -> None:
+    bundle = measure(SimConfig(online=False))
+    assert bundle.run.status is RunStatus.FAILED
+    assert run_flags.NO_NETWORK in bundle.run.flags
+    no_missing_value_is_zero(bundle)
+
+
+def test_band_and_medium_mismatch_are_flagged() -> None:
+    bundle = measure(scenario=make_scenario(medium=Medium.WIFI, wifi_band_ghz=5.0))
+    assert run_flags.BAND_MISMATCH in bundle.run.flags
+    cable = measure(scenario=make_scenario(medium=Medium.ETHERNET))
+    assert run_flags.MEDIUM_MISMATCH in cable.run.flags
+
+
+def test_cancelled_run_is_saved() -> None:
+    saved: list[RunBundle] = []
+
+    async def scenario() -> None:
+        runner = Runner(
+            SimNetwork().toolkit(),
+            PROFILES[Profile.QUICK].scaled(0.5),
+            make_scenario(),
+            local_tz="America/Sao_Paulo",
+        )
+        task = asyncio.create_task(runner.run(saved.append))
+        await asyncio.sleep(1.0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(scenario())
+    assert len(saved) == 1
+    assert saved[0].run.status is RunStatus.CANCELLED

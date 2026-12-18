@@ -67,6 +67,11 @@ class Phase(StrEnum):
     DOWNLOAD = "download"
     UPLOAD = "upload"
     STABILITY = "stability"
+    """The long idle phase of the Stability profile."""
+    START = "start"
+    """Route snapshot taken at the start of a run (Stability profile)."""
+    END = "end"
+    """Route snapshot taken near the end of a run."""
 
 
 class ProbeKind(StrEnum):
@@ -90,3 +95,14 @@ class ResultStatus(StrEnum):
     OK = "ok"
     FAILED = "failed"
     SKIPPED = "skipped"
+
+
+class EventKind(StrEnum):
+    """Timed events of a run (``run_event``)."""
+
+    OUTAGE = "outage"
+    """Every reference target silent for 5 s or more."""
+    CONTEXT_CHANGED = "context_changed"
+    """Interface, access point, band or VPN changed during the run."""
+    PHASE_FAILED = "phase_failed"
+    WARNING = "warning"

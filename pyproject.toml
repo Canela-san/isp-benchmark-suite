@@ -28,8 +28,14 @@ classifiers = [
 # Few dependencies (docs/plano/05-arquitetura.md, 5.5). The installers bundle Python and every
 # package, so only the newest versions are supported (docs/adr/0008-python-recente.md).
 dependencies = [
+    "certifi>=2026.11.20",  # the same list of certificate authorities on every system
+    "dnspython>=2.9.2",     # DNS probe
+    "httpx>=0.29",          # speed test (Cloudflare)
+    "jinja2>=3.1.6",        # HTML report
     "platformdirs>=4.16",
+    "psutil>=7.2.2",        # interface counters (background traffic), link speed, battery
     "typer>=0.29",
+    "websockets>=17.4",     # NDT7 speed test (optional provider)
     # zoneinfo falls back to it where the system has no time zone database (Windows, minimal
     # Linux installs); the importer needs America/Sao_Paulo.
     "tzdata>=2026.6",
@@ -59,6 +65,11 @@ dev = [
     "pytest-qt>=4.5",
     "ruff>=0.17.8",
     "typos>=1.53",
+    "types-psutil",
+    "jsonschema>=4.25",
+]
+site = [
+    "markdown>=3.10",
 ]
 
 [tool.hatch.version]
@@ -139,7 +150,8 @@ exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "if __name__ =
 
 [tool.typos.files]
 # Prose is in Portuguese (docs, README); the spell checker only reads code.
-extend-exclude = ["legacy/", "*.md", "*.svg", "uv.lock", "tests/fixtures/"]
+# Templates (*.j2) are Portuguese prose too.
+extend-exclude = ["legacy/", "*.md", "*.svg", "*.j2", "uv.lock", "tests/fixtures/"]
 
 [tool.typos.default]
 locale = "en-us"
@@ -150,6 +162,8 @@ extend-ignore-re = ['"[^"\n]*"', "'[^'\n]*'"]
 datas = "datas"      # PyInstaller's Analysis.datas
 mede = "mede"        # Portuguese in multi-line strings ("mede": measures)
 instale = "instale"  # "instale": install (imperative)
+programa = "programa"    # Portuguese: program
+programas = "programas"  # Portuguese: programs
 
 [tool.pyright]
 venvPath = "."

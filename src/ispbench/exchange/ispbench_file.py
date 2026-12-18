@@ -1,0 +1,302 @@
+"""The ``.ispbench`` file: backup, moving to another computer, sending to someone to compare
+(docs/plano/04-dados.md, 4.6).
+
+It is an SQLite database with the app's own schema, holding only the chosen scenarios, without
+``run_private`` (SSID and BSSID), plus an ``export_meta`` table. Ids are global, so importing the
+same file twice adds nothing the second time, and the data comes back exactly as it left.
+
+A file received from someone else is untrusted: a crafted SQLite file is a known attack vector
+(docs/plano/08-engenharia.md, 8.8). Before reading it, the import copies it to a private folder,
+opens the copy read-only with SQLite's defensive mode and ``trusted_schema=OFF``, runs an
+integrity check, and compares every table and column with the schema this app creates. Rows then
+go through the domain classes, which validate every value, before touching the user's database.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import ipaddress
+import shutil
+import sqlite3
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ispbench import __version__
+from ispbench.domain import RouteTrace, RunBundle, Scenario
+from ispbench.domain.clock import utc_now
+from ispbench.storage import Database, migrations, transaction
+from ispbench.storage.repositories import RunRepository, ScenarioRepository
+
+FORMAT_VERSION = 1
+MAX_BYTES = 2 * 1024**3
+SQLITE_HEADER = b"SQLite format 3\x00"
+SUFFIX = ".ispbench"
+
+
+class InvalidExportError(ValueError):
+    """The file is not a ``.ispbench`` this app can read, or it was tampered with."""
+
+
+@dataclass(frozen=True, slots=True)
+class ExportOptions:
+    scenario_ids: tuple[str, ...] | None = None
+    """``None`` exports every scenario, archived ones included."""
+    trim_route_hops: int = 2
+    include_notes: bool = True
+    """Titles and notes of the runs (the scenario's title and description always go)."""
+
+
+@dataclass(frozen=True, slots=True)
+class ExportReport:
+    path: Path
+    scenarios: int
+    runs: int
+
+
+@dataclass(slots=True)
+class ImportReport:
+    path: Path
+    format_version: int = 0
+    exported_at: str | None = None
+    app_version: str | None = None
+    scenarios_added: list[str] = field(default_factory=list)
+    scenarios_existing: list[str] = field(default_factory=list)
+    runs_added: int = 0
+    runs_existing: int = 0
+
+
+# --- export ---------------------------------------------------------------------------------------
+
+
+def trim_route(trace: RouteTrace, public_hops: int) -> RouteTrace:
+    """Hide the addresses of the first ``public_hops`` public hops: they can point to the region
+    where the person lives (docs/plano/04-dados.md, 4.7). The times stay."""
+    if public_hops <= 0:
+        return trace
+    hidden: set[int] = set()
+    for hop in sorted(trace.hops, key=lambda h: h.hop):
+        if len(hidden) >= public_hops and hop.hop not in hidden:
+            break
+        if hop.address is not None and _is_public(hop.address):
+            hidden.add(hop.hop)
+    hops = tuple(
+        dataclasses.replace(h, address=None, hostname=None, asn=None) if h.hop in hidden else h
+        for h in trace.hops
+    )
+    return dataclasses.replace(trace, hops=hops)
+
+
+def _is_public(address: str) -> bool:
+    try:
+        return ipaddress.ip_address(address).is_global
+    except ValueError:
+        return False
+
+
+def anonymize(bundle: RunBundle, options: ExportOptions) -> RunBundle:
+    run = bundle.run
+    if not options.include_notes:
+        run = dataclasses.replace(run, title=None, notes="")
+    return dataclasses.replace(
+        bundle,
+        run=run,
+        private=None,
+        routes=tuple(trim_route(t, options.trim_route_hops) for t in bundle.routes),
+    )
+
+
+def export_file(db: Database, path: Path, options: ExportOptions | None = None) -> ExportReport:
+    options = options or ExportOptions()
+    scenarios = db.scenarios.list(include_archived=True)
+    if options.scenario_ids is not None:
+        wanted = set(options.scenario_ids)
+        scenarios = [s for s in scenarios if s.id in wanted]
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="ispbench-export-") as folder:
+        temporary = Path(folder) / "export.ispbench"
+        runs = 0
+        with Database.open(temporary) as target:
+            conn = target.conn
+            conn.execute("PRAGMA journal_mode = DELETE")
+            with transaction(conn):
+                for scenario in scenarios:
+                    target.scenarios.insert(scenario)
+                    for run in db.runs.select(scenario_id=scenario.id, newest_first=False):
+                        bundle = db.runs.bundle(run.id, samples=True)
+                        if bundle is not None:
+                            target.runs.insert(anonymize(bundle, options))
+                            runs += 1
+                conn.execute(
+                    "CREATE TABLE export_meta "
+                    "(key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL) STRICT"
+                )
+                meta = {
+                    "format_version": str(FORMAT_VERSION),
+                    "schema_version": str(migrations.user_version(conn)),
+                    "exported_at": utc_now(),
+                    "app_version": __version__,
+                    "trim_route_hops": str(options.trim_route_hops),
+                    "include_notes": "1" if options.include_notes else "0",
+                    "scenarios": str(len(scenarios)),
+                    "runs": str(runs),
+                }
+                conn.executemany("INSERT INTO export_meta (key, value) VALUES (?, ?)", meta.items())
+            conn.execute("VACUUM")
+        shutil.move(temporary, path)
+    return ExportReport(path=path, scenarios=len(scenarios), runs=runs)
+
+
+# --- import ---------------------------------------------------------------------------------------
+
+
+def _expected_schema() -> tuple[dict[str, list[tuple[str, str, int, int]]], set[str]]:
+    """Tables and columns this app creates (``(name, type, notnull, pk)`` per column), and the
+    names of its indexes."""
+    with Database.open(":memory:") as fresh:
+        return _schema(fresh.conn), _indexes(fresh.conn)
+
+
+def _indexes(conn: sqlite3.Connection) -> set[str]:
+    rows = conn.execute(
+        "SELECT name FROM sqlite_schema WHERE type = 'index' AND name NOT LIKE 'sqlite_autoindex_%'"
+    )
+    return {row[0] for row in rows}
+
+
+def _schema(conn: sqlite3.Connection) -> dict[str, list[tuple[str, str, int, int]]]:
+    tables = [
+        row[0]
+        for row in conn.execute(
+            "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+        )
+    ]
+    schema = {}
+    for table in tables:
+        columns = conn.execute(f"PRAGMA table_info({_quote(table)})").fetchall()
+        schema[table] = [(c[1], c[2].upper(), c[3], c[5]) for c in columns]
+    return schema
+
+
+def _quote(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _open_untrusted(path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro&immutable=1", uri=True)
+    conn.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
+    conn.setconfig(sqlite3.SQLITE_DBCONFIG_TRUSTED_SCHEMA, False)
+    conn.execute("PRAGMA trusted_schema = OFF")
+    conn.execute("PRAGMA cell_size_check = ON")
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _validate(conn: sqlite3.Connection) -> dict[str, str]:
+    check = conn.execute("PRAGMA quick_check").fetchone()
+    if check is None or check[0] != "ok":
+        raise InvalidExportError("o arquivo está corrompido")
+    others = conn.execute(
+        "SELECT type, name FROM sqlite_schema WHERE type NOT IN ('table', 'index')"
+    ).fetchall()
+    if others:
+        raise InvalidExportError(
+            "o arquivo tem objetos que um .ispbench não tem: "
+            + ", ".join(f"{r[0]} {r[1]}" for r in others)
+        )
+    found = _schema(conn)
+    expected, indexes = _expected_schema()
+    unknown_indexes = _indexes(conn) - indexes
+    if unknown_indexes:
+        raise InvalidExportError(f"índices desconhecidos no arquivo: {sorted(unknown_indexes)}")
+    # NOT NULL is explicit on the key: SQLite versions disagree on whether a STRICT text primary
+    # key reports it.
+    expected["export_meta"] = [("key", "TEXT", 1, 1), ("value", "TEXT", 1, 0)]
+    if set(found) != set(expected):
+        extra = sorted(set(found) - set(expected))
+        missing = sorted(set(expected) - set(found))
+        raise InvalidExportError(
+            f"tabelas diferentes das de um .ispbench (a mais: {extra}, faltando: {missing})"
+        )
+    for table, columns in expected.items():
+        if found[table] != columns:
+            raise InvalidExportError(f"a tabela {table} tem colunas diferentes das esperadas")
+    version = migrations.user_version(conn)
+    if version != migrations.latest_version():
+        raise InvalidExportError(
+            f"o arquivo é da versão {version} do banco; esta versão do app lê a "
+            f"{migrations.latest_version()}"
+        )
+    meta = {row[0]: row[1] for row in conn.execute("SELECT key, value FROM export_meta")}
+    if meta.get("format_version") != str(FORMAT_VERSION):
+        raise InvalidExportError(
+            f"formato {meta.get('format_version')!r}; esta versão do app lê o {FORMAT_VERSION}"
+        )
+    return meta
+
+
+def read_file(path: Path) -> tuple[dict[str, str], list[Scenario], list[RunBundle]]:
+    """Read and validate a ``.ispbench`` without touching the user's database."""
+    path = Path(path)
+    size = path.stat().st_size
+    if size > MAX_BYTES:
+        raise InvalidExportError("o arquivo passa de 2 GB")
+    with path.open("rb") as handle:
+        if handle.read(len(SQLITE_HEADER)) != SQLITE_HEADER:
+            raise InvalidExportError("não é um arquivo .ispbench")
+    with tempfile.TemporaryDirectory(prefix="ispbench-import-") as folder:
+        copy = Path(folder) / "received.ispbench"
+        shutil.copyfile(path, copy)
+        conn = _open_untrusted(copy)
+        try:
+            try:
+                meta = _validate(conn)
+                scenarios = ScenarioRepository(conn).list(include_archived=True)
+                runs_repo = RunRepository(conn)
+                bundles = []
+                for scenario in scenarios:
+                    for run in runs_repo.select(scenario_id=scenario.id, newest_first=False):
+                        bundle = runs_repo.bundle(run.id, samples=True)
+                        if bundle is not None:
+                            bundles.append(dataclasses.replace(bundle, private=None))
+                orphans = conn.execute(
+                    "SELECT count(*) FROM run WHERE scenario_id NOT IN (SELECT id FROM scenario)"
+                ).fetchone()[0]
+            except sqlite3.DatabaseError as exc:
+                raise InvalidExportError(f"não foi possível ler o arquivo: {exc}") from exc
+            except (ValueError, KeyError, TypeError) as exc:
+                raise InvalidExportError(f"dados inválidos no arquivo: {exc}") from exc
+        finally:
+            conn.close()
+    if orphans:
+        raise InvalidExportError("há medições sem cenário no arquivo")
+    return meta, scenarios, bundles
+
+
+def import_file(db: Database, path: Path, *, dry_run: bool = False) -> ImportReport:
+    meta, scenarios, bundles = read_file(path)
+    report = ImportReport(
+        path=Path(path),
+        format_version=int(meta.get("format_version", "0")),
+        exported_at=meta.get("exported_at"),
+        app_version=meta.get("app_version"),
+    )
+    new_scenarios = []
+    for scenario in scenarios:
+        if db.scenarios.get(scenario.id) is None:
+            new_scenarios.append(scenario)
+            report.scenarios_added.append(scenario.title)
+        else:
+            report.scenarios_existing.append(scenario.title)
+    new_runs = [b for b in bundles if not db.runs.exists(b.run.id)]
+    report.runs_added = len(new_runs)
+    report.runs_existing = len(bundles) - len(new_runs)
+    if dry_run:
+        return report
+    with transaction(db.conn):
+        for scenario in new_scenarios:
+            db.scenarios.insert(scenario)
+        for bundle in new_runs:
+            db.runs.insert(bundle)
+    return report

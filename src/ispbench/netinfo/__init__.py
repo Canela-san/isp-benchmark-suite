@@ -1,0 +1,128 @@
+"""The state of the connection: interface, router, Wi-Fi, VPN (docs/plano/03-metodologia.md, 3.8).
+
+Read at the start and at the end of each run. Nothing here needs administrator rights. What the
+system does not tell stays ``None``; the SSID and BSSID go only to ``run_private``.
+"""
+
+from __future__ import annotations
+
+import platform
+import sys
+from dataclasses import dataclass, field
+from typing import Any
+
+import psutil
+
+from ispbench.domain import Medium
+from ispbench.netinfo.wifi import WifiInfo
+
+__all__ = ["NetContext", "WifiInfo", "collect", "interface_bytes"]
+
+VPN_NAME_PREFIXES = (
+    "wg", "tun", "tap", "ppp", "tailscale", "zt", "nordlynx", "proton", "cscotun", "utun",
+    "ipsec", "vpn", "mullvad", "warp", "cloudflarewarp",
+)  # fmt: skip
+
+
+@dataclass(frozen=True, slots=True)
+class NetContext:
+    os: str
+    interface: str | None = None
+    """Interface that carries the traffic (the physical one, under a VPN)."""
+    iface_kind: Medium | None = None
+    link_mbps: float | None = None
+    """Negotiated speed of the cable; for Wi-Fi see ``wifi``."""
+    gateway_v4: str | None = None
+    gateway_v6: str | None = None
+    vpn: bool = False
+    vpn_interface: str | None = None
+    wifi: WifiInfo | None = None
+    dns_servers: tuple[str, ...] = ()
+    on_battery: bool | None = None
+    problems: tuple[str, ...] = field(default=())
+    """What could not be read, for the diagnostics."""
+
+    @property
+    def connected(self) -> bool:
+        return self.interface is not None
+
+    def signature(self) -> dict[str, Any]:
+        """What must not change during a run (docs/plano/03-metodologia.md, 3.10)."""
+        wifi = self.wifi
+        return {
+            "interface": self.interface,
+            "vpn": self.vpn,
+            "bssid": wifi.bssid if wifi else None,
+            "band_ghz": wifi.band_ghz if wifi else None,
+        }
+
+    def public(self) -> dict[str, Any]:
+        """The context as stored with the run: no SSID, no BSSID, no addresses of the computer."""
+        data: dict[str, Any] = {
+            "interface": self.interface,
+            "iface_kind": None if self.iface_kind is None else str(self.iface_kind),
+            "link_mbps": self.link_mbps,
+            "vpn": self.vpn,
+            "has_gateway_v4": self.gateway_v4 is not None,
+            "has_gateway_v6": self.gateway_v6 is not None,
+            "on_battery": self.on_battery,
+        }
+        if self.wifi is not None:
+            data["wifi"] = {
+                "standard": None if self.wifi.standard is None else str(self.wifi.standard),
+                "freq_mhz": self.wifi.freq_mhz,
+                "band_ghz": self.wifi.band_ghz,
+                "channel": self.wifi.channel,
+                "width_mhz": self.wifi.width_mhz,
+                "rssi_dbm": self.wifi.rssi_dbm,
+                "tx_mbps": self.wifi.tx_mbps,
+                "rx_mbps": self.wifi.rx_mbps,
+                "power_save": self.wifi.power_save,
+                "problem": self.wifi.problem,
+            }
+        if self.problems:
+            data["problems"] = list(self.problems)
+        return data
+
+
+def _battery() -> bool | None:
+    try:
+        battery = psutil.sensors_battery()
+    except NotImplementedError, OSError, RuntimeError:
+        return None
+    return None if battery is None else not battery.power_plugged
+
+
+def collect() -> NetContext:
+    """Read the context of this computer now."""
+    os_name = f"{platform.system()} {platform.release()}"
+    if sys.platform == "win32":
+        from ispbench.netinfo.windows import collect_windows
+
+        context = collect_windows(os_name)
+    elif sys.platform == "linux":
+        from ispbench.netinfo.linux import collect_linux
+
+        context = collect_linux(os_name)
+    else:
+        context = NetContext(os=os_name, problems=("unsupported_system",))
+    return NetContext(**{**_fields(context), "on_battery": _battery()})
+
+
+def _fields(context: NetContext) -> dict[str, Any]:
+    return {name: getattr(context, name) for name in context.__dataclass_fields__}
+
+
+def interface_bytes(interface: str | None) -> int | None:
+    """Bytes sent plus received by ``interface`` since boot (for the background traffic)."""
+    if interface is None:
+        return None
+    try:
+        counters = psutil.net_io_counters(pernic=True).get(interface)
+    except OSError:
+        return None
+    return None if counters is None else counters.bytes_sent + counters.bytes_recv
+
+
+def is_vpn_name(name: str) -> bool:
+    return name.lower().startswith(VPN_NAME_PREFIXES)

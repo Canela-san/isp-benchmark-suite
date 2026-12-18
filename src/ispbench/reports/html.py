@@ -1,0 +1,282 @@
+"""The HTML report: one self-contained file that opens in any browser and prints well
+(docs/plano/06-aplicativo.md, "Relatórios").
+
+Everything is inside the file: styles, charts (SVG) and the icon. It loads nothing from the
+internet, so opening it reveals nothing to anyone, and it keeps working offline years later.
+"""
+
+from __future__ import annotations
+
+import statistics
+from collections import Counter, defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from importlib import resources
+
+from jinja2 import Environment, select_autoescape
+from markupsafe import Markup
+
+from ispbench import METHOD_VERSION, __version__, textfmt
+from ispbench.analysis import anatel
+from ispbench.analysis.compare import OUTCOME_LABELS, Comparison, compare
+from ispbench.analysis.metrics import RunMetrics, bufferbloat_grade, run_metrics
+from ispbench.analysis.periods import HOURS as PERIOD_HOURS
+from ispbench.analysis.periods import LABELS as PERIOD_LABELS
+from ispbench.analysis.stats import percentile
+from ispbench.analysis.verdicts import NAT_LABELS, Verdict, builtin_thresholds, verdicts
+from ispbench.domain import RunBundle, Scenario
+from ispbench.domain import flags as run_flags
+from ispbench.labels import describe
+from ispbench.reports import charts
+from ispbench.storage import Database
+
+ICON_SVG = (
+    '<svg viewBox="0 0 256 256" aria-hidden="true"><rect width="256" height="256" rx="56" '
+    'fill="#FFC21A"/><path d="M60 182L106 120L146 150L190 80" fill="none" stroke="#18223A" '
+    'stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/><circle cx="60" cy="182" '
+    'r="16" fill="#18223A"/><circle cx="106" cy="120" r="16" fill="#18223A"/><circle cx="146" '
+    'cy="150" r="16" fill="#18223A"/><circle cx="190" cy="80" r="20" fill="#FFC21A" '
+    'stroke="#18223A" stroke-width="12"/></svg>'
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Number:
+    label: str
+    value: str
+    detail: str = ""
+
+
+@dataclass(slots=True)
+class ScenarioSection:
+    scenario: Scenario
+    summary: str
+    runs: list[RunMetrics]
+    period: str
+    numbers: list[Number] = field(default_factory=list)
+    uses: list[Verdict] = field(default_factory=list)
+    games: list[Verdict] = field(default_factory=list)
+    calls: list[Verdict] = field(default_factory=list)
+    nat: str | None = None
+    week: Markup = field(default_factory=Markup)
+    week_caption: str = ""
+    speed_chart: Markup = field(default_factory=Markup)
+    latency_chart: Markup = field(default_factory=Markup)
+    months: list[anatel.MonthIndicators] = field(default_factory=list)
+    flags: list[tuple[str, int]] = field(default_factory=list)
+    outages: list[tuple[str, str]] = field(default_factory=list)
+    approximate: bool = False
+    statuses: dict[str, int] = field(default_factory=dict)
+
+
+def _period(runs: Sequence[RunMetrics]) -> str:
+    if not runs:
+        return "sem medições"
+    first = min(m.local_time for m in runs)
+    last = max(m.local_time for m in runs)
+    if first.date() == last.date():
+        return first.strftime("%d/%m/%Y")
+    return f"{first.strftime('%d/%m/%Y')} a {last.strftime('%d/%m/%Y')}"
+
+
+def _median(runs: Sequence[RunMetrics], name: str) -> float | None:
+    values = [v for m in runs if (v := m.get(name)) is not None]
+    return statistics.median(values) if values else None
+
+
+def _p10(runs: Sequence[RunMetrics], name: str) -> float | None:
+    return percentile([v for m in runs if (v := m.get(name)) is not None], 10)
+
+
+def _numbers(scenario: Scenario, runs: Sequence[RunMetrics]) -> list[Number]:
+    down = _median(runs, "download_mbps")
+    up = _median(runs, "upload_mbps")
+    down_detail = f"nos piores momentos, {textfmt.mbps(_p10(runs, 'download_mbps'))}"
+    jitter = _median(runs, "jitter_ms")
+    if scenario.plan_down_mbps and down is not None:
+        down_detail = (
+            f"{textfmt.pct(100 * down / scenario.plan_down_mbps, 0)} do plano · " + down_detail
+        )
+    bloat = _median(runs, "bufferbloat_ms")
+    grade = bufferbloat_grade(bloat)
+    up_detail = f"nos piores momentos, {textfmt.mbps(_p10(runs, 'upload_mbps'))}"
+    p95 = _median(runs, "latency_p95_ms")
+    latency_detail = f"p95 {textfmt.ms(p95)}" if p95 is not None else "com a rede parada"
+    bloat_detail = (
+        f"+{textfmt.ms(bloat)} com a rede ocupada" if bloat is not None else "sem teste de carga"
+    )
+    return [
+        Number("Download", textfmt.mbps(down), down_detail),
+        Number("Upload", textfmt.mbps(up), up_detail),
+        Number("Latência", textfmt.ms(_median(runs, "latency_ms")), latency_detail),
+        Number(
+            "Jitter",
+            textfmt.ms(jitter),
+            "variação entre pacotes" if jitter is not None else "não medido",
+        ),
+        Number("Perda", textfmt.pct(_median(runs, "loss_pct")), "das sondas sem resposta"),
+        Number("Bufferbloat", grade or textfmt.DASH, bloat_detail),
+    ]
+
+
+def _week(scenario: Scenario, runs: Sequence[RunMetrics]) -> tuple[Markup, str]:
+    by_cell: dict[tuple[int, int], list[float]] = defaultdict(list)
+    downloads = [m.download_mbps for m in runs if m.download_mbps is not None]
+    if not downloads:
+        return Markup(""), ""
+    reference = scenario.plan_down_mbps or percentile(downloads, 90) or 1.0
+    for m in runs:
+        if m.download_mbps is not None:
+            by_cell[(m.local_time.weekday(), m.local_time.hour)].append(m.download_mbps)
+    cells = {
+        key: (min(1.0, statistics.median(values) / reference), len(values))
+        for key, values in by_cell.items()
+    }
+    caption = (
+        "Cada ponto é uma hora da semana. Ponto cheio: download no plano contratado; "
+        "apagado: abaixo dele, ou poucas medições naquela hora."
+        if scenario.plan_down_mbps
+        else "Cada ponto é uma hora da semana. Ponto cheio: download entre os melhores "
+        "deste cenário; apagado: bem abaixo, ou poucas medições naquela hora."
+    )
+    svg = charts.week_grid(cells, good=reference, caption=caption)
+    return Markup(svg), caption  # noqa: S704 - built from numbers and escaped labels
+
+
+def _charts(runs: Sequence[RunMetrics]) -> tuple[Markup, Markup]:
+    down = tuple((m.local_time, v) for m in runs if (v := m.download_mbps) is not None)
+    up = tuple((m.local_time, v) for m in runs if (v := m.upload_mbps) is not None)
+    latency = tuple((m.local_time, v) for m in runs if (v := m.latency_ms) is not None)
+    gateway = tuple((m.local_time, v) for m in runs if (v := m.gateway_ms) is not None)
+    speed = charts.timeline(
+        [
+            charts.Series("Download", down, charts.INK),
+            charts.Series("Upload", up, "#7A869E", dashed=True),
+        ],
+        "Mbps",
+        title="Download e upload ao longo do tempo",
+    )
+    lat = charts.timeline(
+        [
+            charts.Series("Internet", latency, charts.INK),
+            charts.Series("Roteador", gateway, "#7A869E", dashed=True),
+        ],
+        "ms",
+        title="Latência ao longo do tempo",
+    )
+    return Markup(speed), Markup(lat)  # noqa: S704 - built from numbers and escaped labels
+
+
+def _nat(bundles: Sequence[RunBundle]) -> str | None:
+    kinds = Counter(
+        str(b.run.context.get("nat", {}).get("type"))
+        for b in bundles
+        if isinstance(b.run.context.get("nat"), dict)
+    )
+    kinds.pop("None", None)
+    return kinds.most_common(1)[0][0] if kinds else None
+
+
+def section(scenario: Scenario, bundles: Sequence[RunBundle]) -> ScenarioSection:
+    runs = sorted((run_metrics(b) for b in bundles), key=lambda m: m.started_at)
+    thresholds = builtin_thresholds()
+    nat = _nat(bundles)
+    week, caption = _week(scenario, runs)
+    speed, latency = _charts(runs)
+    flag_counts = Counter(f for m in runs for f in m.flags if f != run_flags.LEGACY_IMPORT)
+    outages = [
+        (textfmt.when(m.local_time, year=True), textfmt.seconds(m.outage_s))
+        for m in runs
+        if m.outages
+    ]
+    return ScenarioSection(
+        scenario=scenario,
+        summary=describe(scenario),
+        runs=runs,
+        period=_period(runs),
+        numbers=_numbers(scenario, runs),
+        uses=verdicts(runs, thresholds.uses, nat_type=nat),
+        games=verdicts(runs, thresholds.games, nat_type=nat),
+        calls=verdicts(runs, thresholds.calls, nat_type=nat),
+        nat=NAT_LABELS.get(nat) if nat else None,
+        week=week,
+        week_caption=caption,
+        speed_chart=speed,
+        latency_chart=latency,
+        months=anatel.monthly(runs, scenario.plan_down_mbps),
+        flags=[(run_flags.describe(f).rstrip("."), n) for f, n in flag_counts.most_common()],
+        outages=outages,
+        approximate=any(m.approximate for m in runs),
+        statuses=dict(Counter(str(b.run.status) for b in bundles)),
+    )
+
+
+@dataclass(slots=True)
+class ComparisonView:
+    a: Scenario
+    b: Scenario
+    result: Comparison
+    name_a: str = "A"
+    name_b: str = "B"
+
+
+def _environment() -> Environment:
+    env = Environment(autoescape=select_autoescape(default=True, default_for_string=True))
+    env.filters["mbps"] = textfmt.mbps
+    env.filters["ms"] = textfmt.ms
+    env.filters["pct"] = textfmt.pct
+    env.filters["number"] = textfmt.number
+    env.filters["unit"] = textfmt.unit
+    env.globals["dots"] = lambda level: Markup(charts.level_dots(level))  # noqa: S704
+    env.globals["outcome_label"] = lambda outcome: OUTCOME_LABELS[outcome]
+    return env
+
+
+def render(
+    sections: Sequence[ScenarioSection],
+    comparisons: Sequence[ComparisonView],
+    *,
+    title: str,
+    generated_at: datetime,
+) -> str:
+    template_text = (
+        resources.files("ispbench.reports").joinpath("report.html.j2").read_text("utf-8")
+    )
+    template = _environment().from_string(template_text)
+    return template.render(
+        title=title,
+        sections=sections,
+        comparisons=comparisons,
+        generated_at=textfmt.when(generated_at, year=True),
+        app_version=__version__,
+        method_version=METHOD_VERSION,
+        icon=Markup(ICON_SVG),  # noqa: S704 - a constant
+        anatel_disclaimers=anatel.DISCLAIMERS,
+        nat_labels=NAT_LABELS,
+        period_labels=PERIOD_LABELS,
+        period_hours=PERIOD_HOURS,
+        flags_help=run_flags.DESCRIPTIONS,
+    )
+
+
+def build(
+    db: Database,
+    scenarios: Sequence[Scenario],
+    *,
+    title: str = "Qualidade da internet",
+    generated_at: datetime | None = None,
+) -> str:
+    sections = []
+    for scenario in scenarios:
+        run_ids = [r.id for r in db.runs.select(scenario_id=scenario.id, newest_first=False)]
+        sections.append(section(scenario, db.runs.bundles(run_ids)))
+    comparisons = []
+    if len(sections) >= 2:
+        first = sections[0]
+        for other in sections[1:]:
+            names = {"name_a": first.scenario.title, "name_b": other.scenario.title}
+            result = compare(first.runs, other.runs, **names)
+            comparisons.append(ComparisonView(first.scenario, other.scenario, result))
+    moment = generated_at or datetime.now().astimezone()
+    return render(sections, comparisons, title=title, generated_at=moment)

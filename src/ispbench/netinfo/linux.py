@@ -1,0 +1,197 @@
+"""Connection context on Linux: ``/proc``, ``/sys``, ``ip`` and ``iw``. No root needed."""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+from ispbench.domain import Medium
+from ispbench.netinfo import NetContext, is_vpn_name
+from ispbench.netinfo.wifi import WifiInfo, merge_iw_info, parse_iw_link, parse_power_save
+
+# Imported only on Linux (netinfo.collect); the assert also tells mypy to skip this file elsewhere.
+assert sys.platform == "linux"  # noqa: S101
+
+SYS_NET = Path("/sys/class/net")
+PROC_ROUTE = Path("/proc/net/route")
+PROC_ROUTE6 = Path("/proc/net/ipv6_route")
+_RTF_REJECT = 0x0200
+
+
+def _run(*argv: str, timeout: float = 3.0) -> str | None:
+    """A system tool's output, or ``None``. Always an argument list, never a shell."""
+    if shutil.which(argv[0]) is None:
+        return None
+    try:
+        done = subprocess.run(  # noqa: S603
+            argv, capture_output=True, text=True, timeout=timeout, check=False
+        )
+    except OSError, subprocess.TimeoutExpired:
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def default_routes_v4(text: str | None = None) -> list[tuple[str, str | None, int]]:
+    """``(interface, gateway, metric)`` of the IPv4 default routes, best first."""
+    if text is None:
+        try:
+            text = PROC_ROUTE.read_text()
+        except OSError:
+            return []
+    routes = []
+    for line in text.splitlines()[1:]:
+        fields = line.split()
+        if len(fields) < 8 or fields[1] != "00000000" or fields[7] != "00000000":
+            continue
+        flags = int(fields[3], 16)
+        if flags & _RTF_REJECT:
+            continue
+        gateway_raw = int(fields[2], 16)
+        gateway = socket.inet_ntoa(struct.pack("<I", gateway_raw)) if gateway_raw else None
+        routes.append((fields[0], gateway, int(fields[6])))
+    return sorted(routes, key=lambda r: r[2])
+
+
+def default_routes_v6(text: str | None = None) -> list[tuple[str, str | None, int]]:
+    if text is None:
+        try:
+            text = PROC_ROUTE6.read_text()
+        except OSError:
+            return []
+    routes = []
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields) < 10 or fields[0] != "0" * 32 or fields[1] != "00":
+            continue
+        if fields[9] == "lo" or int(fields[8], 16) & _RTF_REJECT:
+            continue
+        hop = ipaddress.IPv6Address(bytes.fromhex(fields[4]))
+        routes.append((fields[9], None if hop.is_unspecified else str(hop), int(fields[5], 16)))
+    return sorted(routes, key=lambda r: r[2])
+
+
+def route_device(destination: str) -> tuple[str | None, str | None]:
+    """``(interface, gateway)`` the kernel would use for ``destination``, policy routing
+    included (VPNs often route through rules, not the main table)."""
+    output = _run("ip", "-j", "route", "get", destination)
+    if not output:
+        return None, None
+    try:
+        routes = json.loads(output)
+    except json.JSONDecodeError:
+        return None, None
+    if not routes:
+        return None, None
+    return routes[0].get("dev"), routes[0].get("gateway")
+
+
+def iface_kind(name: str, sys_net: Path = SYS_NET) -> Medium:
+    base = sys_net / name
+    if (base / "wireless").exists() or (base / "phy80211").exists():
+        return Medium.WIFI
+    try:
+        uevent = (base / "uevent").read_text()
+    except OSError:
+        uevent = ""
+    if "DEVTYPE=wwan" in uevent or name.startswith(("wwan", "ww")):
+        return Medium.CELLULAR
+    try:
+        arp_type = int((base / "type").read_text().strip())
+    except OSError, ValueError:
+        arp_type = None
+    if arp_type == 1 and (base / "device").exists():
+        return Medium.ETHERNET
+    return Medium.OTHER
+
+
+def link_speed(name: str, sys_net: Path = SYS_NET) -> float | None:
+    try:
+        speed = int((sys_net / name / "speed").read_text().strip())
+    except OSError, ValueError:
+        return None
+    return float(speed) if speed > 0 else None
+
+
+def dns_servers() -> tuple[str, ...]:
+    """The resolvers the system really asks. With systemd-resolved, /etc/resolv.conf points to a
+    local stub (127.0.0.53); the upstream servers are in /run/systemd/resolve/resolv.conf."""
+    for path in (Path("/run/systemd/resolve/resolv.conf"), Path("/etc/resolv.conf")):
+        try:
+            text = path.read_text()
+        except OSError:
+            continue
+        servers = []
+        for line in text.splitlines():
+            fields = line.split()
+            if len(fields) >= 2 and fields[0] == "nameserver":
+                address = fields[1].split("%")[0]
+                try:
+                    if ipaddress.ip_address(address).is_loopback:
+                        continue
+                except ValueError:
+                    continue
+                servers.append(address)
+        if servers:
+            return tuple(servers)
+    return ()
+
+
+def wifi_info(name: str) -> WifiInfo | None:
+    link = _run("iw", "dev", name, "link")
+    if link is None:
+        return WifiInfo(problem="iw_missing" if shutil.which("iw") is None else "iw_failed")
+    wifi = parse_iw_link(link)
+    if wifi is None:
+        return None
+    info = _run("iw", "dev", name, "info")
+    if info:
+        wifi = merge_iw_info(wifi, info)
+    power = _run("iw", "dev", name, "get", "power_save")
+    if power:
+        wifi = replace(wifi, power_save=parse_power_save(power))
+    return wifi
+
+
+def collect_linux(os_name: str) -> NetContext:
+    problems: list[str] = []
+    routes4 = default_routes_v4()
+    routes6 = default_routes_v6()
+    device, via = route_device("1.1.1.1")
+    vpn_interface = device if device and is_vpn_name(device) else None
+    physical = [r for r in routes4 if not is_vpn_name(r[0])]
+    if physical:
+        interface, gateway4, _ = physical[0]
+    elif device and not vpn_interface:
+        interface, gateway4 = device, via
+    else:
+        interface, gateway4 = None, None
+    if routes4 and is_vpn_name(routes4[0][0]):
+        vpn_interface = vpn_interface or routes4[0][0]
+    gateway6 = next((gw for dev, gw, _ in routes6 if dev == interface and gw), None)
+    if interface is None:
+        problems.append("no_default_route")
+        return NetContext(os=os_name, problems=tuple(problems), dns_servers=dns_servers())
+    kind = iface_kind(interface)
+    wifi = wifi_info(interface) if kind is Medium.WIFI else None
+    if wifi is not None and wifi.problem:
+        problems.append(f"wifi:{wifi.problem}")
+    return NetContext(
+        os=os_name,
+        interface=interface,
+        iface_kind=kind,
+        link_mbps=link_speed(interface) if kind is not Medium.WIFI else None,
+        gateway_v4=gateway4,
+        gateway_v6=gateway6,
+        vpn=vpn_interface is not None,
+        vpn_interface=vpn_interface,
+        wifi=wifi,
+        dns_servers=dns_servers(),
+        problems=tuple(problems),
+    )

@@ -1,0 +1,111 @@
+"""The command line end to end, on the simulated network: create, measure, look, compare,
+report, export and import."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from ispbench.cli import main
+from tests.conftest import LEGACY
+
+
+def run_cli(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str]:
+    code = main(list(args))
+    return code, capsys.readouterr().out
+
+
+def test_measure_and_look(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    db = str(tmp_path / "cli.db")
+    code, out = run_cli(
+        capsys, "scenario", "add", "Casa · Wi-Fi 6E", "--isp", "Operadora X",
+        "--plan-down", "300", "--plan-up", "30", "--wifi", "wifi6e", "--band", "6", "--db", db,
+    )  # fmt: skip
+    assert code == 0, out
+    for _ in range(2):
+        code, out = run_cli(
+            capsys, "run", "--simulate", "--profile", "quick", "--time-scale", "0.02",
+            "--progress", "json", "--scenario", "Casa", "--db", db,
+        )  # fmt: skip
+        assert code == 0, out
+        events = [json.loads(line) for line in out.splitlines()]
+        assert events[0]["event"] == "run_started"
+        summary = events[-1]
+        assert summary["event"] == "summary"
+        assert summary["download_mbps"] == pytest.approx(300, rel=0.3)
+
+    code, out = run_cli(capsys, "history", "--json", "--db", db)
+    runs = json.loads(out)
+    assert len(runs) == 2
+    short = runs[0]["run_id"].replace("-", "")[-8:]
+    code, out = run_cli(capsys, "show", short, "--db", db)
+    assert code == 0
+    assert "Latência por destino" in out
+    assert "Rede simulada" not in out
+
+    code, out = run_cli(capsys, "verdict", "--scenario", "Casa", "--db", db)
+    assert code == 0
+    assert "Jogos" in out and "poucos dados" in out
+
+    report = tmp_path / "relatorio.html"
+    code, out = run_cli(capsys, "report", str(report), "--db", db)
+    assert code == 0
+    html = report.read_text(encoding="utf-8")
+    assert "Casa · Wi-Fi 6E" in html
+    # A self-contained file: nothing is loaded from anywhere.
+    assert not re.search(r"""(src|href)\s*=\s*["']?https?:""", html)
+    assert "@import" not in html
+
+
+def test_export_import_and_tables(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    db = str(tmp_path / "cli.db")
+    code, out = run_cli(
+        capsys, "import-legacy", *map(str, LEGACY.glob("Dataset_*.jsonl")), "--db", db
+    )
+    assert code == 0, out
+    target = tmp_path / "tudo.ispbench"
+    code, out = run_cli(capsys, "export", str(target), "--db", db)
+    assert code == 0, out
+    other = str(tmp_path / "other.db")
+    code, out = run_cli(capsys, "import", str(target), "--dry-run", "--db", other)
+    assert code == 0
+    code, out = run_cli(capsys, "history", "--json", "--db", other)
+    assert json.loads(out) == []
+    code, out = run_cli(capsys, "import", str(target), "--db", other)
+    assert code == 0
+    code, out = run_cli(capsys, "history", "--json", "--db", other)
+    assert len(json.loads(out)) == 8
+
+    csv_file = tmp_path / "medicoes.csv"
+    code, _ = run_cli(capsys, "export", str(csv_file), "--db", db)
+    assert code == 0
+    assert csv_file.read_text(encoding="utf-8-sig").count("\n") == 9
+    json_file = tmp_path / "medicoes.jsonl"
+    code, _ = run_cli(capsys, "export", str(json_file), "--db", db)
+    assert code == 0
+    assert len(json_file.read_text(encoding="utf-8").splitlines()) == 8
+
+
+def test_compare_with_few_runs(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    db = str(tmp_path / "cli.db")
+    code, out = run_cli(
+        capsys, "import-legacy", *map(str, LEGACY.glob("Dataset_*.jsonl")), "--db", db
+    )
+    assert code == 0, out
+    code, out = run_cli(capsys, "compare", "5G", "Exemplo Cabo Coaxial", "--json", "--db", db)
+    assert code == 0, out
+    result = json.loads(out)
+    assert result["summary"].startswith("Poucos dados")
+    assert {m["outcome"] for m in result["metrics"]} <= {"few_data", "no_data"}
+
+
+def test_unknown_scenario_is_a_clear_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(["compare", "nada", "coisa", "--db", str(tmp_path / "cli.db")])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "Erro:" in captured.err + captured.out

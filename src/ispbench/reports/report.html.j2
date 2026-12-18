@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="ISP Bench {{ app_version }}">
+<title>{{ title }} · ISP Bench</title>
+<style>
+:root {
+  --ink: #18223A;
+  --yellow: #FFC21A;
+  --graphite: #4A5468;
+  --pale: #FFE7A3;
+  --paper: #F6F7F9;
+  --line: #E4E7ED;
+  --soft: #C9CFDB;
+  --warn: #D55E00;
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); }
+body {
+  margin: 0;
+  color: var(--ink);
+  font-family: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.sheet { max-width: 920px; margin: 0 auto; background: #fff; min-height: 100vh; }
+header.band {
+  background: var(--ink);
+  color: #fff;
+  padding: 28px 56px 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+.lockup { display: flex; align-items: center; gap: 12px; }
+.lockup svg { width: 34px; height: 34px; }
+.wordmark { font-size: 26px; font-weight: 600; letter-spacing: -0.045em; }
+.band .meta { color: var(--soft); font-size: 13px; text-align: right; }
+main { padding: 40px 56px 56px; }
+h1 { font-size: 34px; line-height: 1.15; letter-spacing: -0.03em; margin: 0 0 6px; font-weight: 650; }
+.lede { color: var(--graphite); margin: 0 0 8px; max-width: 64ch; }
+h2 { font-size: 24px; letter-spacing: -0.02em; margin: 0; font-weight: 650; }
+h3 { font-size: 15px; margin: 32px 0 12px; font-weight: 650; }
+section.scenario { margin-top: 48px; padding-top: 32px; border-top: 2px solid var(--ink); }
+section.scenario:first-of-type { margin-top: 32px; }
+.scenario .describe { color: var(--graphite); margin: 4px 0 0; }
+.scenario .count { color: var(--graphite); font-size: 13px; margin: 2px 0 0; }
+.description { margin: 12px 0 0; max-width: 64ch; }
+.numbers { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 24px; border-top: 1px solid var(--line); }
+.number { padding: 16px 16px 18px 0; border-bottom: 1px solid var(--line); }
+.number .label { font-size: 13px; color: var(--graphite); }
+.number .value { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
+.number .detail { font-size: 12.5px; color: var(--graphite); }
+.verdicts { list-style: none; margin: 0; padding: 0; }
+.verdicts li { display: grid; grid-template-columns: 52px 72px 1fr; gap: 12px; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.verdicts .use { font-weight: 600; }
+.verdicts .why { color: var(--graphite); font-size: 13.5px; }
+.verdicts .level { font-weight: 600; }
+.dots { display: inline-flex; gap: 4px; vertical-align: middle; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); display: inline-block; }
+.dots.none { color: var(--soft); letter-spacing: 2px; }
+.columns { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; }
+.week-card { background: var(--ink); color: #fff; border-radius: 16px; padding: 22px 24px 18px; margin-top: 12px; }
+.week-card .caption { color: var(--soft); font-size: 13px; margin: 10px 0 0; }
+svg.week .tick.light { fill: var(--soft); }
+svg .tick { fill: var(--graphite); font-size: 11px; font-family: inherit; }
+svg.chart { display: block; margin-top: 4px; }
+.legend { display: flex; gap: 18px; font-size: 12.5px; color: var(--graphite); }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; background: var(--ink); }
+.legend span.alt::before { background: #7A869E; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; font-size: 12.5px; color: var(--graphite); }
+td.num, th.num { text-align: right; }
+.yes { font-weight: 600; }
+.no { font-weight: 600; color: var(--warn); }
+.note { background: var(--pale); border-radius: 10px; padding: 12px 16px; margin: 16px 0 0; font-size: 13.5px; }
+.note p { margin: 0; }
+.note p + p { margin-top: 4px; }
+.flags { margin: 0; padding-left: 18px; color: var(--graphite); font-size: 13.5px; }
+.compare-summary { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; margin: 8px 0 0; max-width: 60ch; }
+.outcome { font-weight: 600; white-space: nowrap; }
+.outcome.a_better, .outcome.b_better { color: var(--ink); background: var(--yellow); border-radius: 6px; padding: 1px 7px; }
+.outcome.same { font-weight: 500; }
+.outcome.few_data, .outcome.inconclusive, .outcome.no_data { color: var(--graphite); font-weight: 500; }
+.fine { color: var(--graphite); font-size: 13px; margin: 10px 0 0; max-width: 72ch; }
+th .fine { font-weight: 400; font-size: 11.5px; }
+table.periods td { white-space: nowrap; }
+footer { padding: 28px 56px 40px; border-top: 1px solid var(--line); color: var(--graphite); font-size: 12.5px; }
+footer h3 { margin-top: 0; color: var(--ink); }
+footer dl { display: grid; grid-template-columns: 160px 1fr; gap: 4px 16px; margin: 0 0 16px; }
+footer dt { font-weight: 600; color: var(--ink); }
+footer dd { margin: 0; }
+@media (max-width: 720px) {
+  header.band, main, footer { padding-left: 20px; padding-right: 20px; }
+  .numbers { grid-template-columns: repeat(2, 1fr); }
+  .columns { grid-template-columns: 1fr; }
+  .verdicts li { grid-template-columns: 52px 1fr; }
+  .verdicts .why { grid-column: 2; }
+  footer dl { grid-template-columns: 1fr; }
+}
+@media print {
+  html { background: #fff; }
+  .sheet { max-width: none; }
+  section.scenario { break-before: page; border-top: none; }
+  section.scenario:first-of-type { break-before: auto; }
+  .week-card, .numbers, .verdicts li, table tr { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<div class="sheet">
+<header class="band">
+  <div class="lockup" role="img" aria-label="ispbench">{{ icon }}<span class="wordmark">ispbench</span></div>
+  <div class="meta">Relatório gerado em {{ generated_at }}<br>ISP Bench {{ app_version }}</div>
+</header>
+<main>
+  <h1>{{ title }}</h1>
+  {% if sections %}
+  {% set total = namespace(n=0) %}{% for s in sections %}{% set total.n = total.n + s.runs|length %}{% endfor %}
+  <p class="lede">{{ sections|length }} {{ "cenário" if sections|length == 1 else "cenários" }}, {{ total.n }} medições. Cada número abaixo vem das medições feitas neste computador; nada foi enviado a lugar nenhum para gerar este relatório.</p>
+  {% else %}
+  <p class="lede">Nenhuma medição para mostrar ainda.</p>
+  {% endif %}
+
+  {% for s in sections %}
+  <section class="scenario">
+    <h2>{{ s.scenario.title }}</h2>
+    <p class="describe">{{ s.summary }}</p>
+    <p class="count">{{ s.runs|length }} medições · {{ s.period }}</p>
+    {% if s.scenario.description %}<p class="description">{{ s.scenario.description }}</p>{% endif %}
+
+    {% if s.runs %}
+    <div class="numbers">
+      {% for n in s.numbers %}
+      <div class="number"><div class="label">{{ n.label }}</div><div class="value">{{ n.value }}</div><div class="detail">{{ n.detail }}</div></div>
+      {% endfor %}
+    </div>
+    {% if s.approximate %}
+    <div class="note"><p>Parte destas medições veio da ferramenta antiga, que guardava a média do ping em vez da mediana e não media jitter nem latência sob carga. Esses números são aproximados.</p></div>
+    {% endif %}
+
+    <h3>Para cada uso</h3>
+    <ul class="verdicts">
+      {% for v in s.uses %}
+      <li>{{ dots(v.level.value if v.level is not none else none) }}<span class="level">{{ v.level.label if v.level is not none else "—" }}</span><span><span class="use">{{ v.rule.label }}</span> · <span class="why">{{ v.reason }}{% if v.worst_period %}; à {{ {"dawn": "madrugada", "morning": "manhã", "afternoon": "tarde", "evening": "noite"}[v.worst_period] }}, {{ v.worst_period_level.label|lower }}: {{ v.worst_period_reason }}{% endif %}{% if not v.enough_data %} (poucos dados){% endif %}</span></span></li>
+      {% endfor %}
+    </ul>
+
+    <div class="columns">
+      <div>
+        <h3>Jogos{% if s.nat %} <span class="why" style="font-weight:400;color:var(--graphite)">· {{ s.nat }}</span>{% endif %}</h3>
+        <ul class="verdicts">
+          {% for v in s.games %}
+          <li>{{ dots(v.level.value if v.level is not none else none) }}<span class="level">{{ v.level.label if v.level is not none else "—" }}</span><span class="use">{{ v.rule.label }}</span></li>
+          {% endfor %}
+        </ul>
+      </div>
+      <div>
+        <h3>Chamadas</h3>
+        <ul class="verdicts">
+          {% for v in s.calls %}
+          <li>{{ dots(v.level.value if v.level is not none else none) }}<span class="level">{{ v.level.label if v.level is not none else "—" }}</span><span class="use">{{ v.rule.label }}</span></li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+
+    {% if s.week %}
+    <h3>A semana, hora a hora</h3>
+    <div class="week-card">{{ s.week }}<p class="caption">{{ s.week_caption }}</p></div>
+    {% endif %}
+
+    {% if s.speed_chart %}
+    <h3>Velocidade</h3>
+    <div class="legend"><span>Download</span><span class="alt">Upload</span></div>
+    {{ s.speed_chart }}
+    {% endif %}
+    {% if s.latency_chart %}
+    <h3>Latência</h3>
+    <div class="legend"><span>Até a internet</span><span class="alt">Até o roteador</span></div>
+    {{ s.latency_chart }}
+    {% endif %}
+
+    {% if s.months %}
+    <h3>Indicadores no estilo da Anatel</h3>
+    <table>
+      <thead><tr><th>Mês</th><th class="num">Medições (10h às 22h)</th><th class="num">Com 40% do plano</th><th>Meta de 95%</th><th class="num">Média</th><th>Meta de 80%</th></tr></thead>
+      <tbody>
+      {% for m in s.months %}
+      <tr>
+        <td>{{ m.month[5:] }}/{{ m.month[:4] }}</td>
+        <td class="num">{{ m.runs }}</td>
+        <td class="num">{{ (100 * m.instant_ok_share)|pct(0) if m.instant_ok_share is not none else "—" }}</td>
+        <td>{% if m.instant_met is none %}poucos dados{% elif m.instant_met %}<span class="yes">cumprida</span>{% else %}<span class="no">não cumprida</span>{% endif %}</td>
+        <td class="num">{{ m.average_mbps|mbps }} ({{ (100 * m.average_share)|pct(0) if m.average_share is not none else "—" }})</td>
+        <td>{% if m.average_met is none %}poucos dados{% elif m.average_met %}<span class="yes">cumprida</span>{% else %}<span class="no">não cumprida</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div class="note">{% for line in anatel_disclaimers %}<p>{{ line }}</p>{% endfor %}</div>
+    {% endif %}
+
+    {% if s.outages %}
+    <h3>Quedas</h3>
+    <table>
+      <thead><tr><th>Medição</th><th class="num">Tempo sem resposta</th></tr></thead>
+      <tbody>{% for when, duration in s.outages %}<tr><td>{{ when }}</td><td class="num">{{ duration }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% endif %}
+
+    {% if s.flags %}
+    <h3>Observações</h3>
+    <ul class="flags">
+      {% for text, count in s.flags %}<li>{{ text }} ({{ count }} {{ "medição" if count == 1 else "medições" }}).</li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% else %}
+    <p class="lede">Este cenário ainda não tem medições.</p>
+    {% endif %}
+  </section>
+  {% endfor %}
+
+  {% for c in comparisons %}
+  <section class="scenario">
+    <h2>{{ c.a.title }} × {{ c.b.title }}</h2>
+    <p class="count">A: {{ c.a.title }} ({{ c.result.n_a }} medições) · B: {{ c.b.title }} ({{ c.result.n_b }} medições)</p>
+    <p class="compare-summary">{{ c.result.summary(c.a.title, c.b.title) }}</p>
+    {% if c.result.period_warning or c.result.method_warning %}
+    <div class="note">
+      {% if c.result.period_warning %}<p>{{ c.result.period_warning }}</p>{% endif %}
+      {% if c.result.method_warning %}<p>{{ c.result.method_warning }}</p>{% endif %}
+    </div>
+    {% endif %}
+    <h3>Métrica por métrica</h3>
+    <table>
+      <thead><tr><th>Métrica</th><th class="num">A</th><th class="num">B</th><th class="num">Diferença (B − A)</th><th class="num">Intervalo de 95%</th><th>Conclusão</th></tr></thead>
+      <tbody>
+      {% for m in c.result.measured %}
+      <tr>
+        <td>{{ m.label }}</td>
+        <td class="num">{{ m.median_a|unit(m.unit) }}</td>
+        <td class="num">{{ m.median_b|unit(m.unit) }}</td>
+        <td class="num">{% if m.diff is not none %}{{ "+" if m.diff >= 0 else "−" }}{{ (m.diff|abs)|unit(m.unit) }}{% else %}—{% endif %}</td>
+        <td class="num">{% if m.ci_low is not none %}{{ "+" if m.ci_low >= 0 else "−" }}{{ (m.ci_low|abs)|unit(m.unit) }} a {{ "+" if m.ci_high >= 0 else "−" }}{{ (m.ci_high|abs)|unit(m.unit) }}{% else %}—{% endif %}</td>
+        <td><span class="outcome {{ m.outcome }}">{{ outcome_label(m.outcome) }}</span></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if c.result.not_measured %}<p class="fine">Não medidos em um dos dois: {{ c.result.not_measured|map(attribute="label")|join(", ") }}.</p>{% endif %}
+    {% if c.result.by_period %}
+    <h3>Período por período</h3>
+    <table class="periods">
+      <thead><tr><th>Métrica</th>{% for period in c.result.by_period %}<th>{{ period_labels[period]|capitalize }}<br><span class="fine">{{ period_hours[period] }}</span></th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for m in c.result.measured %}
+      <tr>
+        <td>{{ m.label }}</td>
+        {% for period, items in c.result.by_period.items() %}{% set item = items|selectattr("metric", "equalto", m.metric)|first %}
+        <td><span class="outcome {{ item.outcome }}">{{ outcome_label(item.outcome) }}</span></td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    <p class="fine">A diferença é a das medianas das medições de cada cenário. O intervalo vem de reamostrar as medições (bootstrap): quando ele não passa pelo zero e a diferença é grande o bastante para notar, um dos dois é melhor. Com menos de 5 medições de cada lado, não dá para concluir.</p>
+  </section>
+  {% endfor %}
+</main>
+<footer>
+  <h3>Como ler estes números</h3>
+  <dl>
+    <dt>Download e upload</dt><dd>Mediana da vazão a cada 250 ms do teste, depois de 2 s de aquecimento. Mbps = milhões de bits por segundo. "Piores momentos" é o percentil 10 entre as medições.</dd>
+    <dt>Latência</dt><dd>Tempo de ida e volta até Cloudflare, Google e Quad9 com a rede parada (mediana).</dd>
+    <dt>Jitter</dt><dd>Média da diferença entre respostas seguidas: o quanto a latência varia de um pacote para o outro.</dd>
+    <dt>Perda</dt><dd>Sondas sem resposta em 2 s. Uma sonda perdida nunca conta como 0 ms.</dd>
+    <dt>Bufferbloat</dt><dd>Quanto a latência sobe enquanto a conexão está ocupada baixando ou enviando. Nota A abaixo de 5 ms, B abaixo de 30, C abaixo de 60, D abaixo de 200, F acima.</dd>
+    <dt>Veredictos</dt><dd>Quatro pontos: ótimo; três: bom; dois: regular; um: ruim. Cada veredicto diz qual critério decidiu.</dd>
+  </dl>
+  <p>Metodologia versão {{ method_version }}. Descrição completa: canela-san.github.io/isp-benchmark-suite/metodologia/. ISP Bench é software livre (licença MIT).</p>
+</footer>
+</div>
+</body>
+</html>

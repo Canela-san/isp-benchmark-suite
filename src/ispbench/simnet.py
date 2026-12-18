@@ -1,0 +1,289 @@
+"""A simulated network: a whole run without internet (docs/plano/08-engenharia.md, 8.3).
+
+Latency, jitter, loss, outages, bufferbloat, Wi-Fi and speed are configurable, and the random
+draws come from a fixed seed, so the same configuration gives the same numbers. The integration
+tests use it; so can screenshots and demos (``ispbench run --simulate``).
+
+Addresses are made up and never leave the process: no packet is sent.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import random
+import time
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+from ispbench.domain import Direction, Medium, ThroughputKind, WifiStandard
+from ispbench.netinfo import NetContext, WifiInfo
+from ispbench.probes import TIMED_OUT, ProbeResult, ReplyKind
+from ispbench.runner.toolkit import Toolkit
+from ispbench.targets import Catalog, builtin_catalog
+from ispbench.throughput import ByteCounter, ProviderUnavailableError, ServerInfo
+
+GATEWAY = "192.168.0.1"
+ISP_EDGE = "200.200.0.1"
+TARGET_HOPS = 6
+
+
+@dataclass(frozen=True, slots=True)
+class SimLink:
+    base_ms: float
+    jitter_ms: float = 1.0
+    loss: float = 0.0
+    icmp: bool = True
+    tcp: bool = True
+
+
+@dataclass(slots=True)
+class SimConfig:
+    seed: int = 1
+    gateway: SimLink = field(default_factory=lambda: SimLink(2.0, 0.4))
+    isp_edge: SimLink = field(default_factory=lambda: SimLink(8.0, 1.0))
+    default: SimLink = field(default_factory=lambda: SimLink(18.0, 2.0))
+    links: dict[str, SimLink] = field(default_factory=dict)
+    """Per address (literal IPs of the catalog, or the made-up ones of ``address_of``)."""
+    bufferbloat_ms: float = 40.0
+    download_mbps: float = 300.0
+    upload_mbps: float = 30.0
+    background_mbps: float = 0.0
+    outages: tuple[tuple[float, float], ...] = ()
+    """``(start_s, end_s)`` after the first probe, when nothing past the router answers."""
+    medium: Medium = Medium.WIFI
+    wifi: WifiInfo | None = field(
+        default_factory=lambda: WifiInfo(
+            standard=WifiStandard.WIFI6E,
+            freq_mhz=6135,
+            channel=37,
+            width_mhz=160,
+            rssi_dbm=-54.0,
+            tx_mbps=1729.0,
+            rx_mbps=1441.0,
+            ssid="Rede simulada",
+            bssid="02:00:00:00:00:01",
+        )
+    )
+    ipv6: bool = True
+    speed_available: bool = True
+    icmp_available: bool = True
+    online: bool = True
+    dns_ms: dict[str, float] = field(default_factory=lambda: {GATEWAY: 14.0, "1.1.1.1": 6.0})
+    cgnat: bool = False
+    nat: str = "cone"
+
+
+def address_of(host: str, version: int = 4) -> str:
+    """The made-up address of a host name."""
+    digest = hashlib.sha256(host.encode()).digest()
+    if version == 6:
+        return f"2001:db8::{digest[0]:x}{digest[1]:02x}"
+    return f"203.0.113.{digest[0] % 250 + 1}"
+
+
+class SimNetwork:
+    name = "simulated"
+    """Also the ICMP backend of the simulation."""
+
+    def __init__(self, config: SimConfig | None = None) -> None:
+        self.config = config or SimConfig()
+        self._t0: float | None = None
+        self._loading = 0
+        self._counts: dict[tuple[str, str], int] = defaultdict(int)
+        self._bytes = 0
+        self._bytes_t = time.perf_counter()
+
+    # --- time and randomness --------------------------------------------------------------------
+
+    def _now(self) -> float:
+        if self._t0 is None:
+            self._t0 = time.perf_counter()
+        return time.perf_counter() - self._t0
+
+    def _rng(self, kind: str, address: str) -> random.Random:
+        key = (kind, address)
+        self._counts[key] += 1
+        seed = f"{self.config.seed}|{kind}|{address}|{self._counts[key]}"
+        return random.Random(hashlib.sha256(seed.encode()).digest())  # noqa: S311 - simulation
+
+    def _in_outage(self) -> bool:
+        now = self._now()
+        return any(start <= now < end for start, end in self.config.outages)
+
+    def _link(self, address: str) -> SimLink:
+        if address == GATEWAY:
+            return self.config.gateway
+        if address == ISP_EDGE:
+            return self.config.isp_edge
+        return self.config.links.get(address, self.config.default)
+
+    def _reply(self, kind: str, address: str, *, extra_ms: float = 0.0) -> ProbeResult:
+        config = self.config
+        rng = self._rng(kind, address)
+        link = self._link(address)
+        local = address == GATEWAY
+        if not config.online or (not local and self._in_outage()):
+            return TIMED_OUT
+        if (kind == "icmp" and not link.icmp) or (kind == "tcp" and not link.tcp):
+            return TIMED_OUT
+        if rng.random() < link.loss:
+            return TIMED_OUT
+        rtt = link.base_ms + abs(rng.gauss(0, link.jitter_ms)) + extra_ms
+        if self._loading:
+            rtt += config.bufferbloat_ms * (0.1 if local else 1.0)
+        return ProbeResult(ReplyKind.REPLY, round(rtt * 1000), responder=address)
+
+    # --- probes ---------------------------------------------------------------------------------
+
+    async def echo(
+        self, address: str, *, timeout: float = 2.0, ttl: int | None = None
+    ) -> ProbeResult:
+        await asyncio.sleep(0)
+        distance = 1 if address == GATEWAY else 3 if address == ISP_EDGE else TARGET_HOPS
+        if ttl is not None and ttl < distance:
+            if not self.config.online:
+                return TIMED_OUT
+            if ttl == 1:
+                hop = GATEWAY
+            elif ttl == 2:
+                if not self.config.cgnat:
+                    return TIMED_OUT  # a silent hop, like most access equipment
+                hop = "100.64.0.1"
+            elif ttl == 3:
+                hop = ISP_EDGE
+            else:
+                hop = f"200.200.{ttl}.1"
+            result = self._reply("icmp-hop", hop)
+            if not result.answered:
+                return result
+            return ProbeResult(ReplyKind.TTL_EXCEEDED, result.rtt_us, responder=hop)
+        return self._reply("icmp", address)
+
+    async def tcp(self, address: str, port: int, timeout: float) -> ProbeResult:
+        await asyncio.sleep(0)
+        return self._reply("tcp", address, extra_ms=0.3)
+
+    async def dns(self, server: str, name: str, timeout: float) -> ProbeResult:
+        await asyncio.sleep(0)
+        base = self.config.dns_ms.get(server)
+        if base is None:
+            return TIMED_OUT
+        if not self.config.online:
+            return TIMED_OUT
+        rng = self._rng("dns", server)
+        return ProbeResult(
+            ReplyKind.REPLY, round((base + abs(rng.gauss(0, 1.5))) * 1000), responder=server
+        )
+
+    async def https(self, host: str, address: str, path: str, timeout: float) -> ProbeResult:
+        await asyncio.sleep(0)
+        result = self._reply("https", address)
+        if not result.answered or result.rtt_us is None:
+            return result
+        return ProbeResult(ReplyKind.REPLY, result.rtt_us * 3 + 25_000, responder=address)
+
+    async def resolve(self, host: str, version: int) -> list[str]:
+        await asyncio.sleep(0)
+        if not self.config.online:
+            return []
+        try:
+            import ipaddress
+
+            literal = ipaddress.ip_address(host)
+        except ValueError:
+            if version == 6 and not self.config.ipv6:
+                return []
+            return [address_of(host, version)]
+        return [str(literal)] if literal.version == version else []
+
+    # --- context and counters -------------------------------------------------------------------
+
+    def context(self) -> NetContext:
+        config = self.config
+        if not config.online:
+            return NetContext(os="Simulado", problems=("no_default_route",))
+        return NetContext(
+            os="Simulado",
+            interface="sim0",
+            iface_kind=config.medium,
+            link_mbps=1000.0 if config.medium is Medium.ETHERNET else None,
+            gateway_v4=GATEWAY,
+            gateway_v6="fe80::1" if config.ipv6 else None,
+            wifi=config.wifi if config.medium is Medium.WIFI else None,
+            dns_servers=(GATEWAY,),
+            on_battery=False,
+        )
+
+    def interface_bytes(self, interface: str | None) -> int | None:
+        if interface is None:
+            return None
+        now = time.perf_counter()
+        self._bytes += round(self.config.background_mbps * 1e6 / 8 * (now - self._bytes_t))
+        self._bytes_t = now
+        return self._bytes
+
+    def add_bytes(self, count: int) -> None:
+        self._bytes += count
+
+    def toolkit(self, catalog: Catalog | None = None) -> Toolkit:
+        return Toolkit(
+            icmp=self if self.config.icmp_available else None,
+            icmp_problem=None if self.config.icmp_available else "simulado: ping bloqueado",
+            tcp=self.tcp,
+            dns=self.dns,
+            https=self.https,
+            resolve=self.resolve,
+            context=self.context,
+            interface_bytes=self.interface_bytes,
+            speed=SimSpeed(self),
+            catalog=catalog or builtin_catalog(),
+            nat=self.nat,
+        )
+
+    async def nat(self) -> str:
+        await asyncio.sleep(0)
+        return self.config.nat if self.config.online else "blocked"
+
+
+class SimSpeed:
+    name = "simulated"
+    kind = ThroughputKind.INTERNET
+    max_streams: int | None = None
+
+    def __init__(self, network: SimNetwork) -> None:
+        self.network = network
+
+    async def prepare(self) -> ServerInfo:
+        await asyncio.sleep(0)
+        if not self.network.config.speed_available or not self.network.config.online:
+            raise ProviderUnavailableError("simulado: provedor fora do ar")
+        return ServerInfo(
+            server_id="SIM",
+            server_name="Servidor simulado",
+            server_location="SIM",
+            isp_asn=64500,
+            isp_name="Operadora Simulada",
+            raw={"colo": "SIM"},
+        )
+
+    async def transfer(
+        self, direction: Direction, counter: ByteCounter, stop: asyncio.Event, streams: int
+    ) -> None:
+        config = self.network.config
+        rate = config.download_mbps if direction is Direction.DOWNLOAD else config.upload_mbps
+        self.network._loading += 1
+        try:
+            last = time.perf_counter()
+            while not stop.is_set():
+                await asyncio.sleep(0.002)
+                now = time.perf_counter()
+                if self.network._in_outage():
+                    last = now
+                    continue
+                count = round(rate * 1e6 / 8 * (now - last))
+                counter.add(count)
+                self.network.add_bytes(count)
+                last = now
+        finally:
+            self.network._loading -= 1

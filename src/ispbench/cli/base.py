@@ -1,4 +1,4 @@
-"""The ``ispbench`` command (docs/plano/06-aplicativo.md, 6.10).
+"""The ``ispbench`` command: the shared pieces and the first commands (doctor, import-legacy).
 
 Messages are in Portuguese, like the app. Machine-readable output (``--json``) uses the English
 field names of the data format.
@@ -32,6 +32,19 @@ app.add_typer(scenario_app, name="scenario")
 
 console = Console()
 errors = Console(stderr=True)
+
+
+class CliError(Exception):
+    """A known problem, told in one sentence; ``main`` prints it and exits with ``code``."""
+
+    def __init__(self, message: str, code: int = 2) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def write_json(data: object) -> None:
+    sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
 
 _LEVEL_STYLE = {
     "ok": ("✓", "green"),
@@ -154,47 +167,6 @@ def import_legacy(
     console.print(f"{added} medições {verb}.")
 
 
-@scenario_app.command("list")
-def scenario_list(
-    archived: Annotated[bool, typer.Option("--archived", help="Inclui os arquivados.")] = False,
-    as_json: Annotated[bool, typer.Option("--json", help="Saída em JSON.")] = False,
-    db_path: DbOption = None,
-) -> None:
-    """Lista os cenários e quantas medições cada um tem."""
-    from ispbench.storage import Database
-
-    with Database.open(db_path) as db:
-        scenarios = db.scenarios.list(include_archived=archived)
-        counts = {s.id: db.runs.count(s.id) for s in scenarios}
-
-    if as_json:
-        payload = [
-            {
-                "id": s.id,
-                "title": s.title,
-                "isp_name": s.isp_name,
-                "medium": str(s.medium),
-                "origin": str(s.origin),
-                "runs": counts[s.id],
-            }
-            for s in scenarios
-        ]
-        sys.stdout.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
-        return
-    if not scenarios:
-        console.print("Nenhum cenário ainda.")
-        return
-    table = Table()
-    table.add_column("Cenário")
-    table.add_column("Operadora")
-    table.add_column("Meio")
-    table.add_column("Medições", justify="right")
-    table.add_column("ID", style="dim")
-    for s in scenarios:
-        table.add_row(s.title, s.isp_name or "—", str(s.medium), str(counts[s.id]), s.id)
-    console.print(table)
-
-
 def _utf8_streams() -> None:
     """Windows pipes default to the ANSI code page, which cannot print ✓ or accented paths."""
     for stream in (sys.stdout, sys.stderr):
@@ -216,4 +188,7 @@ def main(argv: list[str] | None = None) -> int:
         # Known situations get a sentence, not a traceback.
         errors.print(f"[red]Erro:[/] {exc}")
         return 2
+    except CliError as exc:
+        errors.print(f"[red]Erro:[/] {exc}")
+        return exc.code
     return 0

@@ -1,0 +1,243 @@
+"""The numbers of one run, as people read them (docs/plano/03-metodologia.md, 3.9).
+
+Every metric is computed from the stored summaries, so it is the same in the command line, the
+app, the comparison and the report. A metric the run could not measure is ``None``.
+
+Runs imported from the old tool (method version 0) only kept the mean of each ping series, not
+the median: for them, latency uses the mean and ``approximate`` says so.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, fields
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from ispbench.analysis.stats import median
+from ispbench.domain import (
+    Direction,
+    EventKind,
+    LatencySeries,
+    Phase,
+    ProbeKind,
+    ResultStatus,
+    RunBundle,
+)
+from ispbench.domain import flags as run_flags
+from ispbench.domain.clock import parse_utc
+from ispbench.targets import DNS_PUBLIC, DNS_SYSTEM, GATEWAY, ISP_EDGE, Category, builtin_catalog
+
+REFERENCES = ("cloudflare", "google", "quad9")
+LOAD_TARGET = "cloudflare"
+GAMES = ("valve-gru", "aws-sa")
+"""Games: the Steam relays in São Paulo; the São Paulo data center when they are missing."""
+INTERNATIONAL = ("aws-us",)
+_IDLE = (Phase.IDLE, Phase.STABILITY)
+_BAD_ICMP = {run_flags.ICMP_RATE_LIMIT_SUSPECTED, run_flags.ICMP_UNREACHABLE}
+
+BUFFERBLOAT_GRADES = (("A", 5.0), ("B", 30.0), ("C", 60.0), ("D", 200.0))
+"""Upper limits in ms of added latency under load; F above the last (3.9, to be calibrated)."""
+
+
+def bufferbloat_grade(added_ms: float | None) -> str | None:
+    if added_ms is None:
+        return None
+    for grade, limit in BUFFERBLOAT_GRADES:
+        if added_ms < limit:
+            return grade
+    return "F"
+
+
+@dataclass(frozen=True, slots=True)
+class RunMetrics:
+    run_id: str
+    scenario_id: str
+    started_at: str
+    local_time: datetime
+    method_version: int
+    download_mbps: float | None = None
+    download_p90_mbps: float | None = None
+    upload_mbps: float | None = None
+    upload_p90_mbps: float | None = None
+    latency_ms: float | None = None
+    """Median round trip to the reference targets (Cloudflare, Google, Quad9) while idle."""
+    latency_p95_ms: float | None = None
+    jitter_ms: float | None = None
+    loss_pct: float | None = None
+    max_loss_burst: int | None = None
+    gateway_ms: float | None = None
+    gateway_p95_ms: float | None = None
+    gateway_loss_pct: float | None = None
+    isp_edge_ms: float | None = None
+    loaded_download_ms: float | None = None
+    loaded_upload_ms: float | None = None
+    bufferbloat_ms: float | None = None
+    bufferbloat_grade: str | None = None
+    dns_system_ms: float | None = None
+    dns_public_ms: float | None = None
+    web_ms: float | None = None
+    games_ms: float | None = None
+    games_p95_ms: float | None = None
+    games_jitter_ms: float | None = None
+    games_loss_pct: float | None = None
+    international_ms: float | None = None
+    ipv4_ms: float | None = None
+    ipv6_ms: float | None = None
+    outages: int = 0
+    outage_s: float = 0.0
+    approximate: bool = False
+    flags: tuple[str, ...] = ()
+
+    def get(self, name: str) -> float | None:
+        value = getattr(self, name)
+        return None if value is None else float(value)
+
+    @classmethod
+    def numeric_fields(cls) -> tuple[str, ...]:
+        skip = {"run_id", "scenario_id", "started_at", "local_time", "method_version", "flags"}
+        return tuple(f.name for f in fields(cls) if f.name not in skip and f.name != "approximate")
+
+
+def _rtt(series: LatencySeries) -> float | None:
+    return series.rtt_p50_ms if series.rtt_p50_ms is not None else series.rtt_mean_ms
+
+
+def _pick(
+    series: list[LatencySeries],
+    target_ids: tuple[str, ...] | str,
+    *,
+    phases: tuple[Phase, ...] = _IDLE,
+    version: int | None = 4,
+) -> list[LatencySeries]:
+    """Series of the targets, ICMP first; TCP when ICMP is missing or limited at the target."""
+    wanted = (target_ids,) if isinstance(target_ids, str) else target_ids
+    chosen: list[LatencySeries] = []
+    for target in wanted:
+        candidates = [
+            s
+            for s in series
+            if s.target_id == target
+            and s.phase in phases
+            and (version is None or s.ip_version == version)
+            and s.sent > 0
+        ]
+        icmp = [s for s in candidates if s.probe is ProbeKind.ICMP and not _BAD_ICMP & set(s.flags)]
+        tcp = [s for s in candidates if s.probe is ProbeKind.TCP]
+        chosen.extend(icmp or tcp)
+    return chosen
+
+
+def _median_of(values: list[float | None]) -> float | None:
+    present = [v for v in values if v is not None]
+    return None if not present else round(median(present) or 0.0, 3)
+
+
+def _loss(series: list[LatencySeries]) -> float | None:
+    sent = sum(s.sent for s in series)
+    if sent == 0:
+        return None
+    return round(100 * (sent - sum(s.received for s in series)) / sent, 3)
+
+
+def local_time(started_at: str, zone: str) -> datetime:
+    try:
+        tz = ZoneInfo(zone)
+    except Exception:
+        tz = ZoneInfo("UTC")
+    return parse_utc(started_at).astimezone(tz)
+
+
+def run_metrics(bundle: RunBundle) -> RunMetrics:
+    run = bundle.run
+    series = list(bundle.latency)
+    approximate = run.method_version == 0
+
+    def speed(direction: Direction) -> tuple[float | None, float | None]:
+        ok = [
+            t for t in bundle.throughput if t.direction is direction and t.status is ResultStatus.OK
+        ]
+        values = [t.mbps_p50 if t.mbps_p50 is not None else t.mbps_mean for t in ok]
+        return _median_of(values), _median_of([t.mbps_p90 for t in ok])
+
+    down, down90 = speed(Direction.DOWNLOAD)
+    up, up90 = speed(Direction.UPLOAD)
+    references = _pick(series, REFERENCES)
+    gateway = _pick(series, GATEWAY)
+    edge = _pick(series, ISP_EDGE)
+    games = next((found for target in GAMES if (found := _pick(series, target))), [])
+    load_idle = _pick(series, LOAD_TARGET)
+    loaded_dl = _pick(series, LOAD_TARGET, phases=(Phase.DOWNLOAD,))
+    loaded_ul = _pick(series, LOAD_TARGET, phases=(Phase.UPLOAD,))
+    idle_ms = _median_of([_rtt(s) for s in load_idle])
+    dl_ms = _median_of([_rtt(s) for s in loaded_dl])
+    ul_ms = _median_of([_rtt(s) for s in loaded_ul])
+    added = [v - idle_ms for v in (dl_ms, ul_ms) if v is not None and idle_ms is not None]
+    bloat = round(max(0.0, max(added)), 3) if added else None
+    outages = [e for e in bundle.events if e.kind is EventKind.OUTAGE]
+    web_ids = tuple(t.id for t in builtin_catalog().targets if t.category is Category.WEB)
+    web = [s for s in series if s.target_id in web_ids and s.probe is ProbeKind.HTTPS]
+    return RunMetrics(
+        run_id=run.id,
+        scenario_id=run.scenario_id,
+        started_at=run.started_at,
+        local_time=local_time(run.started_at, run.local_tz),
+        method_version=run.method_version,
+        download_mbps=down,
+        download_p90_mbps=down90,
+        upload_mbps=up,
+        upload_p90_mbps=up90,
+        latency_ms=_median_of([_rtt(s) for s in references]),
+        latency_p95_ms=_median_of([s.rtt_p95_ms for s in references]),
+        jitter_ms=_median_of([s.jitter_ms for s in references]),
+        loss_pct=_loss(references),
+        max_loss_burst=max((s.max_loss_burst or 0 for s in references), default=None),
+        gateway_ms=_median_of([_rtt(s) for s in gateway]),
+        gateway_p95_ms=_median_of([s.rtt_p95_ms for s in gateway]),
+        gateway_loss_pct=_loss(gateway),
+        isp_edge_ms=_median_of([_rtt(s) for s in edge]),
+        loaded_download_ms=dl_ms,
+        loaded_upload_ms=ul_ms,
+        bufferbloat_ms=bloat,
+        bufferbloat_grade=bufferbloat_grade(bloat),
+        dns_system_ms=_median_of([_rtt(s) for s in series if s.target_id == DNS_SYSTEM]),
+        dns_public_ms=_median_of([_rtt(s) for s in series if s.target_id == DNS_PUBLIC]),
+        web_ms=_median_of([_rtt(s) for s in web]),
+        games_ms=_median_of([_rtt(s) for s in games]),
+        games_p95_ms=_median_of([s.rtt_p95_ms for s in games]),
+        games_jitter_ms=_median_of([s.jitter_ms for s in games]),
+        games_loss_pct=_loss(games),
+        international_ms=_median_of([_rtt(s) for s in _pick(series, INTERNATIONAL)]),
+        ipv4_ms=_median_of([_rtt(s) for s in _pick(series, REFERENCES, version=4)]),
+        ipv6_ms=_median_of([_rtt(s) for s in _pick(series, REFERENCES, version=6)]),
+        outages=len(outages),
+        outage_s=round(sum((e.duration_ms or 0) for e in outages) / 1000, 3),
+        approximate=approximate,
+        flags=run.flags,
+    )
+
+
+LABELS: dict[str, tuple[str, str]] = {
+    "download_mbps": ("Download", "Mbps"),
+    "upload_mbps": ("Upload", "Mbps"),
+    "latency_ms": ("Latência", "ms"),
+    "latency_p95_ms": ("Latência p95", "ms"),
+    "jitter_ms": ("Jitter", "ms"),
+    "loss_pct": ("Perda", "%"),
+    "gateway_ms": ("Até o roteador", "ms"),
+    "isp_edge_ms": ("Até a operadora", "ms"),
+    "bufferbloat_ms": ("Bufferbloat", "ms"),
+    "loaded_download_ms": ("Latência baixando", "ms"),
+    "loaded_upload_ms": ("Latência enviando", "ms"),
+    "dns_system_ms": ("DNS do sistema", "ms"),
+    "dns_public_ms": ("DNS público", "ms"),
+    "web_ms": ("Abrir uma página", "ms"),
+    "games_ms": ("Jogos (São Paulo)", "ms"),
+    "games_p95_ms": ("Jogos p95", "ms"),
+    "international_ms": ("EUA", "ms"),
+    "outage_s": ("Tempo em queda", "s"),
+}
+"""Name and unit of each metric in the interface."""
+
+HIGHER_IS_BETTER = frozenset(
+    {"download_mbps", "upload_mbps", "download_p90_mbps", "upload_p90_mbps"}
+)

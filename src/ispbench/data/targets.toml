@@ -1,0 +1,101 @@
+# Catálogo de alvos da metodologia, versão 1 (docs/metodologia.md, "Alvos").
+#
+# Os alvos "gateway" (seu roteador) e "isp-edge" (primeiro equipamento público da operadora) não
+# estão aqui: são descobertos em cada medição. Mudar um alvo de referência muda os números
+# gravados, então exige subir a METHOD_VERSION (src/ispbench/__init__.py).
+
+catalog_version = 1
+
+[[target]]
+id = "cloudflare"
+label = "Cloudflare (1.1.1.1)"
+category = "reference"
+hosts = ["1.1.1.1"]
+hosts_v6 = ["2606:4700:4700::1111"]
+probes = ["icmp", "tcp"]
+tcp_port = 443
+note = "Rede anycast com servidores no Brasil."
+
+[[target]]
+id = "google"
+label = "Google (8.8.8.8)"
+category = "reference"
+hosts = ["8.8.8.8"]
+hosts_v6 = ["2001:4860:4860::8888"]
+probes = ["icmp", "tcp"]
+tcp_port = 443
+note = "Rede anycast."
+
+[[target]]
+id = "quad9"
+label = "Quad9 (9.9.9.9)"
+category = "reference"
+hosts = ["9.9.9.9"]
+hosts_v6 = ["2620:fe::fe"]
+probes = ["icmp"]
+tcp_port = 443
+note = "Rede anycast. Só ping; o TCP serve de reserva quando o ping não está disponível."
+
+[[target]]
+id = "nicbr"
+label = "NIC.br"
+category = "national"
+hosts = ["nic.br"]
+probes = ["tcp"]
+tcp_port = 443
+note = "O ping é limitado no destino, então a medição é por conexão TCP."
+
+[[target]]
+id = "aws-sa"
+label = "Data center em São Paulo (AWS)"
+category = "cloud"
+hosts = ["dynamodb.sa-east-1.amazonaws.com"]
+probes = ["icmp", "tcp"]
+tcp_port = 443
+
+[[target]]
+id = "valve-gru"
+label = "Servidores de jogos em São Paulo (Steam)"
+category = "games"
+# Relays da rede Steam em São Paulo, da lista pública da Valve (GetSDRConfig, pop "gru").
+# Respondem a ping; o primeiro que responder é usado.
+hosts = ["155.133.227.35", "155.133.227.40", "155.133.227.41"]
+probes = ["icmp"]
+note = "Relays da Valve que os jogos da Steam usam no Brasil."
+
+[[target]]
+id = "aws-us"
+label = "EUA, Virgínia (AWS)"
+category = "international"
+hosts = ["dynamodb.us-east-1.amazonaws.com"]
+probes = ["icmp", "tcp"]
+tcp_port = 443
+note = "Qualidade da saída internacional da operadora."
+
+[[target]]
+id = "aws-eu"
+label = "Europa, Frankfurt (AWS)"
+category = "international"
+hosts = ["dynamodb.eu-central-1.amazonaws.com"]
+probes = ["tcp"]
+tcp_port = 443
+enabled = false
+note = "Opcional; ligue nas configurações."
+
+[[target]]
+id = "web-google"
+label = "Página do Google"
+category = "web"
+hosts = ["www.google.com"]
+probes = ["https"]
+https_path = "/generate_204"
+note = "Tempo até o primeiro byte de uma página, com a conexão segura (TLS)."
+
+[[target]]
+id = "web-cloudflare"
+label = "Página da Cloudflare"
+category = "web"
+hosts = ["www.cloudflare.com"]
+probes = ["https"]
+https_path = "/cdn-cgi/trace"
+note = "Tempo até o primeiro byte de uma página, com a conexão segura (TLS)."

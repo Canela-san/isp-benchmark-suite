@@ -1,0 +1,343 @@
+"""``ispbench run``: one measurement, with live progress and a summary at the end.
+
+The app runs this same command with ``--progress json`` and reads one JSON event per line
+(docs/plano/05-arquitetura.md, 5.2), so there is a single way of measuring.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+import time
+from enum import StrEnum
+from pathlib import Path
+from typing import Annotated, Any
+
+import typer
+from rich.console import Group
+from rich.live import Live
+from rich.progress import BarColumn, Progress, TextColumn, TimeElapsedColumn
+from rich.table import Table
+from rich.text import Text
+
+from ispbench import config as config_module
+from ispbench import textfmt
+from ispbench.analysis.metrics import RunMetrics, run_metrics
+from ispbench.cli.base import CliError, DbOption, app, console
+from ispbench.cli.scenarios import resolve_scenario
+from ispbench.domain import Profile, RunBundle, Trigger
+from ispbench.domain import flags as run_flags
+from ispbench.runner.lock import RunInProgressError, RunLock
+from ispbench.runner.profiles import PROFILES, ProfileSpec
+from ispbench.storage import Database
+
+PHASE_LABELS = {
+    "prepare": "Preparando",
+    "idle": "Latência em repouso",
+    "stability": "Estabilidade",
+    "speed": "Velocidade",
+    "download": "Download",
+    "upload": "Upload",
+    "dns": "DNS e páginas",
+    "route": "Rota",
+}
+PROFILE_LABELS = {
+    Profile.QUICK: "Rápido",
+    Profile.STANDARD: "Padrão",
+    Profile.STABILITY: "Estabilidade",
+}
+STATUS_LABELS = {
+    "ok": "[green]concluída[/]",
+    "partial": "[yellow]concluída em parte[/]",
+    "failed": "[red]falhou[/]",
+    "cancelled": "[yellow]interrompida[/]",
+}
+
+
+class RunProfile(StrEnum):
+    QUICK = "quick"
+    STANDARD = "standard"
+    STABILITY = "stability"
+
+
+class ProgressMode(StrEnum):
+    TEXT = "text"
+    JSON = "json"
+    NONE = "none"
+
+
+class Provider(StrEnum):
+    CLOUDFLARE = "cloudflare"
+    NDT7 = "ndt7"
+    NONE = "none"
+
+
+class _LiveView:
+    """What the terminal shows while measuring."""
+
+    def __init__(self, title: str, planned_s: float) -> None:
+        self.progress = Progress(
+            TextColumn("{task.description}"),
+            BarColumn(bar_width=None),
+            TextColumn("{task.percentage:>3.0f}%"),
+            TimeElapsedColumn(),
+            expand=True,
+        )
+        self.task = self.progress.add_task("Preparando", total=max(1.0, planned_s))
+        self.title = title
+        self.start = time.monotonic()
+        self.last: dict[str, float | None] = {}
+        self.lost = 0
+        self.mbps: float | None = None
+        self.direction: str | None = None
+
+    def handle(self, event: dict[str, Any]) -> None:
+        kind = event["event"]
+        if kind == "phase_started":
+            label = PHASE_LABELS.get(event["phase"], event["phase"])
+            self.progress.update(self.task, description=label)
+            if event["phase"] in ("download", "upload"):
+                self.direction, self.mbps = event["phase"], None
+        elif kind == "latency":
+            target = event["target"]
+            if event["rtt_ms"] is None:
+                self.lost += 1
+            if target in ("gateway", "cloudflare") and event["ip_version"] == 4:
+                self.last[target] = event["rtt_ms"]
+        elif kind == "throughput":
+            self.mbps = event["mbps"]
+        self.progress.update(self.task, completed=time.monotonic() - self.start)
+
+    def __rich__(self) -> Group:
+        line = Text(style="dim")
+        line.append(f"Roteador {textfmt.ms(self.last.get('gateway'))}")
+        line.append(f" · Internet {textfmt.ms(self.last.get('cloudflare'))}")
+        if self.direction and self.mbps is not None:
+            line.append(f" · {self.direction.capitalize()} {textfmt.mbps(self.mbps)}")
+        if self.lost:
+            line.append(f" · {self.lost} sondas sem resposta")
+        return Group(Text(self.title, style="bold"), self.progress, line)
+
+
+def print_summary(bundle: RunBundle, metrics: RunMetrics, elapsed_s: float) -> None:
+    run = bundle.run
+    status = STATUS_LABELS.get(str(run.status), str(run.status))
+    console.print(
+        f"\nMedição {status} em {textfmt.seconds(elapsed_s)} · ID {textfmt.short_id(run.id)}"
+    )
+    table = Table(show_header=False, box=None, pad_edge=False, padding=(0, 3, 0, 0))
+    for _ in range(4):
+        table.add_column()
+    bloat = metrics.bufferbloat_grade or "—"
+    if metrics.bufferbloat_ms is not None:
+        bloat += f" (+{textfmt.ms(metrics.bufferbloat_ms)} com a rede ocupada)"
+    m = metrics
+    rows = [
+        ("Download", textfmt.mbps(m.download_mbps), "Upload", textfmt.mbps(m.upload_mbps)),
+        ("Latência", textfmt.ms(m.latency_ms), "Jitter", textfmt.ms(m.jitter_ms)),
+        ("Perda", textfmt.pct(m.loss_pct), "Bufferbloat", bloat),
+        ("Até o roteador", textfmt.ms(m.gateway_ms), "Até a operadora", textfmt.ms(m.isp_edge_ms)),
+        ("DNS do sistema", textfmt.ms(m.dns_system_ms), "Jogos em SP", textfmt.ms(m.games_ms)),
+    ]
+    for left, left_value, right, right_value in rows:
+        table.add_row(f"[dim]{left}[/]", left_value, f"[dim]{right}[/]", right_value)
+    console.print(table)
+    if metrics.outages:
+        console.print(
+            f"[red]Quedas:[/] {metrics.outages} ({textfmt.seconds(metrics.outage_s)} sem resposta)"
+        )
+    notes = [run_flags.describe(f) for f in run.flags if f != run_flags.OUTAGE]
+    for note in notes:
+        console.print(f"[yellow]![/] {note}")
+
+
+def _spec(profile: RunProfile, minutes: float | None, scale: float | None) -> ProfileSpec:
+    spec = PROFILES[Profile(profile.value)]
+    if minutes is not None:
+        if profile is not RunProfile.STABILITY:
+            raise CliError("--minutes vale só para o perfil stability")
+        if not 1 <= minutes <= 24 * 60:
+            raise CliError("--minutes vai de 1 a 1440")
+        spec = spec.with_duration(minutes)
+    if scale is not None:
+        spec = spec.scaled(scale)
+    return spec
+
+
+@app.command()
+def run(
+    scenario: Annotated[
+        str | None,
+        typer.Option(
+            "--scenario", "-s", help="Cenário (ID ou título). Sem ele, usa o único que há."
+        ),
+    ] = None,
+    profile: Annotated[
+        RunProfile,
+        typer.Option("--profile", "-p", help="quick (~1 min), standard (~4 min) ou stability."),
+    ] = RunProfile.STANDARD,
+    minutes: Annotated[
+        float | None, typer.Option("--minutes", help="Duração do perfil stability, em minutos.")
+    ] = None,
+    title: Annotated[
+        str | None, typer.Option("--title", "-t", help="Título desta medição.")
+    ] = None,
+    notes: Annotated[str, typer.Option("--notes", help="Anotações desta medição.")] = "",
+    provider: Annotated[
+        Provider | None,
+        typer.Option("--provider", help="Teste de velocidade (padrão: o da configuração)."),
+    ] = None,
+    accept_mlab: Annotated[
+        bool,
+        typer.Option(
+            "--accept-mlab",
+            help="Aceito que o M-Lab publique o resultado com o meu IP (necessário para ndt7).",
+        ),
+    ] = False,
+    progress: Annotated[
+        ProgressMode, typer.Option("--progress", help="text, json (um evento por linha) ou none.")
+    ] = ProgressMode.TEXT,
+    wait: Annotated[
+        float, typer.Option("--wait", help="Segundos para esperar outra medição terminar.", min=0)
+    ] = 0.0,
+    scheduled: Annotated[bool, typer.Option("--scheduled", hidden=True)] = False,
+    simulate: Annotated[
+        bool,
+        typer.Option("--simulate", help="Usa uma rede simulada (demonstração); exige --db."),
+    ] = False,
+    time_scale: Annotated[
+        float | None, typer.Option("--time-scale", hidden=True, min=0.001)
+    ] = None,
+    db_path: DbOption = None,
+) -> None:
+    """Mede a conexão agora e guarda o resultado."""
+    settings = config_module.load()
+    chosen = provider.value if provider else settings.provider
+    if chosen == "ndt7" and not (accept_mlab or settings.ndt7_consent):
+        raise CliError(
+            "o M-Lab publica cada resultado do NDT7 junto com o seu IP. Para usar mesmo assim, "
+            "rode de novo com --accept-mlab"
+        )
+    if simulate and db_path is None:
+        raise CliError("medições simuladas vão num banco à parte: informe --db ARQUIVO")
+    spec = _spec(profile, minutes, time_scale if time_scale else (0.05 if simulate else None))
+
+    from ispbench.runner.core import Runner
+    from ispbench.runner.toolkit import Toolkit, system_toolkit
+
+    toolkit: Toolkit
+    if simulate:
+        from ispbench.simnet import SimNetwork
+
+        toolkit = SimNetwork().toolkit()
+        if chosen == "none":
+            toolkit.speed = None
+    else:
+        toolkit = system_toolkit(provider=chosen)
+
+    lock_path = Path(db_path).parent / "run.lock" if db_path else None
+    try:
+        lock = RunLock(lock_path, wait_s=wait)
+        lock.acquire()
+    except RunInProgressError as exc:
+        raise CliError(str(exc), code=3) from exc
+    try:
+        with Database.open(db_path) as db:
+            target = resolve_scenario(db, scenario, create_default=True)
+            if db.migration.backup is not None:
+                console.print(f"Backup do banco antes de atualizá-lo: {db.migration.backup}")
+            _measure(db, Runner, toolkit, spec, target, title, notes, progress, scheduled, simulate)
+    finally:
+        lock.release()
+
+
+def _measure(
+    db: Database,
+    runner_class: Any,
+    toolkit: Any,
+    spec: ProfileSpec,
+    scenario: Any,
+    title: str | None,
+    notes: str,
+    progress: ProgressMode,
+    scheduled: bool,
+    simulate: bool,
+) -> None:
+    view: _LiveView | None = None
+    if progress is ProgressMode.JSON:
+
+        def sink(event: dict[str, Any]) -> None:
+            sys.stdout.write(json.dumps(event, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+
+    elif progress is ProgressMode.TEXT:
+        label = PROFILE_LABELS[spec.profile]
+        view = _LiveView(
+            f"Medindo “{scenario.title}” · perfil {label} (≈ {textfmt.seconds(spec.planned_s)})",
+            spec.planned_s,
+        )
+        sink = view.handle
+    else:
+
+        def sink(event: dict[str, Any]) -> None:
+            return None
+
+    runner = runner_class(
+        toolkit,
+        spec,
+        scenario,
+        trigger=Trigger.SCHEDULED if scheduled else Trigger.MANUAL,
+        title=title,
+        notes=notes,
+        sink=sink,
+    )
+    saved: list[RunBundle] = []
+
+    def save(bundle: RunBundle) -> None:
+        if simulate:
+            context = dict(bundle.run.context)
+            context["simulated"] = True
+            from dataclasses import replace
+
+            bundle = replace(bundle, run=replace(bundle.run, context=context))
+        db.runs.add(bundle)
+        saved.append(bundle)
+
+    start = time.monotonic()
+    try:
+        if view is not None:
+            with Live(view, console=console, refresh_per_second=4, transient=True):
+                asyncio.run(runner.run(save))
+        else:
+            asyncio.run(runner.run(save))
+    except KeyboardInterrupt:
+        if saved:
+            console.print(
+                "\nMedição interrompida; o que foi medido ficou guardado "
+                f"(ID {textfmt.short_id(saved[0].run.id)})."
+            )
+        raise typer.Exit(130) from None
+    bundle = saved[0]
+    metrics = run_metrics(bundle)
+    if progress is ProgressMode.JSON:
+        summary = metrics_dict(metrics)
+        sys.stdout.write(json.dumps({"event": "summary", **summary}, ensure_ascii=False) + "\n")
+    elif progress is ProgressMode.TEXT:
+        print_summary(bundle, metrics, time.monotonic() - start)
+    if str(bundle.run.status) == "failed":
+        raise typer.Exit(1)
+
+
+def metrics_dict(metrics: RunMetrics) -> dict[str, Any]:
+    from dataclasses import fields
+
+    data: dict[str, Any] = {}
+    for field in fields(metrics):
+        value = getattr(metrics, field.name)
+        if field.name == "local_time":
+            value = value.isoformat()
+        elif isinstance(value, tuple):
+            value = list(value)
+        data[field.name] = value
+    return data

@@ -13,6 +13,7 @@ from typing import Any
 from ispbench.domain.enums import (
     AccessTech,
     Direction,
+    EventKind,
     Medium,
     Origin,
     Phase,
@@ -174,12 +175,18 @@ class ThroughputTest:
     error: str | None = None
     raw: dict[str, Any] | None = None
     """Provider response, already without IP addresses and coordinates."""
+    samples: tuple[tuple[int, float], ...] = ()
+    """``(t_ms, mbps)`` every 250 ms, ``t_ms`` counted from the start of the run."""
 
     def __post_init__(self) -> None:
         for name in ("mbps_mean", "mbps_p50", "mbps_p90", "duration_s", "bytes"):
             _check_non_negative(name, getattr(self, name))
         if self.status is ResultStatus.OK and self.error:
             raise ValueError("a successful test cannot carry an error")
+        if any(mbps < 0 for _, mbps in self.samples):
+            raise ValueError("throughput samples cannot be negative")
+        if self.raw is not None:
+            json.dumps(self.raw)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -215,6 +222,21 @@ class RouteTrace:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class RunEvent:
+    """Something that happened at a moment of the run: an outage, a change of access point."""
+
+    t_ms: int
+    kind: EventKind
+    duration_ms: int | None = None
+    detail: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        _check_non_negative("t_ms", self.t_ms)
+        _check_non_negative("duration_ms", self.duration_ms)
+        json.dumps(self.detail)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class RunBundle:
     """A run and everything measured in it, saved in one transaction."""
 
@@ -223,6 +245,7 @@ class RunBundle:
     latency: tuple[LatencySeries, ...] = ()
     throughput: tuple[ThroughputTest, ...] = ()
     routes: tuple[RouteTrace, ...] = ()
+    events: tuple[RunEvent, ...] = ()
 
     def __post_init__(self) -> None:
         if self.private is not None and self.private.run_id != self.run.id:

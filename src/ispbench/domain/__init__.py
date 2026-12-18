@@ -3,6 +3,7 @@
 from ispbench.domain.enums import (
     AccessTech,
     Direction,
+    EventKind,
     Medium,
     Origin,
     Phase,
@@ -21,6 +22,7 @@ from ispbench.domain.models import (
     RouteTrace,
     Run,
     RunBundle,
+    RunEvent,
     RunPrivate,
     Scenario,
     ThroughputTest,
@@ -29,6 +31,7 @@ from ispbench.domain.models import (
 __all__ = [
     "AccessTech",
     "Direction",
+    "EventKind",
     "LatencySeries",
     "Medium",
     "Origin",
@@ -40,6 +43,7 @@ __all__ = [
     "RouteTrace",
     "Run",
     "RunBundle",
+    "RunEvent",
     "RunPrivate",
     "RunStatus",
     "Scenario",
