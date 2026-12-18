@@ -34,6 +34,9 @@ from ispbench import METHOD_VERSION, __version__  # noqa: E402
 
 REPOSITORY = "https://github.com/Canela-san/isp-benchmark-suite"
 RELEASES = f"{REPOSITORY}/releases/latest"
+SITE = "https://canela-san.github.io/isp-benchmark-suite/"
+FONT = ROOT / "src" / "ispbench" / "data" / "fonts" / "instrument-sans.woff2"
+SOCIAL_PREVIEW = ROOT / "assets" / "brand" / "social-preview.png"
 
 
 def _level(day: int, column: int, columns: int) -> float:
@@ -83,6 +86,7 @@ def build(outdir: Path) -> None:
         "version": __version__,
         "method_version": METHOD_VERSION,
         "repository": REPOSITORY,
+        "site": SITE,
         "releases": RELEASES,
         "commands": apt_repo.install_commands(),
     }
@@ -107,6 +111,10 @@ def build(outdir: Path) -> None:
     )
     for item in (HERE / "static").iterdir():
         shutil.copyfile(item, outdir / item.name)
+    (outdir / "fonts").mkdir(exist_ok=True)
+    shutil.copyfile(FONT, outdir / "fonts" / FONT.name)
+    shutil.copyfile(ROOT / "assets" / "brand" / "fonts" / "OFL.txt", outdir / "fonts" / "OFL.txt")
+    shutil.copyfile(SOCIAL_PREVIEW, outdir / SOCIAL_PREVIEW.name)
     (outdir / ".nojekyll").write_text("")
 
 

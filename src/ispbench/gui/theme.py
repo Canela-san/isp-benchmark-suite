@@ -24,28 +24,29 @@ class Tokens:
     error: str
 
 
+# The identity colors (assets/brand): ink on paper, and the yellow only as a fill with ink on top.
 LIGHT = Tokens(
-    background="#F5F7FA",
+    background="#F6F7F9",
     surface="#FFFFFF",
-    border="#DDE2EA",
-    text="#1C2330",
-    text_muted="#5B6576",
-    accent="#1B5CF0",
-    accent_text="#FFFFFF",
-    ok="#009E73",
+    border="#E4E7ED",
+    text="#18223A",
+    text_muted="#4A5468",
+    accent="#FFC21A",
+    accent_text="#18223A",
+    ok="#007A5A",
     info="#0072B2",
-    warning="#B26B00",
+    warning="#A85F00",
     error="#C0392B",
 )
 
 DARK = Tokens(
-    background="#14181F",
-    surface="#1D232C",
-    border="#2E3642",
-    text="#E7EAF0",
-    text_muted="#9AA4B5",
-    accent="#5B8CFF",
-    accent_text="#0B0E13",
+    background="#111829",
+    surface="#18223A",
+    border="#2C3854",
+    text="#F6F7F9",
+    text_muted="#C9CFDB",
+    accent="#FFC21A",
+    accent_text="#18223A",
     ok="#33C29A",
     info="#56B4E9",
     warning="#E69F00",

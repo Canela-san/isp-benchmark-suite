@@ -55,3 +55,19 @@ def test_icon_is_a_valid_svg() -> None:
 def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
     assert gui_app.main(["--version"]) == 0
     assert "ISP Bench" in capsys.readouterr().out
+
+
+def test_the_identity_font_loads(qtbot: QtBot) -> None:
+    from PySide6.QtGui import QFont, QFontDatabase, QFontMetricsF
+
+    from ispbench.gui import fonts
+
+    assert fonts.load() == fonts.FAMILY
+    assert {"Regular", "Medium", "SemiBold", "Bold"} <= set(QFontDatabase.styles(fonts.FAMILY))
+    widths = []
+    for weight in (QFont.Weight.Normal, QFont.Weight.Bold):
+        font = QFont(fonts.FAMILY)
+        font.setPixelSize(40)
+        font.setWeight(weight)
+        widths.append(QFontMetricsF(font).horizontalAdvance("ispbench"))
+    assert widths[1] > widths[0]  # the weights really are different files

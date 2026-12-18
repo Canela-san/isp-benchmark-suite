@@ -71,6 +71,10 @@ dev = [
 site = [
     "markdown>=3.10",
 ]
+# Only to redraw assets/brand and the font files (packaging/brand.py).
+brand = [
+    "fonttools[woff]>=4.61",
+]
 
 [tool.hatch.version]
 path = "src/ispbench/__init__.py"
@@ -151,7 +155,7 @@ exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "if __name__ =
 [tool.typos.files]
 # Prose is in Portuguese (docs, README); the spell checker only reads code.
 # Templates (*.j2) are Portuguese prose too.
-extend-exclude = ["legacy/", "*.md", "*.svg", "*.j2", "uv.lock", "tests/fixtures/"]
+extend-exclude = ["legacy/", "*.md", "*.svg", "*.j2", "uv.lock", "tests/fixtures/", "assets/brand/fonts/"]
 
 [tool.typos.default]
 locale = "en-us"
@@ -164,6 +168,7 @@ mede = "mede"        # Portuguese in multi-line strings ("mede": measures)
 instale = "instale"  # "instale": install (imperative)
 programa = "programa"    # Portuguese: program
 programas = "programas"  # Portuguese: programs
+wdth = "wdth"        # OpenType variation axis tag (width)
 
 [tool.pyright]
 venvPath = "."

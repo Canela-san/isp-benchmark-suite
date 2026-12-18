@@ -229,6 +229,11 @@ def copyright_file() -> str:
             " (Python, Qt/PySide6 under the LGPL-3.0, Typer, platformdirs and others) keep",
             " their own licenses.",
             "",
+            "Files: _internal/ispbench/data/fonts/*",
+            "Copyright: 2022 The Instrument Sans Project Authors",
+            "License: OFL-1.1",
+            f" The full text is in {INSTALL_DIR}/_internal/ispbench/data/fonts/OFL.txt.",
+            "",
         ]
     )
 

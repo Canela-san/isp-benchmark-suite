@@ -7,6 +7,7 @@ internet, so opening it reveals nothing to anyone, and it keeps working offline 
 
 from __future__ import annotations
 
+import base64
 import statistics
 from collections import Counter, defaultdict
 from collections.abc import Sequence
@@ -30,6 +31,18 @@ from ispbench.domain import flags as run_flags
 from ispbench.labels import describe
 from ispbench.reports import charts
 from ispbench.storage import Database
+
+
+def font_face() -> str:
+    """The @font-face rule with Instrument Sans inside it: the report stays one file that opens
+    the same anywhere, with no request to the internet."""
+    data = resources.files("ispbench.data").joinpath("fonts/instrument-sans.woff2").read_bytes()
+    encoded = base64.b64encode(data).decode("ascii")
+    return (
+        '@font-face { font-family: "Instrument Sans"; font-weight: 400 700; font-style: normal;'
+        f' font-display: swap; src: url(data:font/woff2;base64,{encoded}) format("woff2"); }}'
+    )
+
 
 ICON_SVG = (
     '<svg viewBox="0 0 256 256" aria-hidden="true"><rect width="256" height="256" rx="56" '
@@ -252,6 +265,7 @@ def render(
         app_version=__version__,
         method_version=METHOD_VERSION,
         icon=Markup(ICON_SVG),  # noqa: S704 - a constant
+        font_face=Markup(font_face()),  # noqa: S704 - base64 of a file in the package
         anatel_disclaimers=anatel.DISCLAIMERS,
         nat_labels=NAT_LABELS,
         period_labels=PERIOD_LABELS,

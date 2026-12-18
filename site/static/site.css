@@ -1,4 +1,11 @@
 /* ISP Bench: yellow only as a fill, never as text on white; ink on yellow. */
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("fonts/instrument-sans.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
 :root {
   --ink: #18223A;
   --yellow: #FFC21A;

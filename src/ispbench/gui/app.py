@@ -39,6 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtGui import QGuiApplication, QIcon
     from PySide6.QtWidgets import QApplication
 
+    from ispbench.gui import fonts
     from ispbench.gui.main_window import MainWindow
     from ispbench.gui.theme import DARK, LIGHT, stylesheet
 
@@ -50,6 +51,12 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationVersion(__version__)
     # The Wayland app_id and the name of the .desktop file: the right icon in the task bar.
     app.setDesktopFileName(APP_ID)
+
+    family = fonts.load()
+    if family:
+        font = app.font()
+        font.setFamily(family)
+        app.setFont(font)
 
     icon_path = resources.files("ispbench.gui") / "resources" / "icon.svg"
     icon = QIcon(str(icon_path))
@@ -68,8 +75,13 @@ def main(argv: list[str] | None = None) -> int:
 
         def painted() -> None:
             # grab() renders the window: a broken Qt setup fails here, not on a user's screen.
-            # A null icon means the SVG plugin did not make it into the package.
-            ok = not window.grab().isNull() and not icon.pixmap(64, 64).isNull()
+            # A null icon means the SVG plugin did not make it into the package; no family, the
+            # font files.
+            ok = (
+                not window.grab().isNull()
+                and not icon.pixmap(64, 64).isNull()
+                and family is not None
+            )
             result["code"] = 0 if ok else 1
             app.quit()
 

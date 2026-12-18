@@ -83,9 +83,9 @@ class MainWindow(QMainWindow):
             _card(
                 _label("Versão em desenvolvimento", "section"),
                 _label(
-                    "Esta é a base do novo ISP Bench: o aplicativo já instala, abre e guarda "
-                    "os seus dados com segurança. O teste de internet chega na próxima etapa. "
-                    "Enquanto isso, veja abaixo se este computador está pronto para medir."
+                    "A medição, a comparação e os relatórios já funcionam pelo terminal, com "
+                    "o comando ispbench. As telas para medir e comparar por aqui chegam na "
+                    "próxima versão. Abaixo, veja se este computador está pronto para medir."
                 ),
             )
         )

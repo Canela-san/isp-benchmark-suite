@@ -58,6 +58,8 @@ def test_measure_and_look(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
     # A self-contained file: nothing is loaded from anywhere.
     assert not re.search(r"""(src|href)\s*=\s*["']?https?:""", html)
     assert "@import" not in html
+    # The font travels inside the file.
+    assert "url(data:font/woff2;base64," in html
 
 
 def test_export_import_and_tables(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
