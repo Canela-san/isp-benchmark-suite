@@ -10,17 +10,54 @@ TIMESTAMP=$(date +"%Y-%m-%d_%H-%M-%S")
 DATA_LEGIVEL=$(date +"%d/%m/%Y às %H:%M:%S")
 
 INTERFACE=$(ip route | grep default | awk '{print $5}' | head -n 1)
-LINK_SPEED=$(cat /sys/class/net/$INTERFACE/speed 2>/dev/null)
 
-if [ "$LINK_SPEED" == "1000" ]; then
-    LINK_STR="Gigabit (1000 Mbps)"
-elif [ "$LINK_SPEED" == "100" ]; then
-    LINK_STR="Fast Ethernet (100 Mbps) ⚠️ Gargalo Físico Detectado"
-elif [ "$LINK_SPEED" == "10000" ]; then
-    LINK_STR="10 Gigabit (10000 Mbps) 🚀"
+# Verifica se a interface é Wi-Fi analisando a estrutura de pastas do sistema
+if [ -d "/sys/class/net/$INTERFACE/wireless" ]; then
+    FREQ=$(iw dev "$INTERFACE" link 2>/dev/null | grep "freq:" | awk '{print int($2)}')
+    # FREQ=$(iw dev "$INTERFACE" link 2>/dev/null | grep "freq:" | awk '{print $2}')
+    TX_INFO=$(iw dev "$INTERFACE" link 2>/dev/null | grep "tx bitrate:")
+    TX_SPEED=$(echo "$TX_INFO" | awk '{print $3}')
+
+    if [ -z "$FREQ" ]; then
+        BANDA="Desconhecida"
+    elif [ "$FREQ" -ge 5950 ]; then
+        BANDA="6 GHz"
+    elif [ "$FREQ" -ge 5000 ]; then
+        BANDA="5 GHz"
+    elif [ "$FREQ" -ge 2400 ]; then
+        BANDA="2.4 GHz"
+    fi
+    
+    if echo "$TX_INFO" | grep -q "EHT"; then
+        WIFI_GEN="Wi-Fi 7"
+    elif echo "$TX_INFO" | grep -q "HE"; then
+        WIFI_GEN="Wi-Fi 6/6E"
+    elif echo "$TX_INFO" | grep -q "VHT"; then
+        WIFI_GEN="Wi-Fi 5"
+    elif echo "$TX_INFO" | grep -q "HT"; then
+        WIFI_GEN="Wi-Fi 4"
+    else
+        WIFI_GEN="Legacy"
+    fi
+
+    # Formata a string para o Markdown e define o Speed para o JSON
+    LINK_STR="Wi-Fi 📶 | $WIFI_GEN ($BANDA) | Tx: ${TX_SPEED:-?} Mbps"
+    LINK_SPEED=${TX_SPEED:-0}
+
 else
-    LINK_STR="${LINK_SPEED:-Desconhecida} Mbps (Wi-Fi ou Virtual)"
-    LINK_SPEED=${LINK_SPEED:-0}
+    # Lógica para rede Cabeada (Ethernet)
+    LINK_SPEED=$(cat /sys/class/net/$INTERFACE/speed 2>/dev/null)
+    
+    if [ "$LINK_SPEED" == "1000" ]; then
+        LINK_STR="Gigabit Ethernet (1000 Mbps) 🔌"
+    elif [ "$LINK_SPEED" == "100" ]; then
+        LINK_STR="Fast Ethernet (100 Mbps) ⚠️ Gargalo Físico"
+    elif [ "$LINK_SPEED" == "10000" ]; then
+        LINK_STR="10 Gigabit (10000 Mbps) 🚀"
+    else
+        LINK_STR="${LINK_SPEED:-Desconhecida} Mbps (Cabeado/Virtual)"
+        LINK_SPEED=${LINK_SPEED:-0}
+    fi
 fi
 
 ARQ_MD="./relatórios/MasterLog_${OPERADORA}.md"

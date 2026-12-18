@@ -34,16 +34,23 @@ for d in dados_brutos:
     tempo = datetime.strptime(d['timestamp'], "%Y-%m-%d_%H-%M-%S")
     isp = d['isp']
     
-    # Extrai a velocidade do Speedtest e converte de bps para Mbps (divide por 1 milhão)
-    download = d.get('speedtest', {}).get('download', 0) / 1_000_000
-    upload = d.get('speedtest', {}).get('upload', 0) / 1_000_000
+    # 🛡️ BLINDAGEM: O operador 'or {}' garante que se o JSON retornar 'null' (None), 
+    # o Python usa um dicionário vazio em vez de estourar um AttributeError.
     
-    # Referência principal de estabilidade de rota comum (Google DNS)
-    ping_avg = d.get('ping_data', {}).get('Google_DNS', {}).get('avg', 0)
-    ping_loss = d.get('ping_data', {}).get('Google_DNS', {}).get('loss_percent', 0)
+    speedtest = d.get('speedtest') or {}
+    download = speedtest.get('download', 0) / 1_000_000
+    upload = speedtest.get('upload', 0) / 1_000_000
+    
+    ping_data = d.get('ping_data') or {}
+    
+    # Referência Google DNS
+    google_dns = ping_data.get('Google_DNS') or {}
+    ping_avg = google_dns.get('avg', 0)
+    ping_loss = google_dns.get('loss_percent', 100) # Se falhou, é 100% de perda
     
     # Rota Gamer (Riot Games)
-    riot_avg = d.get('ping_data', {}).get('Riot_Games_BR', {}).get('avg', 0)
+    riot_br = ping_data.get('Riot_Games_BR') or {}
+    riot_avg = riot_br.get('avg', 0)
     
     linhas.append({
         'Data_Hora': tempo,
@@ -58,21 +65,26 @@ for d in dados_brutos:
 
 df = pd.DataFrame(linhas)
 
-# Filtra possíveis erros onde o speedtest retornou 0
-df_valido = df[df['Download_Mbps'] > 0]
+# ==========================================================
+# 🧹 LIMPEZA DE DADOS CORROMPIDOS (OUTLIERS)
+# ==========================================================
+# Um ping de 0ms pela internet é fisicamente impossível. 
+# Se for 0, sabemos que foi um erro de leitura ou 100% de perda (queda de internet).
+# Vamos criar um DataFrame limpo que ignora essas falhas para não distorcer as médias.
+df_limpo = df[
+    (df['Download_Mbps'] > 0) & 
+    (df['Ping_Google_ms'] > 0) & 
+    (df['Ping_Google_ms'] < 40)
+]
 
 # ==========================================================
 # 3. GERAÇÃO DOS GRÁFICOS PARA O DONO DO IMÓVEL
 # ==========================================================
-# Define o estilo visual "bonito" do Seaborn
 sns.set_theme(style="whitegrid")
-
-# Cria uma imagem grande com 3 gráficos (1 linha, 3 colunas)
 fig, eixos = plt.subplots(1, 3, figsize=(20, 6))
 
-# Gráfico 1: A Velocidade (O que o dono entende)
-# Correção do aviso: 'hue' e 'legend=False' adicionados
-sns.barplot(data=df_valido, x='Provedora', y='Download_Mbps', ax=eixos[0], hue='Provedora', palette="viridis", errorbar=None, legend=False)
+# Gráfico 1: A Velocidade
+sns.barplot(data=df_limpo, x='Provedora', y='Download_Mbps', ax=eixos[0], hue='Provedora', palette="viridis", errorbar=None, legend=False)
 eixos[0].set_title("Média de Velocidade Entregue (Download)", fontsize=14, fontweight='bold')
 eixos[0].set_ylabel("Velocidade em Mbps")
 eixos[0].set_xlabel("")
@@ -80,24 +92,19 @@ for container in eixos[0].containers:
     eixos[0].bar_label(container, fmt='%.1f Mbps', padding=3)
 
 # Gráfico 2: Estabilidade / Engasgos (Boxplot de Ping)
-# Correção do aviso: 'hue' e 'legend=False' adicionados
-sns.boxplot(data=df, x='Provedora', y='Ping_Google_ms', ax=eixos[1], hue='Provedora', palette="Set2", legend=False)
+sns.boxplot(data=df_limpo, x='Provedora', y='Ping_Google_ms', ax=eixos[1], hue='Provedora', palette="Set2", legend=False)
 eixos[1].set_title("Estabilidade da Conexão (Variação de Ping)", fontsize=14, fontweight='bold')
 eixos[1].set_ylabel("Tempo de Resposta (ms) - Quanto MENOR, melhor")
 eixos[1].set_xlabel("")
 
-# Gráfico 3: Desempenho por Horário (O gargalo das 20h)
-sns.lineplot(data=df, x='Hora_do_Dia', y='Ping_Google_ms', hue='Provedora', ax=eixos[2], marker="o", linewidth=2.5)
+# Gráfico 3: Desempenho por Horário
+sns.lineplot(data=df_limpo, x='Hora_do_Dia', y='Ping_Google_ms', hue='Provedora', ax=eixos[2], marker="o", linewidth=2.5)
 eixos[2].set_title("Lag por Horário do Dia", fontsize=14, fontweight='bold')
 eixos[2].set_ylabel("Ping Médio (ms)")
 eixos[2].set_xlabel("Hora do Dia")
-eixos[2].set_xticks(range(0, 24, 2)) # Mostra as horas de 2 em 2
+eixos[2].set_xticks(range(0, 24, 2))
 
 plt.tight_layout()
-
-# 1º - Salva a imagem em alta resolução no disco
 plt.savefig('Analise_Comparativa_Provedoras.png', dpi=600)
-print("✅ Análise concluída! O gráfico foi salvo como 'Analise_Comparativa_Provedoras.png'")
-
-# 2º - Abre a janela interativa para você analisar os dados na hora
+print("✅ Análise concluída! Os dados corrompidos foram filtrados com sucesso.")
 plt.show()
