@@ -61,6 +61,13 @@ $doctor = Get-Content $report -Raw -Encoding utf8 | ConvertFrom-Json
 Write-Output "install: $($doctor.install); ok: $($doctor.ok)"
 if ($doctor.install -ne "msix") { throw "install kind is $($doctor.install), not msix" }
 
+Write-Output "==> a simulated run, a report and an export from the package"
+$sim = Join-Path $work "sim.db"
+Invoke-Packaged $cli @("run", "--simulate", "--profile", "standard", "--time-scale", "0.02", "--progress", "none", "--db", $sim) 300 | Out-Null
+Invoke-Packaged $cli @("report", (Join-Path $work "relatorio.html"), "--db", $sim) 120 | Out-Null
+Invoke-Packaged $cli @("export", (Join-Path $work "sim.jsonl"), "--db", $sim) 120 | Out-Null
+if (-not (Test-Path (Join-Path $work "relatorio.html"))) { throw "no report" }
+
 Write-Output "==> database inside the package's private folder"
 $fixtures = Get-ChildItem (Join-Path $PSScriptRoot "..\..\tests\fixtures\legacy") -Filter "Dataset_*.jsonl" | ForEach-Object { $_.FullName }
 $imported = Invoke-Packaged $cli (@("import-legacy") + $fixtures) 180

@@ -31,6 +31,10 @@ as_user() {   # the checks run with a throwaway home, like a fresh user
 run_app() {
     step "run ($(ispbench --version))"
     as_user ispbench doctor
+    step "a simulated run, a report and an export from the package"
+    as_user bash -c 'db=$(mktemp -d)/sim.db &&
+        ispbench run --simulate --profile standard --time-scale 0.02 --progress none --db "$db" &&
+        ispbench report "${db%.db}.html" --db "$db" && ispbench export "${db%.db}.jsonl" --db "$db"'
     as_user ispbench-gui --version
     step "open offscreen and under X"
     as_user env QT_QPA_PLATFORM=offscreen timeout 180 ispbench-gui --exit-on-open

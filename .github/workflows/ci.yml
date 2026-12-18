@@ -47,6 +47,9 @@ jobs:
           uv run mypy
           uv run mypy --platform win32
 
+      - name: site
+        run: uv run --group site python site/build.py "$RUNNER_TEMP/site"
+
   tests:
     name: testes (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -75,3 +78,11 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: uv run pytest --cov --cov-report=term
+
+      # A whole run through the command line, on the simulated network (the runners block ping).
+      - name: medição simulada pela linha de comando
+        shell: bash
+        run: |
+          uv run ispbench run --simulate --profile standard --time-scale 0.02 --progress none --db "$RUNNER_TEMP/smoke.db"
+          uv run ispbench history --db "$RUNNER_TEMP/smoke.db"
+          uv run ispbench report "$RUNNER_TEMP/relatorio.html" --db "$RUNNER_TEMP/smoke.db"
