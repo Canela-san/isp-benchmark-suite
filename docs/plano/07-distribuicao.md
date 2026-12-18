@@ -18,42 +18,40 @@ Ou seja: `apt install ispbench` funcionando numa instalação limpa, sem passo e
 
 **Construção**
 
-1. **PyInstaller** (modo pasta) gera o app com Python, Qt e dependências embutidos. O build é feito num contêiner Debian 12, que tem a glibc mais antiga entre as distribuições suportadas; assim o mesmo pacote roda em Debian 12 e 13 e em Ubuntu 24.04 e 26.04. O Python vem do `uv` (build independente da distribuição).
-2. **nfpm** monta o `.deb` a partir dessa pasta e de um arquivo de configuração YAML.
+1. **PyInstaller** (modo pasta) gera o app com Python, Qt e dependências embutidos (`packaging/build.sh`). O build é feito no Ubuntu 22.04 (glibc 2.35), a mais antiga que as rodas do PySide6 6.12 aceitam; assim o mesmo pacote roda em Debian 12 e 13 e em Ubuntu 22.04, 24.04 e 26.04. O Python vem do `uv` (build independente da distribuição).
+2. **`dpkg-deb`** monta o `.deb` a partir dessa pasta (`packaging/linux/deb.py`, no mesmo formato do SH-Analyzer). Nenhuma ferramenta extra: `dpkg-deb` vem em qualquer Debian ou Ubuntu.
 3. Arquiteturas: `amd64` na 1.0; `arm64` depois (Raspberry Pi como medidor 24 horas).
 
-Na fase de esqueleto, comparar com o `pyside6-deploy` (baseado em Nuitka), que gera binários menores e que abrem mais rápido, e ficar com o melhor.
+Na Fase 1 o `pyside6-deploy` (baseado em Nuitka) foi testado e não funciona com o Python 3.15; ficou o PyInstaller ([ADR 0009](../adr/0009-pyinstaller.md)).
 
 **Conteúdo do pacote**
 
 | Caminho | O quê |
 |---|---|
 | `/opt/ispbench/` | o app empacotado |
-| `/usr/bin/ispbench` | link para a linha de comando |
+| `/usr/bin/ispbench` e `/usr/bin/ispbench-gui` | scripts que chamam os executáveis em `/opt/ispbench` |
+| `/usr/share/keyrings/ispbench.gpg` e `/etc/apt/sources.list.d/ispbench.sources` | a chave e a fonte do repositório APT, para as atualizações virem pelo sistema |
 | `/usr/share/applications/io.github.canela_san.ISPBench.desktop` | entrada no menu |
 | `/usr/share/metainfo/io.github.canela_san.ISPBench.metainfo.xml` | AppStream: descrição, capturas, notas de versão |
 | `/usr/share/icons/hicolor/*/apps/` | ícones |
 | `/usr/share/man/man1/ispbench.1.gz` | manual da linha de comando |
 | completações de bash, zsh e fish | geradas pelo Typer |
 
-**Dependências declaradas:** as bibliotecas de sistema que o Qt precisa (`libegl1`, `libxkbcommon-x11-0`, `libfontconfig1` e `libxcb-cursor0`, que o Qt 6.5+ exige e que costuma faltar). Recomendadas: `iw` (dados do Wi-Fi). Sugeridas: `iperf3`.
+**Dependências declaradas:** as bibliotecas de sistema que o PyInstaller deixa de fora de propósito (OpenGL, EGL, xcb, Wayland, `libfontconfig1` e `libxcb-cursor0`, que o Qt 6.5+ exige e que costuma faltar). Recomendadas: `iw` (dados do Wi-Fi) e `mtr-tiny` (rotas). Sugeridas: `iperf3`.
 
 **Repositório APT**
 
-- Gerado com `aptly` ou `reprepro` no fluxo de lançamento e publicado no GitHub Pages (grátis).
+- Gerado com `apt-ftparchive` (`packaging/linux/apt_repo.py`) a cada release publicada e publicado na raiz do GitHub Pages do projeto (grátis). Guarda as três últimas versões. Quando o site da documentação existir, os dois saem no mesmo Pages.
 - Assinado com uma chave GPG só para isso, guardada nos *secrets* do GitHub.
 - Configuração moderna: arquivo `.sources` (formato deb822) com `Signed-By:` apontando para o chaveiro do projeto. Nada de `apt-key`, que está obsoleto.
 - Para o leigo: um `.deb` para baixar no site e abrir com dois cliques (abre na loja de aplicativos do sistema). Ele instala o app **e** o repositório, como o Chrome e o VS Code fazem, para as atualizações virem pelo sistema. A página de download diz isso claramente.
-- Para quem usa terminal, três linhas na documentação:
+- Para quem usa terminal, quatro linhas na documentação, iguais às do SH-Analyzer:
 
 ```bash
-curl -fsSL https://canela-san.github.io/isp-benchmark-suite/apt/key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/ispbench.gpg
-echo "Types: deb
-URIs: https://canela-san.github.io/isp-benchmark-suite/apt
-Suites: stable
-Components: main
-Signed-By: /usr/share/keyrings/ispbench.gpg" | sudo tee /etc/apt/sources.list.d/ispbench.sources
-sudo apt update && sudo apt install ispbench
+sudo wget -qO /usr/share/keyrings/ispbench.gpg https://canela-san.github.io/isp-benchmark-suite/ispbench.gpg
+sudo wget -qO /etc/apt/sources.list.d/ispbench.sources https://canela-san.github.io/isp-benchmark-suite/ispbench.sources
+sudo apt update
+sudo apt install ispbench
 ```
 
 **Testes do pacote no CI:** instalar o `.deb` em contêineres limpos de Debian 12, Debian 13, Ubuntu 24.04 e Ubuntu 26.04, rodar `ispbench --version`, `ispbench doctor` e abrir a interface em modo *offscreen*. Rodar o `lintian` e não ter erros.
@@ -79,9 +77,9 @@ Passos: preparar o diretório `debian/` num ramo próprio, publicar no mentors.d
 
 **Construção**
 
-1. PyInstaller (ou Nuitka, conforme o resultado do esqueleto) num runner Windows do GitHub Actions.
-2. `AppxManifest.xml` mantido em `packaging/windows/` e `makeappx.exe pack` para gerar o MSIX.
-3. Para testar localmente: assinar com um certificado de desenvolvimento e instalar com `Add-AppxPackage`.
+1. PyInstaller num runner Windows do GitHub Actions, com o *bootloader* compilado na hora ([ADR 0009](../adr/0009-pyinstaller.md)).
+2. `packaging/windows/msix.py` escreve o `AppxManifest.xml`, gera os ícones e roda `makepri` e `makeappx pack`. São duas aplicações no mesmo pacote: a interface e a linha de comando (*alias* `ispbench.exe`).
+3. A CI assina uma cópia com um certificado descartável, instala com `Add-AppxPackage`, roda pelos *aliases* e pelo Agendador de Tarefas, e remove (`test_msix.ps1`).
 4. **Windows App Certification Kit (WACK)** rodando no CI, para pegar antes da Store os mesmos problemas que a certificação pegaria.
 
 **O que vai no manifesto**
@@ -112,7 +110,7 @@ Passos: preparar o diretório `debian/` num ramo próprio, publicar no mentors.d
 ```mermaid
 flowchart LR
     T["tag v1.2.0"] --> CI["testes Linux + Windows"]
-    CI --> BL["build Linux<br/>PyInstaller + nfpm"]
+    CI --> BL["build Linux<br/>PyInstaller + dpkg-deb"]
     CI --> BW["build Windows<br/>PyInstaller + MSIX"]
     BL --> SL["teste de instalação<br/>Debian 12/13, Ubuntu 24.04/26.04"]
     BW --> SW["WACK + instalação<br/>em Windows limpo"]

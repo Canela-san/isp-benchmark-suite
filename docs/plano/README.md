@@ -17,7 +17,7 @@ A proposta é refazer o projeto como um aplicativo desktop em **Python com PySid
 
 | Tema | Decisão | Detalhes |
 |---|---|---|
-| Linguagem e interface | Python 3.12+ com PySide6 (Qt Widgets) e gráficos `pyqtgraph` | [cap. 5](05-arquitetura.md) |
+| Linguagem e interface | Python 3.15 com PySide6 (Qt Widgets) e gráficos `pyqtgraph` | [cap. 5](05-arquitetura.md) |
 | Estrutura | biblioteca `ispbench` + linha de comando + app desktop sobre o mesmo núcleo; a medição roda sempre num processo separado | [cap. 5](05-arquitetura.md) |
 | Medição | sondas próprias em Python (ICMP, TCP, DNS, HTTPS, rota), sem ler texto de `ping`/`mtr`; latência sob carga; três trechos da conexão medidos separadamente | [cap. 3](03-metodologia.md) |
 | Velocidade | Cloudflare por padrão; M-Lab opcional com consentimento; modo parceiro na rede local para comparar Wi-Fi; `speedtest-cli` sai | [cap. 3](03-metodologia.md#36-teste-de-velocidade) |

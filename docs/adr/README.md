@@ -1,0 +1,15 @@
+# Decisões de arquitetura
+
+Cada arquivo registra uma decisão importante: o contexto, o que foi decidido, as alternativas e as consequências. Uma decisão mudada ganha um ADR novo, que substitui o antigo; o antigo fica, marcado como substituído.
+
+| # | Decisão | Situação |
+|---|---|---|
+| [0001](0001-python-pyside6.md) | Python com PySide6 (Qt Widgets) | aceita |
+| [0002](0002-sqlite.md) | SQLite como armazenamento único, fora do repositório | aceita |
+| [0003](0003-medicao-em-processo-separado.md) | Medição sempre num processo separado da interface | aceita |
+| [0004](0004-cloudflare-padrao.md) | Cloudflare como provedor padrão de velocidade | aceita |
+| [0005](0005-repositorio-apt-proprio.md) | Repositório APT próprio na 1.0, Debian oficial depois | aceita |
+| [0006](0006-msix-microsoft-store.md) | MSIX na Microsoft Store | aceita |
+| [0007](0007-agendamento-pelo-sistema.md) | Agendamento pelo sistema operacional, sem processo residente | aceita |
+| [0008](0008-python-recente.md) | Python 3.15 e dependências recentes, sem versões antigas | aceita |
+| [0009](0009-pyinstaller.md) | PyInstaller para empacotar, em vez do `pyside6-deploy` | aceita |

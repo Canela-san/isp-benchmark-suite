@@ -44,10 +44,11 @@ Metas de cobertura: 90% no núcleo (`domain`, `analysis`, `storage`, `runner`) e
 
 | Workflow | Quando | O que faz |
 |---|---|---|
-| `ci.yml` | todo push e PR | ruff, mypy, `typos`; testes em Ubuntu e Windows × Python 3.12 e 3.13; cobertura; build da documentação em modo estrito |
+| `ci.yml` | todo push e PR | ruff, mypy para Linux e Windows, `typos`; testes em Ubuntu e Windows com Python 3.15; cobertura |
+| `packages.yml` | push no `main` que mexe no app, e tags `v*` | `.deb` e MSIX construídos e instalados de verdade; rascunho de release na tag |
+| `apt.yml` | release publicada | monta, assina e publica o repositório APT; instala por ele em contêineres limpos |
 | `nightly.yml` | todo dia | testes de contrato com provedores reais; `pip-audit` |
-| `release.yml` | tag `v*` | build, testes de instalação, publicação ([7.5](07-distribuicao.md#75-fluxo-de-lançamento)) |
-| `docs.yml` | push no `main` | publica o site no GitHub Pages |
+| `docs.yml` | push no `main` (a partir da Fase 6) | publica o site no GitHub Pages, junto com o repositório APT |
 
 Actions fixadas por hash de commit, e Dependabot (ou Renovate) atualizando Actions e dependências.
 

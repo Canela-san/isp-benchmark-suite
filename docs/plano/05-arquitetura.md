@@ -14,7 +14,7 @@ Python é uma boa escolha: você já conhece, tem bibliotecas boas para rede e e
 
 Dentro do Qt, a escolha é **Qt Widgets com tema próprio (QSS) e gráficos com `pyqtgraph`**. A alternativa seria QML (Qt Quick), que dá animações mais ricas mas é mais difícil de aprender e depurar em Python, e o `pyqtgraph`, que desenha séries temporais com milhares de pontos sem travar, só funciona com Widgets.
 
-Versão mínima: **Python 3.12** (a do Ubuntu 24.04). Os pacotes com Python embutido usam 3.13.
+Versão: **Python 3.15**, a mesma no desenvolvimento, na CI e dentro dos pacotes. Como o `.deb` e o MSIX levam o próprio Python, não há motivo para suportar versões antigas ([ADR 0008](../adr/0008-python-recente.md)).
 
 ## 5.2 Camadas
 
@@ -120,12 +120,14 @@ isp-benchmark-suite/
 │   └── fixtures/               # dados antigos anonimizados, respostas gravadas dos provedores
 ├── docs/                       # site MkDocs: usuário, metodologia, dados, desenvolvimento, adr/, plano/
 ├── packaging/
-│   ├── pyinstaller/            # ispbench.spec
-│   ├── linux/                  # nfpm.yaml, .desktop, metainfo.xml, ícones, scripts do repositório APT
-│   └── windows/                # AppxManifest.xml, imagens, build.ps1
+│   ├── build.sh                # PyInstaller e a conferência do app empacotado
+│   ├── icons.py                # PNG e ICO gerados do ícone SVG
+│   ├── pyinstaller/            # ispbench.spec, entry.py, trim.py
+│   ├── linux/                  # deb.py, apt_repo.py, testes em contêiner e do agendador, chave pública
+│   └── windows/                # msix.py, test_msix.ps1, STORE.md
 ├── legacy/                     # net_analyzer.sh e analise_redes.py até a 1.0
 └── .github/
-    ├── workflows/              # ci.yml, release.yml, docs.yml
+    ├── workflows/              # ci.yml, packages.yml, apt.yml (docs.yml depois)
     ├── ISSUE_TEMPLATE/
     └── PULL_REQUEST_TEMPLATE.md
 ```

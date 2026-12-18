@@ -1,0 +1,23 @@
+# 0007. Agendamento pelo sistema operacional, sem processo residente
+
+**Situação:** aceita (dezembro de 2026)
+
+## Contexto
+
+Comparar operadoras exige medir em horários variados, por dias, inclusive com a interface fechada. O projeto antigo usava `sleep` dentro de um laço em Bash, que parava quando o terminal fechava.
+
+## Decisão
+
+As campanhas agendadas usam o agendador do sistema, no nível do usuário: timers do systemd do usuário no Linux e o Agendador de Tarefas no Windows (chamando o *alias* do MSIX). Cada disparo roda `ispbench run` e termina. Nenhum serviço fica rodando.
+
+## Alternativas
+
+- **Processo residente na bandeja:** simples de programar, mas consome memória o tempo todo e para quando o usuário sai da sessão.
+- **Serviço do sistema:** mede sem usuário conectado, mas exige administrador na instalação e complica o MSIX.
+- **cron:** não existe no Windows, e no Linux não recupera disparos perdidos com o computador desligado.
+
+## Consequências
+
+- Nenhum privilégio de administrador; o `doctor` verifica se o agendador está disponível.
+- No Linux, as medições só rodam com o usuário conectado, a menos que ele ative o *linger* do systemd; o app explica isso.
+- O CI testa o Agendador de Tarefas chamando o MSIX instalado.

@@ -23,6 +23,8 @@
 
 Estas dependem de você. As recomendações já estão refletidas no resto do plano; se a sua resposta for outra, os capítulos indicados mudam.
 
+**Situação em dezembro de 2026:** D1 foi feita na Fase 0 (o histórico foi reescrito e os dados guardados fora do repositório). D2 a D7 e D9 seguiram a recomendação, e as que viraram código estão nos [ADRs](../adr/README.md). Só a **D8** continua em aberto.
+
 | # | Decisão | Recomendação | Por que importa | Afeta |
 |---|---|---|---|---|
 | D1 | Reescrever o histórico do Git para tirar IP, coordenadas e nome da máquina | **sim, antes de tudo** | é o único jeito de tirar esses dados do GitHub; exige *force push*. O repositório tem 0 forks e 0 estrelas, então só quem clonou mantém uma cópia. | Fase 0 |
@@ -39,8 +41,8 @@ Estas dependem de você. As recomendações já estão refletidas no resto do pl
 
 Decisões pequenas que não mudam o que será construído e podem ser tomadas durante o trabalho, registrando num ADR quando fizer sentido:
 
-- PyInstaller ou `pyside6-deploy`/Nuitka (decidido pelo esqueleto da Fase 1).
-- `aptly` ou `reprepro` para o repositório APT.
+- ~~PyInstaller ou `pyside6-deploy`/Nuitka~~: PyInstaller ([ADR 0009](../adr/0009-pyinstaller.md)).
+- ~~`aptly` ou `reprepro` para o repositório APT~~: `apt-ftparchive`, que já vem no Debian ([ADR 0005](../adr/0005-repositorio-apt-proprio.md)).
 - Nomes exatos de classes, módulos e comandos da linha de comando.
 - Paleta exata e ícone, a partir do protótipo visual da Fase 4.
 - Duração exata de cada fase da medição, desde que documentada e acompanhada de `method_version`.
