@@ -14,13 +14,15 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-blue" alt="Licença MIT"></a>
 </p>
 
-> **Em desenvolvimento.** A versão 0.1 é a base do aplicativo: instala, abre, verifica o computador e importa as medições da ferramenta antiga. O teste de internet chega na próxima etapa. O plano completo está em [`docs/plano/`](docs/plano/README.md).
+> **Em desenvolvimento.** A medição, a comparação e os relatórios já funcionam pela linha de comando; a janela do aplicativo chega na próxima etapa. Site: [canela-san.github.io/isp-benchmark-suite](https://canela-san.github.io/isp-benchmark-suite/). O plano completo está em [`docs/plano/`](docs/plano/README.md).
 
 ## O que ele faz
 
 - **Cenários com título e descrição.** "Claro 500 Mega · Wi-Fi 6E · Escritório" é um cenário; cada medição pertence a um e pode ter notas próprias. Assim dá para comparar operadoras (Claro × Vivo) e meios (cabo × Wi-Fi 5 × Wi-Fi 6E) sem misturar as duas coisas.
-- **Medição honesta** *(próxima etapa)*: latência com a rede parada e durante o download, rajadas de perda, quedas, DNS e velocidade, separando o trecho até o roteador, até a operadora e até a internet. Falha fica registrada como falha, nunca como zero.
-- **Comparações com estatística** *(próxima etapa)*: por operadora, meio e horário, com aviso quando ainda há poucos dados.
+- **Medição honesta:** latência com a rede parada e durante o download, rajadas de perda, quedas, DNS e velocidade, separando o trecho até o roteador, até a operadora e até a internet. Falha fica registrada como falha, nunca como zero.
+- **Veredictos por uso:** navegação, vídeo em 4K, chamadas, jogos e trabalho remoto, de ótimo a ruim, dizendo o que pesou.
+- **Comparações com estatística:** por operadora, meio e horário, com intervalo de confiança e aviso quando ainda há poucos dados.
+- **Relatório HTML** para guardar ou anexar numa reclamação, com indicadores no estilo da Anatel. Como cada número é calculado está na [metodologia](docs/metodologia.md).
 - **Privacidade:** os dados ficam no seu computador. IP público e coordenadas não são guardados; o nome da rede Wi-Fi nunca é exportado. Sem telemetria.
 
 ## Instalar
@@ -41,10 +43,18 @@ Depois o ISP Bench aparece no menu de aplicativos, e as versões novas chegam pe
 ## Usar pela linha de comando
 
 ```bash
-ispbench doctor                          # verifica se este computador está pronto para medir
-ispbench import-legacy Dataset_*.jsonl   # importa as medições do net_analyzer.sh
-ispbench scenario list                   # lista os cenários e quantas medições cada um tem
+ispbench doctor                                    # verifica se este computador está pronto para medir
+ispbench scenario add "Casa · Wi-Fi 6E" --plan-down 500 --wifi wifi6e --band 6
+ispbench run --profile standard                    # mede (cerca de 4 minutos)
+ispbench history                                   # as medições, da mais nova para a mais antiga
+ispbench verdict                                   # serve para vídeo, chamadas, jogos?
+ispbench compare "Casa · Wi-Fi 6E" "Casa · cabo"   # qual é melhor, com margem de erro
+ispbench report relatorio.html                     # relatório para abrir em qualquer navegador
+ispbench export dados.ispbench                     # backup; também .csv e .jsonl
+ispbench import-legacy Dataset_*.jsonl             # importa as medições do net_analyzer.sh
 ```
+
+`ispbench run --simulate --db teste.db` mede uma rede simulada, sem internet, para experimentar.
 
 ## Desenvolver
 
@@ -63,9 +73,11 @@ uv run ispbench-gui
 
 | Pasta | O quê |
 |---|---|
-| `src/ispbench/` | o aplicativo: domínio, banco, importador, linha de comando e interface |
+| `src/ispbench/` | o aplicativo: domínio, banco, sondas, medição, análise, relatórios, linha de comando e interface |
 | `tests/` | testes; os dados de exemplo em `tests/fixtures/` são anonimizados |
 | `packaging/` | PyInstaller, `.deb`, repositório APT e MSIX da Microsoft Store |
+| `site/` | o site do projeto, gerado com `uv run --group site python site/build.py SAIDA` |
+| `docs/metodologia.md` | como o app mede, a mesma página do site |
 | `docs/plano/` | avaliação do projeto antigo e plano completo da reestruturação |
 | `docs/adr/` | decisões de arquitetura, uma por arquivo |
 | `legacy/` | a ferramenta antiga em Bash, até a 1.0 (também na tag [`legacy-bash`](https://github.com/Canela-san/isp-benchmark-suite/tree/legacy-bash)) |

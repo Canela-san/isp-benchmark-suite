@@ -63,6 +63,8 @@ Tamanho relativo de cada fase: **P** (pequena), **M** (média), **G** (grande). 
 
 A partir daqui o projeto já é útil para quem usa terminal. Vale lançar uma `0.x` só com a linha de comando.
 
+**Situação: concluída em dezembro de 2026.** As sondas são de código próprio ([ADR 0010](../adr/0010-icmp-proprio.md)). O catálogo da metodologia versão 1 ganhou os servidores da Steam em São Paulo, que respondem ao ping, como alvo de jogos. A rede simulada (`src/ispbench/simnet.py`) roda medições inteiras nos testes, sem internet, e a CI faz uma medição simulada pela linha de comando no Linux e no Windows. O tipo de NAT (STUN), previsto para a Fase 3, já entrou aqui.
+
 ## Fase 3 — Análise, comparação e relatórios
 
 **Tamanho:** M
@@ -75,6 +77,8 @@ A partir daqui o projeto já é útil para quem usa terminal. Vale lançar uma `
 - Primeira versão do site, com a página de metodologia.
 
 **Pronto quando:** comparar os cenários importados dos dados antigos dá conclusões corretas (incluindo "poucos dados"); o relatório abre em qualquer navegador; exportar e importar devolve exatamente os mesmos dados.
+
+**Situação: concluída em dezembro de 2026.** Comparar os cenários antigos dá conclusões coerentes, separa o que não foi medido de "poucos dados" e compara período por período quando os horários diferem. O relatório é um arquivo HTML só, sem nada carregado de fora. Exportar e importar um `.ispbench` devolve os mesmos dados, e arquivos adulterados são recusados (testes em `tests/integration/test_exchange.py`). A estatística não usa NumPy ([ADR 0011](../adr/0011-estatistica-sem-numpy.md)), e o site é gerado pelo próprio projeto ([ADR 0012](../adr/0012-site-gerado-pelo-projeto.md)). Falta a fonte Instrument Sans embutida no site e no relatório; até lá eles usam a fonte do sistema.
 
 ## Fase 4 — App desktop
 

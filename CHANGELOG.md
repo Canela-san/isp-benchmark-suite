@@ -4,6 +4,23 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+A medição de verdade e a análise: o ISP Bench mede a internet pela linha de comando, compara cenários e gera relatórios.
+
+### Adicionado
+
+- `ispbench run`: mede latência, perda, jitter, velocidade, latência sob carga (bufferbloat), DNS, abertura de sites e rota, nos perfis Rápido, Padrão e Estabilidade. Ping sem administrador no Linux e no Windows, com TCP quando o ping não está disponível.
+- Contexto de cada medição: cabo ou Wi-Fi, padrão, banda, canal e sinal do Wi-Fi, VPN, tráfego de outros programas, IPv6, CGNAT, NAT duplo e tipo de NAT para jogos. O nome da rede Wi-Fi fica numa tabela separada e nunca é exportado; o IP público nunca é gravado.
+- Quedas detectadas e observações quando algo pode ter afetado a medição (VPN, banda errada, tráfego de fundo, ping limitado pelo destino).
+- Teste de velocidade da Cloudflare e, só com consentimento, o NDT7 do M-Lab.
+- `ispbench history`, `show`, `verdict`, `compare` e `report`: veredictos por uso (navegação, vídeo, chamadas, jogos, trabalho remoto), nota de chamada, comparação com intervalo de confiança e por período do dia, indicadores no estilo da Anatel e relatório HTML.
+- `ispbench export` e `import`: arquivo `.ispbench` para backup e troca, CSV no formato do Excel brasileiro ou internacional e JSON com esquema publicado. Arquivos adulterados são recusados inteiros.
+- `ispbench scenario add`, `show`, `edit`, `archive` e `remove`.
+- Site do projeto com a página de metodologia, em https://canela-san.github.io/isp-benchmark-suite/.
+
+### Mudado
+
+- Identidade visual nova: ícone amarelo com uma linha de pontos, versão simplificada para 16 e 24 px.
+
 ## [0.1.0] - 2026-12-18
 
 A base do aplicativo: instala, abre, verifica o computador e importa as medições da ferramenta antiga. O teste de internet chega na próxima versão.

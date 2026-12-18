@@ -13,3 +13,6 @@ Cada arquivo registra uma decisão importante: o contexto, o que foi decidido, a
 | [0007](0007-agendamento-pelo-sistema.md) | Agendamento pelo sistema operacional, sem processo residente | aceita |
 | [0008](0008-python-recente.md) | Python 3.15 e dependências recentes, sem versões antigas | aceita |
 | [0009](0009-pyinstaller.md) | PyInstaller para empacotar, em vez do `pyside6-deploy` | aceita |
+| [0010](0010-icmp-proprio.md) | Ping com código próprio, sem `icmplib` nem o comando `ping` | aceita |
+| [0011](0011-estatistica-sem-numpy.md) | Estatística em Python puro e gráficos em SVG, sem NumPy nem Matplotlib | aceita |
+| [0012](0012-site-gerado-pelo-projeto.md) | Site gerado por um script do projeto, junto do repositório APT | aceita |
