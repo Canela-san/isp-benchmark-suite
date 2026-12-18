@@ -1,0 +1,157 @@
+[build-system]
+requires = ["hatchling>=1.33"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ispbench"
+dynamic = ["version"]
+description = "Mede a qualidade da sua internet ao longo do tempo e compara operadoras, planos e meios de conexão."
+readme = "README.md"
+requires-python = ">=3.15"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Canela-san" }]
+keywords = ["internet", "isp", "latency", "jitter", "bufferbloat", "speedtest", "wifi", "network"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Environment :: Console",
+    "Environment :: X11 Applications :: Qt",
+    "Intended Audience :: End Users/Desktop",
+    "Natural Language :: Portuguese (Brazilian)",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: System :: Networking :: Monitoring",
+    "Typing :: Typed",
+]
+# Few dependencies (docs/plano/05-arquitetura.md, 5.5). The installers bundle Python and every
+# package, so only the newest versions are supported (docs/adr/0008-python-recente.md).
+dependencies = [
+    "platformdirs>=4.16",
+    "typer>=0.29",
+    # Windows has no system time zone database; zoneinfo needs this one there.
+    "tzdata>=2026.6; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+# The desktop app. PySide6-Essentials leaves out WebEngine, 3D and multimedia, which the app does not use.
+gui = ["PySide6-Essentials>=6.12.1"]
+
+[project.urls]
+Homepage = "https://github.com/Canela-san/isp-benchmark-suite"
+Documentation = "https://github.com/Canela-san/isp-benchmark-suite/tree/main/docs"
+Issues = "https://github.com/Canela-san/isp-benchmark-suite/issues"
+
+[project.scripts]
+ispbench = "ispbench.cli:main"
+
+[project.gui-scripts]
+ispbench-gui = "ispbench.gui.app:main"
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.177",
+    "mypy>=2.5",
+    "pytest>=9.2",
+    "pytest-cov>=7.1",
+    "pytest-qt>=4.5",
+    "ruff>=0.17.8",
+    "typos>=1.53",
+]
+
+[tool.hatch.version]
+path = "src/ispbench/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ispbench"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/ispbench", "tests", "README.md", "LICENSE", "CHANGELOG.md"]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py315"
+src = ["src", "tests", "packaging"]
+extend-exclude = ["legacy"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",  # pycodestyle, pyflakes
+    "I",            # import order
+    "UP",           # modern syntax
+    "B",            # likely bugs
+    "SIM",          # simplifications
+    "C4",           # comprehensions
+    "PTH",          # pathlib
+    "RUF",          # ruff's own rules
+    "S",            # security (bandit)
+    "N",            # naming
+    "DTZ",          # naive datetimes
+    "T20",          # stray print()
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["ispbench", "tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S108", "T20"]
+"packaging/**" = ["S603", "S607", "T20"]
+# The doctor and the CLI call system tools with fixed argument lists (never through a shell).
+"src/ispbench/doctor.py" = ["S603", "S607"]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.mypy]
+python_version = "3.15"
+strict = true
+warn_unreachable = true
+mypy_path = "src"
+packages = ["ispbench"]
+
+[[tool.mypy.overrides]]
+module = ["ispbench.gui.*"]
+# PySide6 ships its own stubs; some signal/slot signatures are looser than strict mode likes.
+disallow_untyped_calls = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+markers = ["gui: needs Qt (PySide6)"]
+xfail_strict = true
+filterwarnings = ["error"]
+qt_api = "pyside6"
+
+[tool.coverage.run]
+source = ["ispbench"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "if __name__ == .__main__.:"]
+
+[tool.typos.files]
+# Prose is in Portuguese (docs, README); the spell checker only reads code.
+extend-exclude = ["legacy/", "*.md", "*.svg", "uv.lock", "tests/fixtures/"]
+
+[tool.typos.default]
+locale = "en-us"
+# Strings hold the Portuguese of the interface; identifiers and comments are English and checked.
+extend-ignore-re = ['"[^"\n]*"', "'[^'\n]*'"]
+
+[tool.typos.default.extend-words]
+datas = "datas"      # PyInstaller's Analysis.datas
+mede = "mede"        # Portuguese in multi-line strings ("mede": measures)
+instale = "instale"  # "instale": install (imperative)
+
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
+pythonVersion = "3.15"
+extraPaths = ["packaging", "packaging/linux", "packaging/windows", "packaging/pyinstaller"]

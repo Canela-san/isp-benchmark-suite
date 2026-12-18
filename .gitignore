@@ -40,3 +40,9 @@ tmp_*
 *.swp
 .DS_Store
 Thumbs.db
+
+# Fixtures dos testes: anonimizadas (sem IP, coordenadas nem nome de máquina)
+!tests/fixtures/legacy/Dataset_*.jsonl
+
+# Imagens que o analise_redes.py antigo grava na pasta onde roda
+Analise_*.png
