@@ -1,0 +1,272 @@
+# 4. Modelo de dados e formatos
+
+## 4.1 Princípios
+
+1. **Um lugar só para os dados:** um banco SQLite por usuário. Relatórios, gráficos e arquivos exportados são gerados a partir dele e nunca guardados como fonte.
+2. **Dados fora do repositório**, na pasta de dados do usuário de cada sistema. O repositório só tem dados de exemplo, anonimizados, para testes.
+3. **Bruto e resumo juntos:** cada sonda individual é guardada (para recalcular qualquer métrica no futuro) e cada série tem um resumo pronto (para a interface ser rápida).
+4. **Ausência é `NULL`, nunca 0.**
+5. **Unidade no nome do campo:** `_ms`, `_us`, `_mbps`, `_dbm`, `_mhz`. Mbps é sempre 10⁶ bit/s.
+6. **Horário em UTC** (ISO 8601, com `Z`) e o fuso local guardado à parte (`America/Sao_Paulo`). A tela mostra no horário local.
+7. **IDs globais (UUIDv7).** Ordenam por tempo e não colidem quando dados de duas pessoas são juntados numa comparação.
+8. **Esquema versionado** com migrações automáticas e backup antes de migrar.
+9. **Dados pessoais isolados numa tabela própria**, que nenhuma exportação inclui.
+
+## 4.2 Onde os dados ficam
+
+| Sistema | Banco | Configuração | Logs |
+|---|---|---|---|
+| Linux | `~/.local/share/ispbench/ispbench.db` | `~/.config/ispbench/config.toml` | `~/.local/state/ispbench/log/` |
+| Windows (MSIX) | `%LOCALAPPDATA%\Packages\<id do app>\LocalCache\Local\ispbench\` | mesma pasta | mesma pasta |
+
+Os caminhos vêm da biblioteca `platformdirs`. No Windows, **desinstalar um app MSIX apaga essa pasta**. Por isso o app tem "Fazer backup" (exporta tudo para um arquivo `.ispbench`), lembra disso de tempos em tempos e permite escolher outra pasta para o banco.
+
+## 4.3 Diagrama
+
+```mermaid
+erDiagram
+    SCENARIO ||--o{ RUN : "tem"
+    SCENARIO ||--o{ CAMPAIGN : "agenda"
+    CAMPAIGN |o--o{ RUN : "gera"
+    RUN ||--o| RUN_PRIVATE : "dados pessoais"
+    RUN ||--o{ LATENCY_SERIES : ""
+    LATENCY_SERIES ||--o{ LATENCY_SAMPLE : ""
+    RUN ||--o{ THROUGHPUT_TEST : ""
+    THROUGHPUT_TEST ||--o{ THROUGHPUT_SAMPLE : ""
+    RUN ||--o{ ROUTE_TRACE : ""
+    ROUTE_TRACE ||--o{ ROUTE_HOP : ""
+    RUN ||--o{ RUN_EVENT : ""
+    TARGET ||--o{ LATENCY_SERIES : ""
+    TARGET ||--o{ ROUTE_TRACE : ""
+```
+
+## 4.4 Tabelas principais
+
+Tabelas `STRICT` do SQLite (o banco recusa um texto onde deveria haver número). Configuração em toda conexão: `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`.
+
+```sql
+-- O que está sendo avaliado. Título e descrição são obrigatórios na interface.
+CREATE TABLE scenario (
+    id              TEXT PRIMARY KEY,           -- UUIDv7
+    title           TEXT NOT NULL,              -- "Claro 500 Mega · Wi-Fi 6E · Escritório"
+    description     TEXT NOT NULL DEFAULT '',
+    isp_name        TEXT,                       -- "Claro"
+    isp_asn         INTEGER,                    -- preenchido automaticamente
+    access_tech     TEXT,                       -- fiber | cable | dsl | fwa_4g | fwa_5g | satellite | radio | other
+    plan_down_mbps  REAL,
+    plan_up_mbps    REAL,
+    medium          TEXT NOT NULL,              -- ethernet | wifi | cellular | other
+    wifi_standard   TEXT,                       -- wifi4 | wifi5 | wifi6 | wifi6e | wifi7
+    wifi_band_ghz   REAL,                       -- 2.4 | 5 | 6
+    router_label    TEXT,                       -- "TP-Link Archer AX55"
+    location_label  TEXT,                       -- "Escritório, mesa"
+    device_label    TEXT,                       -- "Notebook do trabalho"
+    color           TEXT,                       -- cor fixa do cenário nos gráficos
+    tags            TEXT NOT NULL DEFAULT '[]', -- JSON
+    origin          TEXT NOT NULL DEFAULT 'local', -- local | imported | legacy
+    archived        INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+) STRICT;
+
+-- Uma execução de testes. Guarda o que foi OBSERVADO, que pode diferir do cenário.
+CREATE TABLE run (
+    id              TEXT PRIMARY KEY,
+    scenario_id     TEXT NOT NULL REFERENCES scenario(id),
+    campaign_id     TEXT REFERENCES campaign(id),
+    title           TEXT,                       -- opcional: "depois de trocar o canal"
+    notes           TEXT NOT NULL DEFAULT '',
+    profile         TEXT NOT NULL,              -- quick | standard | stability | lan
+    trigger         TEXT NOT NULL,              -- manual | scheduled | imported
+    status          TEXT NOT NULL,              -- ok | partial | failed | cancelled
+    started_at      TEXT NOT NULL,              -- UTC
+    ended_at        TEXT,
+    local_tz        TEXT NOT NULL,
+    app_version     TEXT NOT NULL,
+    method_version  INTEGER NOT NULL,
+    os              TEXT,
+    iface_kind      TEXT,                       -- ethernet | wifi | cellular | vpn | other
+    link_mbps       REAL,
+    wifi_standard   TEXT,
+    wifi_freq_mhz   INTEGER,
+    wifi_channel    INTEGER,
+    wifi_width_mhz  INTEGER,
+    wifi_rssi_dbm   REAL,
+    wifi_tx_mbps    REAL,
+    wifi_rx_mbps    REAL,
+    isp_asn         INTEGER,
+    isp_name_seen   TEXT,
+    background_mbps REAL,
+    flags           TEXT NOT NULL DEFAULT '[]', -- ["band_mismatch","vpn","background_traffic",...]
+    context_json    TEXT NOT NULL DEFAULT '{}'  -- resto do contexto, sem dados pessoais
+) STRICT;
+
+-- Tudo que identifica a pessoa ou o lugar. Nenhuma exportação inclui esta tabela.
+CREATE TABLE run_private (
+    run_id          TEXT PRIMARY KEY REFERENCES run(id) ON DELETE CASCADE,
+    ssid            TEXT,
+    bssid           TEXT
+) STRICT;
+
+CREATE TABLE latency_series (
+    id              INTEGER PRIMARY KEY,
+    run_id          TEXT NOT NULL REFERENCES run(id) ON DELETE CASCADE,
+    target_id       TEXT NOT NULL,              -- "cloudflare"
+    address         TEXT,                       -- endereço efetivamente usado
+    probe           TEXT NOT NULL,              -- icmp | tcp | dns | https
+    ip_version      INTEGER NOT NULL,           -- 4 | 6
+    phase           TEXT NOT NULL,              -- idle | download | upload | stability
+    sent            INTEGER NOT NULL,
+    received        INTEGER NOT NULL,
+    loss_pct        REAL NOT NULL,
+    rtt_min_ms      REAL,
+    rtt_p50_ms      REAL,
+    rtt_p95_ms      REAL,
+    rtt_p99_ms      REAL,
+    rtt_max_ms      REAL,
+    rtt_mean_ms     REAL,
+    rtt_stdev_ms    REAL,
+    jitter_ms       REAL,
+    max_loss_burst  INTEGER,
+    flags           TEXT NOT NULL DEFAULT '[]'  -- ["icmp_rate_limit_suspected"]
+) STRICT;
+
+-- Cada sonda. rtt_us NULL = sem resposta.
+CREATE TABLE latency_sample (
+    series_id       INTEGER NOT NULL REFERENCES latency_series(id) ON DELETE CASCADE,
+    seq             INTEGER NOT NULL,
+    t_ms            INTEGER NOT NULL,           -- desde o início da medição
+    rtt_us          INTEGER,
+    PRIMARY KEY (series_id, seq)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE throughput_test (
+    id              INTEGER PRIMARY KEY,
+    run_id          TEXT NOT NULL REFERENCES run(id) ON DELETE CASCADE,
+    kind            TEXT NOT NULL,              -- internet | lan
+    provider        TEXT NOT NULL,              -- cloudflare | ndt7 | librespeed | ookla | lan | iperf3
+    direction       TEXT NOT NULL,              -- download | upload
+    server_id       TEXT,
+    server_name     TEXT,
+    server_location TEXT,
+    streams         INTEGER,
+    duration_s      REAL,
+    bytes           INTEGER,
+    mbps_p50        REAL,
+    mbps_p90        REAL,
+    status          TEXT NOT NULL,
+    error           TEXT,
+    raw_json        TEXT                        -- resposta do provedor, já sem IP e coordenadas
+) STRICT;
+```
+
+Demais tabelas, no mesmo estilo:
+
+| Tabela | Conteúdo |
+|---|---|
+| `throughput_sample` | vazão a cada 250 ms (`test_id`, `t_ms`, `mbps`), para a curva do teste |
+| `route_trace` | um retrato da rota: alvo, fase (início/fim), se chegou ao destino |
+| `route_hop` | um salto: número, endereço, nome, ASN, enviados, recebidos, melhor/mediana/pior |
+| `run_event` | eventos com tempo: queda, troca de banda, troca de ponto de acesso, interface caiu, avisos |
+| `campaign` | agendamento: cenário, perfil, medições por dia, dias, testes de velocidade por dia, ativo |
+| `target` | catálogo de alvos (embutidos e do usuário), com a versão do catálogo |
+
+**Tamanho estimado:** uma medição Padrão tem cerca de 2.000 linhas de sonda (~60 KB). Uma de Estabilidade com 30 min fica perto de 18.000 (~0,5 MB). Um mês de campanha com 5 medições Padrão por dia dá uns 10 MB. Uma opção de retenção ("apagar sondas individuais com mais de N meses, mantendo os resumos") fica disponível, desligada por padrão.
+
+## 4.5 Dimensões de comparação
+
+A tela de comparação funciona de dois jeitos:
+
+- **Cenário contra cenário:** "Claro · Cabo" × "Claro · Wi-Fi 6E · Escritório".
+- **Agrupar por dimensão**, juntando medições de vários cenários: por operadora, tecnologia de acesso, meio, padrão de Wi-Fi, banda, roteador, cômodo, computador, período do dia, dia útil × fim de semana, IPv4 × IPv6.
+
+As dimensões vêm do cenário (o que você declarou) ou da medição (o que foi observado). Quando as duas divergem, como no caso de um cenário "6 GHz" com medição em 5 GHz, vale o observado, e a medição recebe a marca `band_mismatch`.
+
+## 4.6 Formatos de exportação
+
+| Formato | Para quê | Conteúdo |
+|---|---|---|
+| **`.ispbench`** | backup, mandar para outra pessoa comparar, levar para outro computador | um arquivo SQLite com o mesmo esquema, só com os cenários escolhidos, sem `run_private`, mais uma tabela `export_meta` (versão do formato, data, versão do app, nível de anonimização). Importar duas vezes não duplica nada (os IDs são globais). |
+| **CSV** | Excel, Google Planilhas | uma linha por medição com as métricas principais. Opção "Excel em português" (separador `;`, vírgula decimal, UTF-8 com BOM) ou formato internacional. Opcional: CSV das sondas brutas. |
+| **JSON** | integração com outras ferramentas | um documento por medição, descrito por um JSON Schema publicado na documentação (`schemas/run.v1.json`) |
+| **Relatório HTML** | ler, imprimir, anexar numa reclamação | gerado a partir dos dados; ver o [capítulo do app](06-aplicativo.md#relatórios) |
+
+Antes de exportar, o app mostra o que vai no arquivo: cenários, quantas medições, se títulos e notas vão junto. As rotas saem por padrão sem os dois primeiros saltos públicos, que podem indicar a região do usuário.
+
+Exemplo de medição em JSON, encurtado:
+
+```json
+{
+  "format_version": 1,
+  "run": {
+    "id": "0193f1c2-7b4e-7c1a-9d2e-5a8f3e1b2c4d",
+    "scenario": { "id": "0193f1b0-...", "title": "Claro · Wi-Fi 6E · Escritório",
+                  "isp_name": "Claro", "medium": "wifi", "wifi_standard": "wifi6e",
+                  "plan_down_mbps": 500, "plan_up_mbps": 50 },
+    "profile": "standard", "status": "ok",
+    "started_at": "2026-12-17T22:14:05Z", "local_tz": "America/Sao_Paulo",
+    "app_version": "1.0.0", "method_version": 1,
+    "observed": { "iface_kind": "wifi", "wifi_standard": "wifi6e", "wifi_freq_mhz": 6135,
+                  "wifi_width_mhz": 160, "wifi_rssi_dbm": -54, "wifi_tx_mbps": 1729 },
+    "throughput": [
+      { "provider": "cloudflare", "direction": "download", "mbps_p50": 486.2, "mbps_p90": 502.9,
+        "server_location": "GRU" }
+    ],
+    "latency": [
+      { "target_id": "gateway", "probe": "icmp", "phase": "idle", "sent": 60, "received": 60,
+        "loss_pct": 0.0, "rtt_p50_ms": 2.1, "rtt_p95_ms": 4.8, "jitter_ms": 0.9 },
+      { "target_id": "cloudflare", "probe": "icmp", "phase": "download", "sent": 75, "received": 75,
+        "loss_pct": 0.0, "rtt_p50_ms": 31.4, "rtt_p95_ms": 58.0, "jitter_ms": 6.2 }
+    ],
+    "flags": []
+  }
+}
+```
+
+## 4.7 Privacidade campo a campo
+
+| Dado | Guardado no computador | Exportado |
+|---|---|---|
+| IP público | não | não |
+| Latitude e longitude | não | não |
+| Nome do computador | não (o usuário escolhe um rótulo para o computador, se quiser) | — |
+| SSID e BSSID | sim, em `run_private` | não |
+| Operadora e ASN | sim | sim |
+| Rota (saltos) | sim | sim, sem os dois primeiros saltos públicos (opção) |
+| Títulos, descrições e notas | sim | sim, com aviso antes de exportar |
+| Resposta bruta do provedor de velocidade | sim, sem IP e coordenadas | sim |
+
+## 4.8 Importação dos dados antigos
+
+Um comando (`ispbench import-legacy datasets/*.jsonl`) e uma tela no app importam os 17 registros atuais. A tela mostra o mapeamento abaixo e deixa você corrigir títulos e campos antes de confirmar.
+
+| Arquivo antigo | Cenário criado (editável) | Campos preenchidos |
+|---|---|---|
+| `Dataset_Claro_<cidade>_Coaxial` | "Claro · Cabo coaxial · Cabo de rede" | operadora Claro, acesso `cable`, meio `ethernet`, link 1000 Mbps |
+| `Dataset_2G` | "Claro · Wi-Fi 2,4 GHz" | meio `wifi`, banda 2,4 |
+| `Dataset_5G` | "Claro · Wi-Fi 5 GHz" | meio `wifi`, banda 5 |
+| `Dataset_wifi6` | "Claro · Wi-Fi 6" | meio `wifi`, padrão `wifi6`, banda desconhecida |
+
+Regras de conversão:
+
+- **Horário:** o horário local vira UTC usando `America/Sao_Paulo`. Os próprios dados confirmam o fuso: a execução das `18-10-11` locais tem o speedtest carimbado `21:10:12Z`.
+- **Operadora dos cenários de Wi-Fi:** vem do `speedtest.client.isp` ("Claro NET").
+- **Speedtest `{}`** vira um teste de vazão com estado `failed`, e não 0 Mbps.
+- **Riot e Valve** viram séries com `received = 0`, estatísticas vazias e a marca `icmp_unreachable`.
+- **NIC.br** recebe a marca `icmp_rate_limit_suspected`.
+- **MTR** vira `route_trace` + `route_hop`.
+- **Ping:** só os resumos existem (não há sondas individuais) e o jitter fica vazio, porque o `mdev` não é jitter.
+- **Descartados:** IP, coordenadas, nome da máquina e a nota da operadora no Ookla.
+- **Marcação:** `trigger = imported`, `origin = legacy`, `method_version = 0`. Ao comparar dados antigos com novos, o app avisa que a forma de medir era outra.
+- Os MasterLogs `.md` não são importados: eram derivados dos mesmos dados.
+
+## 4.9 As quatro versões do projeto
+
+| Versão | Onde aparece | Quando muda |
+|---|---|---|
+| **App** (SemVer, ex.: 1.4.2) | pacote, tela "Sobre" | a cada lançamento |
+| **Esquema do banco** (`PRAGMA user_version`) | banco | ao criar ou alterar tabelas; a migração é automática e faz backup antes |
+| **Formato de exportação** (`format_version`) | `.ispbench`, JSON | quando o arquivo exportado muda de forma incompatível |
+| **Metodologia** (`method_version`) | cada medição | quando a forma de medir muda (ver [3.15](03-metodologia.md#315-versão-da-metodologia)) |
+
+Manter as quatro separadas permite, por exemplo, lançar uma versão nova do app sem invalidar a comparação com medições antigas.
