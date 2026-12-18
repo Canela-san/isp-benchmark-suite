@@ -1,24 +1,42 @@
-# ==========================================
-# Ignorar do Python e UV
-# ==========================================
+# Medições reais nunca entram no Git: têm IP público, coordenadas e o nome da
+# máquina. O app guarda os dados na pasta do usuário (docs/plano/04-dados.md).
+# Dados de teste anonimizados ficam em tests/fixtures/.
+datasets/
+relatórios/
+relatorios/
+Dataset_*.jsonl
+MasterLog_*.md
+*.db
+*.db-wal
+*.db-shm
+*.ispbench
+
+# Python e uv
 .venv/
+.venv-*/
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
 .python-version
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+build/
+dist/
 
-# ==========================================
-# Ignorar Dados Pessoais e Logs (Privacidade)
-# ==========================================
-# MasterLog_*.md
-# Dataset_*.jsonl
+# Gráficos gerados pela ferramenta antiga
+legacy/*.png
+legacy/*.jpg
 
-# ==========================================
-# Ignorar Gráficos Gerados
-# ==========================================
-*.png
-*.jpg
-
-# ==========================================
-# Ignorar Arquivos Temporários do Bash
-# ==========================================
+# Temporários da ferramenta antiga
 tmp_*
+
+# Editores e sistema
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
