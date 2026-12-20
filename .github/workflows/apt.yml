@@ -2,8 +2,9 @@
 # published release, on changes to the site in main (and by hand), the .deb of the last releases go
 # into a repository signed with the key in the APT_GPG_KEY secret (packaging/linux/apt_repo.py), the
 # site (site/build.py) is built on top of it, and both are published on GitHub Pages. After a
-# release, the install commands of the README are checked against the published repository in
-# clean containers.
+# release, the install commands of the README are checked against the published repository in a
+# clean container. One system is enough: the packages workflow already installs the .deb on the
+# oldest and the newest supported ones; this only checks the published repository.
 #
 # Whoever installed through apt gets new versions from the system updater (or `sudo apt upgrade`).
 name: Site e repositório apt
@@ -96,20 +97,16 @@ jobs:
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1
 
   verify:
-    name: instalar pelo apt no ${{ matrix.image }}
+    name: instalar pelo apt (Ubuntu 24.04)
     needs: publish
     if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Os comandos do README
         run: |
           url=$(python3 -c 'import sys; sys.path.insert(0, "packaging/linux"); import deb; print(deb.REPO_URL)')
-          docker run --rm -v "$PWD/packaging/linux:/p:ro" "${{ matrix.image }}" \
+          docker run --rm -v "$PWD/packaging/linux:/p:ro" ubuntu:24.04 \
             /p/test_in_container.sh repository "$url"

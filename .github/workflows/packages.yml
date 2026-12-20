@@ -103,10 +103,14 @@ jobs:
     needs: linux
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # The oldest and the newest supported systems are enough: the bundle carries its own Python
+    # and Qt, and what can break is the system libraries, oldest glibc on one end (Ubuntu 22.04,
+    # where the package is built) and renamed libraries on the other (Debian 13). The systems in
+    # between add nothing.
     strategy:
       fail-fast: false
       matrix:
-        image: ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04"]
+        image: ["ubuntu:22.04", "debian:13"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 

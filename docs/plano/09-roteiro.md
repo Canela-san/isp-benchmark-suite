@@ -44,7 +44,7 @@ Tamanho relativo de cada fase: **P** (pequena), **M** (média), **G** (grande). 
 
 **Pronto quando:** CI verde nos dois sistemas; `ispbench import-legacy` importa as 182 medições antigas seguindo as regras do capítulo 4; o esqueleto instala, abre e é executado pelo agendador no Linux e no Windows.
 
-**Situação: concluída em dezembro de 2026.** A CI instala o `.deb` em Debian 12 e 13 e Ubuntu 22.04, 24.04 e 26.04, confere com `ldd` que nada falta, atualiza pelo `apt` e roda o app por um timer do systemd; no Windows, instala o MSIX e o roda pelo Agendador de Tarefas. As 182 medições antigas foram importadas (167 completas, 15 parciais). O `pyside6-deploy` não funciona com o Python 3.15 ([ADR 0009](../adr/0009-pyinstaller.md)).
+**Situação: concluída em dezembro de 2026.** A CI instala o `.deb` no sistema mais antigo e no mais novo que o app aceita (Ubuntu 22.04 e Debian 13), confere com `ldd` que nada falta, atualiza pelo `apt` e roda o app por um timer do systemd; no Windows, instala o MSIX e o roda pelo Agendador de Tarefas. As 182 medições antigas foram importadas (167 completas, 15 parciais). O `pyside6-deploy` não funciona com o Python 3.15 ([ADR 0009](../adr/0009-pyinstaller.md)).
 
 ## Fase 2 — Motor de medição e linha de comando
 
