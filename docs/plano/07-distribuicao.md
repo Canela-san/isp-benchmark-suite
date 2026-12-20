@@ -71,6 +71,8 @@ Passos: preparar o diretório `debian/` num ramo próprio, publicar no mentors.d
 
 ## 7.4 Windows: Microsoft Store
 
+Até a primeira versão na Store, e depois dela para quem não usa a Store, a release traz um instalador `.exe` comum, feito com o Inno Setup ([ADR 0014](../adr/0014-instalador-windows.md)).
+
 **Conta.** Desde setembro de 2025 o [cadastro de desenvolvedor individual na Microsoft Store é gratuito](https://blogs.windows.com/windowsdeveloper/2025/09/10/free-developer-registration-for-individual-developers-on-microsoft-store/). A conta é criada no Partner Center, onde também se reserva o nome do app.
 
 **Formato: MSIX.** A Store aceita MSIX ou instaladores MSI/EXE. MSIX é o recomendado: a [própria Store assina o pacote](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-package-requirements), hospeda o arquivo e entrega as atualizações. Com MSI/EXE, você teria que comprar um certificado de assinatura de código, hospedar o instalador e cuidar das atualizações.

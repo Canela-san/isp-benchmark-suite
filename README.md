@@ -37,7 +37,7 @@ sudo apt install ispbench
 
 Depois o ISP Bench aparece no menu de aplicativos, e as versões novas chegam pelo atualizador do sistema.
 
-**Windows 10 e 11:** pela Microsoft Store, quando a primeira versão for publicada.
+**Windows 10 e 11:** baixe o instalador [`ispbench-windows-x64-setup.exe`](https://github.com/Canela-san/isp-benchmark-suite/releases/latest/download/ispbench-windows-x64-setup.exe) e abra. Ele instala só para o seu usuário, sem pedir administrador. O instalador ainda não tem assinatura digital, então o Windows pode avisar que protegeu o computador: clique em **Mais informações** e depois em **Executar assim mesmo**. Para atualizar, baixe e abra a versão nova. A versão da Microsoft Store vem depois.
 
 ## Usar pela linha de comando
 

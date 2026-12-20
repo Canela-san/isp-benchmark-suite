@@ -53,13 +53,13 @@ Para testar o `.deb` num sistema limpo:
 docker run --rm -v "$PWD/packaging/linux:/p:ro" -v "$PWD/../deb:/deb:ro" debian:13 /p/test_in_container.sh deb /deb/ispbench_0.1.0_amd64.deb
 ```
 
-O MSIX só sai no Windows (`packaging/windows/msix.py`); a CI o constrói, instala, roda pelo Agendador de Tarefas e remove a cada mudança.
+Os pacotes do Windows só saem no Windows: o MSIX da Store (`packaging/windows/msix.py`) e o instalador da release (`packaging/windows/setup.py`, com o [Inno Setup](https://jrsoftware.org/isinfo.php)). A cada mudança, a CI constrói os dois, instala, roda e remove.
 
 ## Lançar uma versão
 
 1. Atualize `__version__` em `src/ispbench/__init__.py` (sempre três números) e o `CHANGELOG.md`.
 2. CI verde no `main`.
 3. Crie a tag anotada e envie: `git tag -a v0.2.0 -m "ISP Bench 0.2.0"` e `git push origin v0.2.0`.
-4. O workflow **Pacotes** cria um rascunho de release com o `.deb`, o `.msix` e o `SHA256SUMS`. Revise e publique.
+4. O workflow **Pacotes** cria um rascunho de release com o `.deb`, o instalador do Windows e o `SHA256SUMS`. Revise e publique.
 5. Publicar dispara o workflow **Repositório apt**, que assina e publica o repositório no GitHub Pages e confere a instalação em contêineres limpos.
-6. Envie o `.msix` à Microsoft Store ([packaging/windows/STORE.md](packaging/windows/STORE.md)).
+6. Quando houver o cadastro na Microsoft Store, envie o `.msix` do artefato `store` do workflow da tag ([packaging/windows/STORE.md](packaging/windows/STORE.md)).

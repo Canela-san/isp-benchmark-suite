@@ -34,6 +34,7 @@ from ispbench import METHOD_VERSION, __version__  # noqa: E402
 
 REPOSITORY = "https://github.com/Canela-san/isp-benchmark-suite"
 RELEASES = f"{REPOSITORY}/releases/latest"
+WINDOWS_SETUP = f"{RELEASES}/download/ispbench-windows-x64-setup.exe"
 SITE = "https://canela-san.github.io/isp-benchmark-suite/"
 FONT = ROOT / "src" / "ispbench" / "data" / "fonts" / "instrument-sans.woff2"
 SOCIAL_PREVIEW = ROOT / "assets" / "brand" / "social-preview.png"
@@ -88,6 +89,7 @@ def build(outdir: Path) -> None:
         "repository": REPOSITORY,
         "site": SITE,
         "releases": RELEASES,
+        "windows_setup": WINDOWS_SETUP,
         "commands": apt_repo.install_commands(),
     }
     outdir.mkdir(parents=True, exist_ok=True)
