@@ -18,7 +18,6 @@ A medição de verdade, a análise e o aplicativo completo: o ISP Bench mede a i
 - Uma janela só: abrir o app de novo traz a janela que já está aberta.
 - Ícones Lucide (licença ISC).
 - Instalador para Windows 10 e 11 (`ispbench-windows-x64-setup.exe`): instala só para o seu usuário, sem pedir administrador, com atalho no menu Iniciar, o comando `ispbench` no terminal e desinstalador. As versões novas se instalam por cima.
-
 - `ispbench run`: mede latência, perda, jitter, velocidade, latência sob carga (bufferbloat), DNS, abertura de sites e rota, nos perfis Rápido, Padrão e Estabilidade. Ping sem administrador no Linux e no Windows, com TCP quando o ping não está disponível.
 - Contexto de cada medição: cabo ou Wi-Fi, padrão, banda, canal e sinal do Wi-Fi, VPN, tráfego de outros programas, IPv6, CGNAT, NAT duplo e tipo de NAT para jogos. O nome da rede Wi-Fi fica numa tabela separada e nunca é exportado; o IP público nunca é gravado.
 - Quedas detectadas e observações quando algo pode ter afetado a medição (VPN, banda errada, tráfego de fundo, ping limitado pelo destino).
