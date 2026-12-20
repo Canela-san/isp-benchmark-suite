@@ -71,6 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     from ispbench.gui import fonts, icons
     from ispbench.gui.context import AppContext
     from ispbench.gui.main_window import MainWindow
+    from ispbench.gui.measure import cli_command
     from ispbench.gui.single_instance import InstanceGuard
     from ispbench.gui.theme import palette, stylesheet
 
@@ -169,6 +170,7 @@ def main(argv: list[str] | None = None) -> int:
             # grab() renders the window: a broken Qt setup fails here, not on a user's screen.
             # A null icon means the SVG plugin did not make it into the package; no family, the
             # font files; Portuguese where English was asked, the translations.
+            # The window measures through the command line beside it in the package.
             with i18n.using("en"):
                 translated = i18n.tr("Início") == "Home"
             ok = (
@@ -177,6 +179,7 @@ def main(argv: list[str] | None = None) -> int:
                 and not icons.pixmap("house", "#000000", 24).isNull()
                 and family is not None
                 and translated
+                and Path(cli_command()[0]).is_file()
             )
             result["code"] = 0 if ok else 1
             app.quit()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from types import ModuleType
 from xml.dom import minidom  # our own generated XML, not untrusted input
 
 import pytest
@@ -96,3 +97,56 @@ def test_store_identity_needs_all_three_values(monkeypatch: pytest.MonkeyPatch) 
 )
 def test_trim_keeps_what_the_window_needs(destination: str, removed: bool) -> None:
     assert trim.left_out(destination) is removed
+
+
+def _windows_setup() -> ModuleType:
+    """packaging/windows/setup.py, loaded under its own name (``setup`` is too common)."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "windows_setup", ROOT / "packaging" / "windows" / "setup.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_windows_installer_script_matches_the_bundle() -> None:
+    script = (ROOT / "packaging" / "windows" / "ispbench.iss").read_text(encoding="utf-8")
+    assert "OutputBaseFilename=ispbench-windows-x64-setup" in script
+    assert r"{app}\ispbench-gui.exe" in script
+    assert "PrivilegesRequired=lowest" in script
+    assert "AppId={{287DDAED-3798-40FD-B3F9-979B5924DB41}" in script  # never changes
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "releases/latest/download/ispbench-windows-x64-setup.exe" in readme
+
+
+def test_windows_installer_pictures(tmp_path: Path) -> None:
+    pytest.importorskip("PySide6")
+    setup = _windows_setup()
+    large, small, ico = setup.pictures(tmp_path)
+    sizes = [*setup.LARGE, *setup.SMALL]
+    for path, (width, height) in zip([*large, *small], sizes, strict=True):
+        data = path.read_bytes()
+        assert data[:2] == b"BM"
+        assert int.from_bytes(data[18:22], "little") == width
+        assert int.from_bytes(data[22:26], "little") == height
+        assert int.from_bytes(data[28:30], "little") == 24  # bits per pixel
+    assert ico.read_bytes()[:4] == b"\x00\x00\x01\x00"
+
+
+def test_install_kind_knows_the_windows_installer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ispbench import doctor
+
+    exe = tmp_path / "ISP Bench" / "ispbench.exe"
+    exe.parent.mkdir()
+    exe.write_bytes(b"")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(exe))
+    monkeypatch.setattr(doctor, "_msix_package", lambda: None)
+    assert doctor.install_kind() == "bundle"
+    (exe.parent / "unins000.exe").write_bytes(b"")
+    assert doctor.install_kind() == "setup"

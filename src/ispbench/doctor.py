@@ -79,11 +79,15 @@ def _msix_package() -> str | None:
 
 
 def install_kind() -> str:
-    """msix | deb | bundle | python: where updates come from depends on it."""
+    """msix | deb | setup | bundle | python: where updates come from depends on it. ``setup`` is
+    the Windows installer (packaging/windows/setup.py), which leaves its uninstaller beside us."""
     if _msix_package():
         return "msix"
     if getattr(sys, "frozen", False):
-        return "deb" if Path(sys.executable).resolve().is_relative_to("/opt/ispbench") else "bundle"
+        here = Path(sys.executable).resolve()
+        if here.is_relative_to("/opt/ispbench"):
+            return "deb"
+        return "setup" if (here.parent / "unins000.exe").is_file() else "bundle"
     return "python"
 
 

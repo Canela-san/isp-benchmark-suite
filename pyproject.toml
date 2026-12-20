@@ -156,8 +156,8 @@ exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "if __name__ =
 
 [tool.typos.files]
 # Prose is in Portuguese (docs, README); the spell checker only reads code.
-# Templates (*.j2) are Portuguese prose too.
-extend-exclude = ["legacy/", "*.md", "*.svg", "*.j2", "uv.lock", "tests/fixtures/", "assets/brand/fonts/"]
+# Templates (*.j2) are Portuguese prose too, and so are the installer's messages (*.iss).
+extend-exclude = ["legacy/", "*.md", "*.svg", "*.j2", "*.iss", "uv.lock", "tests/fixtures/", "assets/brand/fonts/"]
 
 [tool.typos.default]
 locale = "en-us"

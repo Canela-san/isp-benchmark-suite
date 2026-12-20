@@ -22,7 +22,7 @@ O workflow **Pacotes** monta o MSIX (`msix.py`), assina uma cópia com um certif
 
 ## A cada versão
 
-Uma nova *submission* com o `.msix` da release. Na primeira, a Store pergunta por que o pacote usa `runFullTrust`. Resposta sugerida:
+Uma nova *submission* com o `.msix` do artefato `store` do workflow **Pacotes** da tag. A release não leva o `.msix`: sem a assinatura da Store ele não instala, e quem baixa da release usa o instalador (`setup.py`, [ADR 0014](../../docs/adr/0014-instalador-windows.md)). Na primeira, a Store pergunta por que o pacote usa `runFullTrust`. Resposta sugerida:
 
 > ISP Bench is a desktop network measurement application (Python and Qt). It sends ICMP echo requests through the Windows IP Helper API, reads Wi-Fi details through the WLAN API and registers its own measurements in the Task Scheduler, which requires a full-trust desktop process.
 
