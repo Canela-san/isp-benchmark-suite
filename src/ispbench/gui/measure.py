@@ -1,0 +1,161 @@
+"""Measuring from the app: the app never measures itself (docs/adr/0003). It starts
+``ispbench run --progress json --control`` and reads one event per line.
+
+The child is a plain process, not tied to the window: closing the app leaves a run going, and it
+is saved like any other. ``cancel`` asks it to stop; what was measured until then is kept.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import QObject, Signal
+
+from ispbench.domain import Profile
+
+
+def cli_command() -> list[str]:
+    """How to call the command line from here: the sibling executable in the installed app, or
+    this Python with ``-m ispbench`` when running from the source tree."""
+    if getattr(sys, "frozen", False):
+        name = "ispbench.exe" if sys.platform == "win32" else "ispbench"
+        return [str(Path(sys.executable).with_name(name))]
+    return [sys.executable, "-m", "ispbench"]
+
+
+def run_arguments(
+    *,
+    scenario_id: str,
+    profile: Profile,
+    db_path: Path,
+    simulate: bool = False,
+    sim_preset: str | None = None,
+    sim_scale: str | None = None,
+) -> list[str]:
+    args = [
+        "run",
+        "--progress",
+        "json",
+        "--control",
+        "--profile",
+        str(profile),
+        "--scenario",
+        scenario_id,
+        "--db",
+        str(db_path),
+    ]
+    if simulate:
+        args.append("--simulate")
+        if sim_preset:
+            args += ["--sim-preset", sim_preset]
+        if sim_scale:
+            args += ["--time-scale", sim_scale]
+    return args
+
+
+class MeasureProcess(QObject):
+    progress = Signal(dict)
+    """One progress event of the run (docs/plano/05-arquitetura.md, 5.2)."""
+    ended = Signal(int, str)
+    """Exit code and the last lines of the error output."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._process: subprocess.Popen[str] | None = None
+        self.run_id: str | None = None
+        self.status: str | None = None
+
+    @property
+    def running(self) -> bool:
+        return self._process is not None and self._process.poll() is None
+
+    def start(self, arguments: list[str]) -> None:
+        if self.running:
+            raise RuntimeError("a run is already going")
+        kwargs: dict[str, Any] = {}
+        if sys.platform == "win32":
+            # No console window flashing up, and a run that outlives the app.
+            kwargs["creationflags"] = (
+                subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+            )
+        else:
+            kwargs["start_new_session"] = True
+        environment = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+        self.run_id = None
+        self.status = None
+        self._process = subprocess.Popen(  # noqa: S603 - our own executable, fixed arguments
+            [*cli_command(), *arguments],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            env=environment,
+            **kwargs,
+        )
+        threading.Thread(target=self._read, name="ispbench-run-reader", daemon=True).start()
+
+    def _read(self) -> None:
+        process = self._process
+        if process is None or process.stdout is None:
+            return
+        errors: list[str] = []
+
+        def drain() -> None:
+            if process.stderr is not None:
+                errors.extend(process.stderr.readlines()[-20:])
+
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
+        for line in process.stdout:
+            text = line.strip()
+            if not text.startswith("{"):
+                continue
+            try:
+                event = json.loads(text)
+            except ValueError:
+                continue
+            if event.get("event") == "run_started":
+                self.run_id = event.get("run_id")
+            elif event.get("event") == "finished":
+                self.status = event.get("status")
+            self.progress.emit(event)
+        code = process.wait()
+        reader.join(timeout=2)
+        for stream in (process.stdin, process.stdout, process.stderr):
+            if stream is not None:
+                with contextlib.suppress(OSError):
+                    stream.close()
+        self.ended.emit(code, "".join(errors).strip())
+
+    def cancel(self) -> None:
+        process = self._process
+        if process is None or process.poll() is not None or process.stdin is None:
+            return
+        try:
+            process.stdin.write("cancel\n")
+            process.stdin.flush()
+        except OSError:
+            process.terminate()
+
+    def detach(self) -> None:
+        """Let the run go on without the app: close our end of the pipes and forget it."""
+        process = self._process
+        if process is None:
+            return
+        for stream in (process.stdin,):
+            try:
+                if stream is not None:
+                    stream.close()
+            except OSError:
+                pass
+        self._process = None

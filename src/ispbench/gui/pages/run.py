@@ -1,0 +1,564 @@
+"""One measurement: the result right after a test, the answer of "Está lento agora?", and the
+detail opened from the history. Verdict first, number next, detail last (6.1, rule 2)."""
+
+from __future__ import annotations
+
+from functools import partial
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLineEdit,
+    QPlainTextEdit,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ispbench import targets, textfmt
+from ispbench.analysis.diagnosis import Culprit, Diagnosis, diagnose
+from ispbench.analysis.metrics import REFERENCES, RunMetrics, run_metrics
+from ispbench.domain import Direction, Medium, Phase, ProbeKind, RunBundle, RunStatus, Scenario
+from ispbench.domain import flags as run_flags
+from ispbench.gui import charts, dialogs
+from ispbench.gui.context import AppContext
+from ispbench.gui.widgets import (
+    Card,
+    MetricTile,
+    Page,
+    button,
+    grid,
+    header,
+    label,
+    level_badge,
+    link,
+    row,
+)
+from ispbench.i18n import N_, tr
+from ispbench.labels import medium_text
+from ispbench.services import band_text, plan_share, run_verdicts, signal_word, summary_sentence
+
+STATUS_PILLS = {
+    RunStatus.PARTIAL: N_("Concluída em parte"),
+    RunStatus.FAILED: N_("Falhou"),
+    RunStatus.CANCELLED: N_("Interrompida"),
+}
+PROFILE_NAMES = {
+    "quick": N_("Rápido"),
+    "standard": N_("Padrão"),
+    "stability": N_("Estabilidade"),
+    "legacy": N_("Ferramenta antiga"),
+    "lan": N_("Rede local"),
+}
+SEGMENT_OF = {
+    Culprit.WIFI: 0,
+    Culprit.LOCAL_LINK: 0,
+    Culprit.SLOW_CABLE: 0,
+    Culprit.ISP: 1,
+}
+
+
+class RunPage(Page):
+    test_again = Signal(str)
+    back = Signal()
+    deleted = Signal()
+
+    def __init__(self, ctx: AppContext) -> None:
+        super().__init__()
+        self.ctx = ctx
+        self.run_id: str | None = None
+        self.mode = "result"
+
+    def show_run(self, run_id: str, mode: str = "result") -> bool:
+        """``mode``: ``result``, ``diagnosis`` or ``detail``. False if the run is gone."""
+        self.run_id = run_id
+        self.mode = mode
+        return self.refresh()
+
+    def refresh(self) -> bool:
+        self.clear()
+        if self.run_id is None:
+            return False
+        db = self.ctx.db
+        bundle = db.runs.bundle(self.run_id, samples=True)
+        if bundle is None:
+            return False
+        scenario = db.scenarios.get(bundle.run.scenario_id)
+        metrics = run_metrics(bundle)
+        plan = scenario.plan_down_mbps if scenario else None
+        found = diagnose(bundle, metrics, plan_down_mbps=plan)
+
+        self.add(self._top(bundle, scenario, metrics))
+        if self.mode == "diagnosis":
+            self.add(self._diagnosis(found))
+        else:
+            verdicts = run_verdicts([metrics], [bundle])
+            summary = label(summary_sentence(verdicts), "h2")
+            summary.setAccessibleName(summary.text())
+            self.add(summary)
+        self.add(self._tiles(metrics, scenario))
+        if self.mode != "diagnosis":
+            self.add(self._uses(metrics, bundle))
+        self.add(self._path(metrics, found))
+        warnings = self._warnings(bundle)
+        if warnings is not None:
+            self.add(warnings)
+        self.add(self._charts(bundle))
+        route = self._route(bundle)
+        if route is not None:
+            self.add(route)
+        self.add(self._context(bundle))
+        self.add(self._notes(bundle))
+        self.body.addStretch(1)
+        self.verticalScrollBar().setValue(0)
+        return True
+
+    # --- parts ----------------------------------------------------------------------------------
+
+    def _top(self, bundle: RunBundle, scenario: Scenario | None, m: RunMetrics) -> QHBoxLayout:
+        t = self.ctx.tokens
+        run = bundle.run
+        title = {
+            "diagnosis": tr("Está lento agora?"),
+            "detail": run.title or tr("Medição"),
+        }.get(self.mode, tr("Resultado"))
+        when = textfmt.when(m.local_time, year=True)
+        profile = tr(PROFILE_NAMES.get(str(run.profile), str(run.profile)))
+        subtitle = " · ".join(
+            part for part in (scenario.title if scenario else "", when, profile) if part
+        )
+        actions = []
+        if self.mode == "detail":
+            actions.append(
+                button(
+                    tr("Voltar"),
+                    "ghost",
+                    on_click=self.back.emit,
+                    icon_name="chevron-left",
+                    tokens=t,
+                )
+            )
+        again = button(
+            tr("Testar de novo"),
+            "primary",
+            icon_name="refresh-cw",
+            tokens=t,
+            on_click=lambda: self.test_again.emit(
+                "diagnosis" if self.mode == "diagnosis" else "test"
+            ),
+        )
+        actions.append(again)
+        layout = header(title, subtitle, *actions)
+        if run.status in STATUS_PILLS:
+            pill = label(tr(STATUS_PILLS[run.status]), "pill-accent", wrap=False)
+            layout.insertWidget(1, pill, 0, Qt.AlignmentFlag.AlignBottom)
+        return layout
+
+    def _diagnosis(self, found: Diagnosis) -> QWidget:
+        t = self.ctx.tokens
+        card = Card(margins=(24, 22, 24, 22))
+        card.body.setSpacing(10)
+        color = t.ok if found.good else (t.warning if not found.sure else t.error)
+        symbol = "●" if found.good else ("◐" if not found.sure else "○")
+        mark = label(f"<span style='color:{color}; font-size:22px'>{symbol}</span>", rich=True)
+        headline = label(found.title, "h2")
+        headline.setAccessibleName(found.title)
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        top.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
+        top.addWidget(headline, 1)
+        card.add(top)
+        card.add(label(found.explanation, "lead"))
+        if found.suggestions:
+            card.add(label(tr("O que fazer"), "label"))
+            for number, suggestion in enumerate(found.suggestions, start=1):
+                card.add(label(f"{number}. {suggestion}"))
+        if found.evidence:
+            card.add(label(tr("O que o teste viu"), "label"))
+            facts = grid(4, 16)
+            for index, item in enumerate(found.evidence):
+                cell = QVBoxLayout()
+                cell.setSpacing(0)
+                cell.addWidget(label(item.label, "small"))
+                cell.addWidget(label(item.value, "value-small", wrap=False))
+                facts.addLayout(cell, index // 4, index % 4)
+            card.add(facts)
+        if not found.sure:
+            card.add(
+                label(
+                    tr(
+                        "A evidência deste teste não é forte. Repita mais perto do roteador, "
+                        "ou por cabo, para confirmar."
+                    ),
+                    "small",
+                )
+            )
+        return card
+
+    def _tiles(self, m: RunMetrics, scenario: Scenario | None) -> QWidget:
+        t = self.ctx.tokens
+        holder = QWidget()
+        layout = grid(3, 12)
+        holder.setLayout(layout)
+        down_share = plan_share(m.download_mbps, scenario.plan_down_mbps if scenario else None)
+        up_share = plan_share(m.upload_mbps, scenario.plan_up_mbps if scenario else None)
+        bloat = m.bufferbloat_grade or textfmt.DASH
+        tiles = [
+            MetricTile(
+                tr("Download"),
+                textfmt.mbps(m.download_mbps),
+                tr("{pct} do plano").format(pct=textfmt.pct(down_share, 0)) if down_share else "",
+                tokens=t,
+                help_key="download",
+            ),
+            MetricTile(
+                tr("Upload"),
+                textfmt.mbps(m.upload_mbps),
+                tr("{pct} do plano").format(pct=textfmt.pct(up_share, 0)) if up_share else "",
+                tokens=t,
+                help_key="upload",
+            ),
+            MetricTile(
+                tr("Ping"),
+                textfmt.ms(m.latency_ms),
+                tr("p95 de {value}").format(value=textfmt.ms(m.latency_p95_ms))
+                if m.latency_p95_ms is not None
+                else "",
+                tokens=t,
+                help_key="latency",
+            ),
+            MetricTile(tr("Jitter"), textfmt.ms(m.jitter_ms), "", tokens=t, help_key="jitter"),
+            MetricTile(
+                tr("Perda"),
+                textfmt.pct(m.loss_pct),
+                tr("das sondas sem resposta"),
+                tokens=t,
+                help_key="loss",
+            ),
+            MetricTile(
+                tr("Bufferbloat"),
+                bloat,
+                tr("+{value} com a rede ocupada").format(value=textfmt.ms(m.bufferbloat_ms))
+                if m.bufferbloat_ms is not None
+                else "",
+                tokens=t,
+                help_key="bufferbloat",
+            ),
+        ]
+        for index, tile in enumerate(tiles):
+            layout.addWidget(tile, index // 3, index % 3)
+        return holder
+
+    def _uses(self, m: RunMetrics, bundle: RunBundle) -> Card:
+        card = Card()
+        card.add(label(tr("Para que esta conexão serve"), "h3"))
+        for verdict in run_verdicts([m], [bundle]):
+            line = QHBoxLayout()
+            line.setSpacing(14)
+            name = label(tr(verdict.rule.label), wrap=False)
+            name.setMinimumWidth(170)
+            line.addWidget(name)
+            badge = level_badge(verdict.level, self.ctx.tokens)
+            badge.setMinimumWidth(96)
+            line.addWidget(badge)
+            line.addWidget(label(verdict.reason, "muted"), 1)
+            holder = QWidget()
+            holder.setLayout(line)
+            holder.setAccessibleName(verdict.sentence)
+            card.add(holder)
+        card.add(
+            label(
+                tr(
+                    "Uma medição só mostra este momento. Para um veredicto firme, meça em vários "
+                    "horários."
+                ),
+                "small",
+            )
+        )
+        return card
+
+    def _path(self, m: RunMetrics, found: Diagnosis) -> Card:
+        """Computer → router → ISP → internet, with the time each stretch adds (3.1)."""
+        t = self.ctx.tokens
+        card = Card()
+        card.add(label(tr("Onde está o gargalo"), "h3"))
+        nodes = [tr("Este computador"), tr("Roteador"), tr("Operadora"), tr("Internet")]
+        values = [m.gateway_ms, m.isp_edge_ms, m.latency_ms]
+        keys = ["gateway", "isp_edge", "latency"]
+        bad = SEGMENT_OF.get(found.culprit)
+        line = QHBoxLayout()
+        line.setSpacing(0)
+        for index, node in enumerate(nodes):
+            pill = label(node, "pill", wrap=False)
+            pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            line.addWidget(pill)
+            if index < len(values):
+                segment = QVBoxLayout()
+                segment.setSpacing(2)
+                value = values[index]
+                text = label(textfmt.ms(value), "value-small", wrap=False)
+                text.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                problem = bad is not None and (index == bad or (bad == 1 and index == 2))
+                color = t.error if problem else t.border
+                bar = QFrame()
+                bar.setFixedHeight(4)
+                bar.setStyleSheet(f"background: {color}; border-radius: 2px;")
+                caption = label(
+                    tr("até o roteador")
+                    if keys[index] == "gateway"
+                    else tr("até a operadora")
+                    if keys[index] == "isp_edge"
+                    else tr("até a internet"),
+                    "small",
+                    wrap=False,
+                )
+                caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                segment.addWidget(text)
+                segment.addWidget(bar)
+                segment.addWidget(caption)
+                line.addLayout(segment, 1)
+        card.add(line)
+        description = found.title
+        if not found.good and self.mode != "diagnosis":
+            description = f"{found.title} {found.explanation}"
+        card.add(label(description, "muted"))
+        card.setAccessibleName(
+            tr("Caminho: até o roteador {a}, até a operadora {b}, até a internet {c}. {d}").format(
+                a=textfmt.ms(values[0]),
+                b=textfmt.ms(values[1]),
+                c=textfmt.ms(values[2]),
+                d=found.title,
+            )
+        )
+        return card
+
+    def _warnings(self, bundle: RunBundle) -> Card | None:
+        notes = [run_flags.describe(f) for f in bundle.run.flags if f != run_flags.LEGACY_IMPORT]
+        for event in bundle.events:
+            message = event.detail.get("message") if isinstance(event.detail, dict) else None
+            if event.kind.value == "phase_failed" and message:
+                notes.append(tr("Uma etapa falhou: {message}").format(message=message))
+        if not notes:
+            return None
+        card = Card(role="quiet")
+        card.add(label(tr("Avisos desta medição"), "label"))
+        for note in dict.fromkeys(notes):
+            card.add(label(f"!  {note}"))
+        return card
+
+    def _charts(self, bundle: RunBundle) -> QWidget:
+        t = self.ctx.tokens
+        holder = QWidget()
+        layout = QHBoxLayout(holder)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(16)
+
+        latency = charts.LineChart(
+            t,
+            "ms",
+            x_format=lambda x: f"{textfmt.number(x, 1)} s",
+            x_axis=charts.seconds_axis,
+            gap=3,
+            title=tr("Latência durante a medição"),
+            empty_text=tr("Esta medição não guardou as sondas."),
+        )
+        wanted = {"gateway": (tr("Roteador"), t.chart_second, True)}
+        reference = next(
+            (s.target_id for s in bundle.latency if s.target_id in REFERENCES and s.samples),
+            None,
+        )
+        if reference:
+            wanted[reference] = (tr("Internet"), t.chart_main, False)
+        series = []
+        for target_id, (name, color, dashed) in wanted.items():
+            points: list[tuple[float, float | None]] = []
+            kinds = {s.probe for s in bundle.latency if s.target_id == target_id and s.samples}
+            # ICMP and TCP probe side by side; one kind keeps the line honest.
+            kind = ProbeKind.ICMP if ProbeKind.ICMP in kinds else next(iter(sorted(kinds)), None)
+            for s in bundle.latency:
+                if s.target_id == target_id and s.ip_version == 4 and s.probe == kind:
+                    points += [
+                        (ms / 1000, None if rtt is None else rtt / 1000) for ms, rtt in s.samples
+                    ]
+            if points:
+                series.append(
+                    charts.Series(
+                        name, sorted(points, key=lambda p: p[0]), color, dashed=dashed, dots=False
+                    )
+                )
+        latency.set_series(series)
+
+        speed = charts.LineChart(
+            t,
+            "Mbps",
+            x_format=lambda x: f"{textfmt.number(x, 1)} s",
+            x_axis=charts.seconds_axis,
+            gap=2,
+            title=tr("Velocidade durante a medição"),
+            empty_text=tr("Sem curva de velocidade nesta medição."),
+        )
+        speed_series = []
+        for test in bundle.throughput:
+            if not test.samples:
+                continue
+            down = test.direction is Direction.DOWNLOAD
+            start = test.samples[0][0] / 1000
+            speed_series.append(
+                charts.Series(
+                    tr("Download") if down else tr("Upload"),
+                    [(ms / 1000 - start, mbps) for ms, mbps in test.samples],
+                    t.chart_main if down else t.chart_second,
+                    dashed=not down,
+                    dots=False,
+                )
+            )
+        speed.set_series(speed_series)
+
+        for chart, title in ((latency, tr("Latência")), (speed, tr("Velocidade"))):
+            card = Card()
+            card.add(
+                row(
+                    label(title, "h3"),
+                    None,
+                    link(
+                        tr("Ver como tabela"),
+                        partial(dialogs.show_table, self, title, chart),
+                    ),
+                )
+            )
+            card.add(chart, 1)
+            layout.addWidget(card, 1)
+        return holder
+
+    def _route(self, bundle: RunBundle) -> Card | None:
+        traces = [r for r in bundle.routes if r.hops]
+        if not traces:
+            return None
+        trace = next((r for r in traces if r.phase in (Phase.END, Phase.IDLE)), traces[0])
+        card = Card()
+        card.add(
+            row(
+                label(tr("Caminho até {name}").format(name=targets.label(trace.target_id)), "h3"),
+                None,
+            )
+        )
+        table = QTableWidget(len(trace.hops), 5)
+        table.setHorizontalHeaderLabels(
+            [tr("Salto"), tr("Endereço"), tr("Perda"), tr("Média"), tr("Pior")]
+        )
+        table.verticalHeader().hide()
+        table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        table.setAlternatingRowColors(True)
+        table.setAccessibleName(tr("Saltos da rota"))
+        for r, hop in enumerate(trace.hops):
+            values = [
+                str(hop.hop),
+                hop.hostname or hop.address or "*",
+                textfmt.pct(hop.loss_pct),
+                textfmt.ms(hop.rtt_avg_ms),
+                textfmt.ms(hop.rtt_worst_ms),
+            ]
+            for c, value in enumerate(values):
+                table.setItem(r, c, QTableWidgetItem(value))
+        table.horizontalHeader().setStretchLastSection(True)
+        table.resizeColumnsToContents()
+        table.setMinimumHeight(min(360, 44 + 34 * len(trace.hops)))
+        card.add(table)
+        card.add(
+            label(
+                tr(
+                    "Perda num salto do meio que não continua nos seguintes costuma ser só o "
+                    "equipamento ignorando o ping, não um defeito."
+                ),
+                "small",
+            )
+        )
+        return card
+
+    def _context(self, bundle: RunBundle) -> Card:
+        run = bundle.run
+        card = Card(role="quiet")
+        card.add(label(tr("Contexto"), "label"))
+        parts = [medium_text(run.iface_kind or Medium.OTHER, run.wifi_standard)]
+        if run.iface_kind is Medium.WIFI:
+            if run.wifi_freq_mhz:
+                parts.append(band_text(band_of(run.wifi_freq_mhz)))
+            if run.wifi_channel:
+                parts.append(tr("canal {n}").format(n=run.wifi_channel))
+            if run.wifi_width_mhz:
+                parts.append(f"{run.wifi_width_mhz} MHz")
+            if run.wifi_rssi_dbm is not None:
+                parts.append(
+                    tr("sinal {dbm} dBm ({word})").format(
+                        dbm=textfmt.number(run.wifi_rssi_dbm, 0),
+                        word=signal_word(run.wifi_rssi_dbm),
+                    )
+                )
+        elif run.link_mbps:
+            parts.append(
+                tr("{speed} negociados com o roteador").format(speed=textfmt.mbps(run.link_mbps))
+            )
+        server = next((x.server_name for x in bundle.throughput if x.server_name), None)
+        if server:
+            parts.append(tr("servidor {name}").format(name=server))
+        if run.os:
+            parts.append(run.os)
+        if run.context.get("simulated"):
+            parts.append(tr("rede simulada"))
+        card.add(label(" · ".join(p for p in parts if p), selectable=True))
+        card.add(label(tr("ID da medição: {id}").format(id=run.id), "small", selectable=True))
+        return card
+
+    def _notes(self, bundle: RunBundle) -> Card:
+        t = self.ctx.tokens
+        run = bundle.run
+        card = Card()
+        card.add(label(tr("Título e notas"), "h3"))
+        title = QLineEdit(run.title or "")
+        title.setPlaceholderText(tr("Ex.: Depois de trocar o roteador"))
+        title.setAccessibleName(tr("Título da medição"))
+        notes = QPlainTextEdit(run.notes)
+        notes.setPlaceholderText(tr("O que estava acontecendo? Alguém assistindo vídeo, chuva…"))
+        notes.setAccessibleName(tr("Notas da medição"))
+        notes.setFixedHeight(80)
+        saved = label("", "small")
+
+        def save() -> None:
+            self.ctx.db.runs.set_notes(run.id, title.text(), notes.toPlainText())
+            saved.setText(tr("Salvo."))
+            self.ctx.data_changed.emit()
+
+        def remove() -> None:
+            if dialogs.confirm(
+                self,
+                tr("Apagar esta medição?"),
+                tr(
+                    "Os números desta medição saem do histórico e das comparações. Não dá para "
+                    "desfazer."
+                ),
+                tr("Apagar"),
+                destructive=True,
+            ):
+                self.ctx.db.runs.delete(run.id)
+                self.ctx.data_changed.emit()
+                self.deleted.emit()
+
+        card.add(title)
+        card.add(notes)
+        card.add(
+            row(
+                button(tr("Salvar"), on_click=save),
+                saved,
+                None,
+                button(tr("Apagar medição"), "danger", on_click=remove, tokens=t),
+            )
+        )
+        return card
+
+
+def band_of(freq_mhz: int) -> float:
+    if freq_mhz < 3000:
+        return 2.4
+    return 5.0 if freq_mhz < 5925 else 6.0

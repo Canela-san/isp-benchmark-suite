@@ -1,0 +1,52 @@
+"""The HTML report from the app: one file, charts inside, opens in any browser and prints to PDF.
+
+For now the report is always in Portuguese: its main use is the one for the ISP and for Anatel.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import QStandardPaths, QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QFileDialog, QWidget
+
+from ispbench.domain import Scenario
+from ispbench.gui import dialogs
+from ispbench.i18n import tr, using
+from ispbench.reports.html import build
+from ispbench.storage import Database
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^\w-]+", "-", text.casefold()).strip("-")[:48] or "relatorio"
+
+
+def save_report(parent: QWidget, db: Database, scenarios: Sequence[Scenario]) -> Path | None:
+    if not scenarios:
+        return None
+    folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+    name = f"ispbench-{_slug(scenarios[0].title)}-{datetime.now().astimezone():%Y-%m-%d}.html"
+    chosen, _ = QFileDialog.getSaveFileName(
+        parent,
+        tr("Salvar relatório"),
+        str(Path(folder or Path.home()) / name),
+        tr("Página da web (*.html)"),
+    )
+    if not chosen:
+        return None
+    path = Path(chosen)
+    if path.suffix.lower() != ".html":
+        path = path.with_suffix(".html")
+    try:
+        with using("pt_BR"):
+            html = build(db, scenarios)
+        path.write_text(html, encoding="utf-8")
+    except OSError as exc:
+        dialogs.inform(parent, tr("Não deu para salvar o relatório"), str(exc), error=True)
+        return None
+    QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+    return path

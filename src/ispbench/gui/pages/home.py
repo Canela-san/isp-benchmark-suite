@@ -1,0 +1,331 @@
+"""Início: the active scenario, one button to test, the last result, what the connection is good
+for, and the last days (docs/plano/06-aplicativo.md, 6.4)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import datetime
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
+
+from ispbench import labels, textfmt
+from ispbench.analysis.verdicts import Verdict
+from ispbench.domain import Profile, Scenario
+from ispbench.gui import charts, dialogs
+from ispbench.gui.context import AppContext
+from ispbench.gui.widgets import (
+    Card,
+    HeroFrame,
+    Page,
+    button,
+    grid,
+    label,
+    level_badge,
+    link,
+    row,
+    tabular,
+)
+from ispbench.i18n import N_, tr, trn
+from ispbench.services import Measured, daily, measured, plan_share, run_verdicts, week_cells
+
+VERDICT_DAYS = 30
+PROFILE_TEXT = {
+    Profile.QUICK: (Profile.QUICK, N_("Rápido"), N_("cerca de 1 minuto")),
+    Profile.STANDARD: (Profile.STANDARD, N_("Padrão"), N_("cerca de 4 minutos, com rota")),
+}
+
+
+class HomePage(Page):
+    test_requested = Signal(str)
+    """``test`` or ``diagnosis``."""
+    open_run = Signal(str)
+    create_scenario = Signal()
+
+    def __init__(self, ctx: AppContext, *, running: Callable[[], bool]) -> None:
+        super().__init__()
+        self.ctx = ctx
+        self._running = running
+        self.refresh()
+
+    def refresh(self) -> None:
+        self.clear()
+        ctx = self.ctx
+        scenario = ctx.active_scenario()
+        if scenario is None:
+            self._welcome()
+            return
+        recent = measured(ctx.db, scenario_id=scenario.id, days=VERDICT_DAYS)
+        last_any = recent[0] if recent else None
+        if last_any is None:
+            older = measured(ctx.db, scenario_id=scenario.id, limit=1)
+            last_any = older[0] if older else None
+        self.add(self._hero(scenario.title, labels.describe(scenario), last_any, scenario))
+        self.add(self._verdicts(recent))
+        self.add(self._days(recent, scenario.plan_down_mbps))
+        self.body.addStretch(1)
+
+    # --- parts ----------------------------------------------------------------------------------
+
+    def _welcome(self) -> None:
+        t = self.ctx.tokens
+        hero = HeroFrame(self.ctx.tokens)
+        layout = QVBoxLayout(hero)
+        layout.setContentsMargins(36, 36, 36, 36)
+        layout.setSpacing(12)
+        layout.addWidget(label(tr("Vamos medir a sua internet"), "h1"))
+        layout.addWidget(
+            label(
+                tr(
+                    "Crie um cenário para dizer o que está medindo: a operadora, o plano e se é "
+                    "por cabo ou Wi-Fi. Depois, um clique faz o teste."
+                ),
+                "muted",
+            )
+        )
+        action = button(tr("Criar o primeiro cenário"), "primary", icon_name="plus", tokens=t)
+        action.setObjectName("cta")
+        action.clicked.connect(self.create_scenario.emit)
+        layout.addLayout(row(action, None))
+        self.add(hero)
+        self.body.addStretch(1)
+
+    def _hero(
+        self, title: str, description: str, last: Measured | None, scenario: Scenario
+    ) -> HeroFrame:
+        t = self.ctx.tokens
+        hero = HeroFrame(self.ctx.tokens)
+        outer = QHBoxLayout(hero)
+        outer.setContentsMargins(32, 28, 170, 28)
+        outer.setSpacing(32)
+
+        left = QVBoxLayout()
+        left.setSpacing(6)
+        left.addWidget(label(tr("Cenário ativo"), "small"))
+        heading = label(title, "h2")
+        heading.setAccessibleName(tr("Cenário ativo: {title}").format(title=title))
+        left.addWidget(heading)
+        left.addWidget(label(description, "muted"))
+        left.addSpacing(14)
+        test = button(tr("Testar agora"))
+        test.setObjectName("cta")
+        test.setEnabled(not self._running())
+        test.setToolTip(tr("Mede a conexão agora e guarda o resultado neste cenário."))
+        test.clicked.connect(lambda: self.test_requested.emit("test"))
+        slow = button(tr("Está lento agora?"))
+        slow.setObjectName("ctaSecondary")
+        slow.setEnabled(not self._running())
+        slow.setToolTip(
+            tr(
+                "Em cerca de um minuto, descobre se o problema é o Wi-Fi, a operadora ou outra "
+                "coisa."
+            )
+        )
+        slow.clicked.connect(lambda: self.test_requested.emit("diagnosis"))
+        left.addLayout(row(test, slow, None, spacing=14))
+        left.addSpacing(4)
+        left.addLayout(self._profile_line())
+        left.addStretch(1)
+        outer.addLayout(left, 3)
+
+        right = QVBoxLayout()
+        right.setSpacing(4)
+        if last is not None:
+            m = last.metrics
+            right.addWidget(
+                label(tr("Última medição, {when}").format(when=textfmt.ago(m.local_time)), "small")
+            )
+            value = tabular(label(textfmt.mbps(m.download_mbps), "h1", wrap=False))
+            value.setAccessibleName(
+                tr("Download: {value}").format(value=textfmt.mbps(m.download_mbps))
+            )
+            right.addWidget(value)
+            share = plan_share(m.download_mbps, scenario.plan_down_mbps)
+            caption = tr("de download")
+            if share is not None:
+                caption = tr("de download, {pct} do plano").format(pct=textfmt.pct(share, 0))
+            right.addWidget(label(caption, "muted"))
+            right.addSpacing(10)
+            facts = QGridLayout()
+            facts.setHorizontalSpacing(22)
+            facts.setVerticalSpacing(2)
+            pairs = [
+                (tr("Upload"), textfmt.mbps(m.upload_mbps)),
+                (tr("Ping"), textfmt.ms(m.latency_ms)),
+                (tr("Perda"), textfmt.pct(m.loss_pct)),
+            ]
+            for index, (name, text) in enumerate(pairs):
+                facts.addWidget(label(name, "small"), 0, index)
+                facts.addWidget(tabular(label(text, "value-small", wrap=False)), 1, index)
+            right.addLayout(facts)
+            right.addSpacing(8)
+            details = link(tr("Ver o resultado completo"), lambda: self.open_run.emit(m.run_id))
+            details.setStyleSheet(f"color: {t.accent};")
+            right.addWidget(details, 0, Qt.AlignmentFlag.AlignLeft)
+        else:
+            right.addWidget(label(tr("Ainda sem medições"), "h3"))
+            right.addWidget(
+                label(
+                    tr(
+                        "Faça o primeiro teste: leva cerca de um minuto e não precisa configurar "
+                        "nada."
+                    ),
+                    "muted",
+                )
+            )
+        right.addStretch(1)
+        outer.addLayout(right, 2)
+        return hero
+
+    def _profile_line(self) -> QHBoxLayout:
+        ctx = self.ctx
+        combo = QComboBox()
+        combo.setAccessibleName(tr("Duração do teste"))
+        for profile, name, detail in PROFILE_TEXT.values():
+            combo.addItem(f"{tr(name)}: {tr(detail)}", str(profile))
+        current = combo.findData(ctx.config.profile)
+        combo.setCurrentIndex(max(0, current))
+        combo.setObjectName("scenarioSwitch")
+
+        def changed(index: int) -> None:
+            ctx.save_config(ctx.config.with_(profile=str(combo.itemData(index))))
+
+        combo.currentIndexChanged.connect(changed)
+        return row(label(tr("Teste"), "small"), combo, None, spacing=8)
+
+    def _verdicts(self, items: list[Measured]) -> QWidget:
+        holder = QWidget()
+        layout = QVBoxLayout(holder)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        count = len(items)
+        caption = trn(
+            "Com base em {n} medição dos últimos 30 dias.",
+            "Com base em {n} medições dos últimos 30 dias.",
+            count,
+        ).format(n=count)
+        if 0 < count < 10:
+            caption += " " + tr("Ainda são poucas: os veredictos firmam com 10 ou mais.")
+        layout.addWidget(label(tr("Para que a sua internet serve"), "h3"))
+        layout.addWidget(label(caption, "small"))
+        found: list[Verdict] = (
+            run_verdicts([m.metrics for m in items], [m.bundle for m in items]) if items else []
+        )
+        cards = grid(5, 10)
+        if not found:
+            empty = Card()
+            empty.add(
+                label(
+                    tr("Os veredictos aparecem depois da primeira medição neste cenário."),
+                    "muted",
+                )
+            )
+            layout.addWidget(empty)
+            return holder
+        for index, verdict in enumerate(found):
+            card = Card(margins=(14, 12, 14, 12))
+            card.body.setSpacing(6)
+            card.add(label(tr(verdict.rule.label), "label"))
+            card.add(level_badge(verdict.level, self.ctx.tokens))
+            reason = label(
+                verdict.short_reason if verdict.level is not None else tr("Sem dados."), "small"
+            )
+            card.add(reason)
+            card.body.addStretch(1)
+            card.setToolTip(verdict.sentence)
+            card.setAccessibleName(verdict.sentence)
+            cards.addWidget(card, 0, index)
+        layout.addLayout(cards)
+        return holder
+
+    def _days(self, recent: list[Measured], plan: float | None) -> QWidget:
+        t = self.ctx.tokens
+        items = [m.metrics for m in recent]
+        holder = QWidget()
+        layout = QHBoxLayout(holder)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(16)
+
+        week = [m for m in items if (datetime.now().astimezone() - m.local_time).days < 7]
+        chart = charts.LineChart(
+            t,
+            "Mbps",
+            x_format=lambda x: textfmt.day(datetime.fromtimestamp(x).astimezone()),
+            gap=12 * 3600,
+            title=tr("Download nos últimos 7 dias"),
+            empty_text=tr("Sem medições nos últimos 7 dias."),
+        )
+        points = sorted((m.local_time.timestamp(), m.download_mbps) for m in week)
+        days = daily(week)
+        series = [
+            charts.Series(
+                tr("Download"),
+                points,
+                t.chart_main,
+                band=[
+                    (
+                        datetime.combine(d.day, datetime.min.time()).astimezone().timestamp()
+                        + 12 * 3600,
+                        d.download_low,
+                        d.download_high,
+                    )
+                    for d in days
+                    if d.download_low is not None and d.download_high is not None and d.runs > 1
+                ],
+            )
+        ]
+        if plan and points:
+            series.append(
+                charts.Series(
+                    tr("Plano"),
+                    [(points[0][0], plan), (points[-1][0], plan)],
+                    t.chart_second,
+                    dashed=True,
+                    dots=False,
+                    reference=True,
+                )
+            )
+        chart.set_series(series)
+        left = Card()
+        left.add(
+            row(
+                label(tr("Últimos 7 dias"), "h3"),
+                None,
+                link(
+                    tr("Ver como tabela"),
+                    lambda: dialogs.show_table(self, tr("Últimos 7 dias"), chart),
+                ),
+            )
+        )
+        left.add(chart, 1)
+        layout.addWidget(left, 1)
+
+        cells, _ = week_cells(items, plan)
+        grid_chart = charts.WeekGrid(t)
+        grid_chart.set_cells(cells)
+        right = Card()
+        right.add(
+            row(
+                label(tr("Sua semana, hora a hora"), "h3"),
+                None,
+                link(
+                    tr("Ver como tabela"),
+                    lambda: dialogs.show_table(self, tr("Sua semana, hora a hora"), grid_chart),
+                ),
+            )
+        )
+        right.add(grid_chart, 1)
+        right.add(
+            label(
+                tr(
+                    "Cada ponto é uma hora da semana. Cheio: download no plano (ou entre os "
+                    "melhores, sem plano). Apagado: abaixo. Só o contorno: ainda sem medição."
+                ),
+                "small",
+            )
+        )
+        layout.addWidget(right, 1)
+        return holder
+
+
+__all__ = ["HomePage"]

@@ -1,0 +1,452 @@
+"""Small building blocks shared by every screen."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QFont, QPaintEvent, QResizeEvent
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLayout,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QStyle,
+    QStyleOptionComboBox,
+    QStylePainter,
+    QToolButton,
+    QToolTip,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ispbench.analysis.verdicts import Level
+from ispbench.gui import icons
+from ispbench.gui.theme import LEVEL_SYMBOLS, Tokens, level_color
+from ispbench.i18n import N_, tr
+
+CONTENT_WIDTH = 1080
+
+HELP: dict[str, tuple[str, str]] = {
+    "download": (
+        N_("Download"),
+        N_("Quanto a sua conexão recebe por segundo: é o que pesa para assistir e baixar."),
+    ),
+    "upload": (
+        N_("Upload"),
+        N_("Quanto a sua conexão envia por segundo: pesa em chamadas de vídeo e backups."),
+    ),
+    "latency": (
+        N_("Ping (latência)"),
+        N_("Tempo que um sinal leva para ir e voltar. Quanto menor, melhor."),
+    ),
+    "jitter": (
+        N_("Jitter"),
+        N_("O quanto esse tempo varia. Atrapalha chamadas de vídeo e jogos."),
+    ),
+    "loss": (
+        N_("Perda de pacotes"),
+        N_("Dados que se perdem no caminho e precisam ser reenviados."),
+    ),
+    "bufferbloat": (
+        N_("Bufferbloat"),
+        N_(
+            "Quanto a internet demora mais para responder quando alguém está baixando ou "
+            "enviando algo. A nota vai de A (quase nada) a F (trava tudo)."
+        ),
+    ),
+    "mbps": (
+        N_("Mbps e MB/s"),
+        N_(
+            "O plano é em megabits (Mbps). Programas de download mostram megabytes (MB/s). "
+            "1 MB/s = 8 Mbps."
+        ),
+    ),
+    "gateway": (
+        N_("Até o roteador"),
+        N_("Tempo até o seu roteador. Se já é alto aqui, o problema está dentro de casa."),
+    ),
+    "isp_edge": (
+        N_("Até a operadora"),
+        N_("Tempo até o primeiro equipamento da operadora, logo depois do seu modem."),
+    ),
+    "dns": (
+        N_("DNS"),
+        N_(
+            "O serviço que traduz o nome dos sites em endereços. Lento, as páginas demoram a "
+            "começar."
+        ),
+    ),
+}
+
+
+class NameCombo(QComboBox):
+    """A combo box for scenario names: a long name ends in "…" instead of being cut mid-letter,
+    the list opens wide enough to read every name, and the tooltip carries the whole name."""
+
+    def __init__(self, popup_width: int = 360) -> None:
+        super().__init__()
+        self.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(12)
+        view = self.view()
+        if view is not None:
+            view.setMinimumWidth(popup_width)
+            view.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.currentIndexChanged.connect(lambda _: self.setToolTip(self.currentText()))
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 - Qt
+        del event
+        painter = QStylePainter(self)
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        painter.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, option)
+        field = self.style().subControlRect(
+            QStyle.ComplexControl.CC_ComboBox,
+            option,
+            QStyle.SubControl.SC_ComboBoxEditField,
+            self,
+        )
+        option.currentText = painter.fontMetrics().elidedText(
+            option.currentText, Qt.TextElideMode.ElideRight, field.width() - 4
+        )
+        painter.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option)
+
+
+def label(
+    text: str = "",
+    role: str | None = None,
+    *,
+    wrap: bool = True,
+    rich: bool = False,
+    selectable: bool = False,
+) -> QLabel:
+    widget = QLabel(text)
+    widget.setWordWrap(wrap)
+    widget.setTextFormat(Qt.TextFormat.RichText if rich else Qt.TextFormat.PlainText)
+    if rich:
+        widget.setOpenExternalLinks(True)
+    if role:
+        widget.setProperty("role", role)
+    if selectable:
+        widget.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    return widget
+
+
+def tabular(widget: QLabel) -> QLabel:
+    """Digits of equal width, so live numbers do not jump around (6.6)."""
+    font = widget.font()
+    font.setFeature(QFont.Tag("tnum"), 1)
+    widget.setFont(font)
+    return widget
+
+
+def set_role(widget: QWidget, role: str) -> None:
+    widget.setProperty("role", role)
+    style = widget.style()
+    style.unpolish(widget)
+    style.polish(widget)
+
+
+def button(
+    text: str,
+    kind: str | None = None,
+    *,
+    on_click: Callable[[], object] | None = None,
+    icon_name: str | None = None,
+    tokens: Tokens | None = None,
+) -> QPushButton:
+    widget = QPushButton(text)
+    widget.setCursor(Qt.CursorShape.PointingHandCursor)
+    if kind:
+        widget.setProperty("kind", kind)
+    if icon_name and tokens is not None:
+        color = tokens.accent_text if kind == "primary" else tokens.text
+        if kind == "danger":
+            color = tokens.error
+        widget.setIcon(icons.icon(icon_name, color, 16))
+    if on_click is not None:
+        widget.clicked.connect(lambda: on_click())
+    return widget
+
+
+def link(text: str, on_click: Callable[[], object]) -> QToolButton:
+    widget = QToolButton()
+    widget.setText(text)
+    widget.setProperty("role", "link")
+    widget.setCursor(Qt.CursorShape.PointingHandCursor)
+    widget.clicked.connect(lambda: on_click())
+    return widget
+
+
+class HeroFrame(QFrame):
+    """The ink card at the top of a screen, with the banner's dots on its right edge (never
+    behind numbers someone has to read)."""
+
+    def __init__(self, tokens: Tokens, *, strip: int = 190) -> None:
+        super().__init__()
+        from ispbench.gui.charts import DotField
+
+        self.setProperty("role", "hero")
+        self.strip = strip
+        self.field = DotField(tokens, self)
+        self.field.lower()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 - Qt
+        super().resizeEvent(event)
+        width = min(self.strip, self.width() // 4)
+        self.field.setGeometry(self.width() - width, 0, width, self.height())
+
+
+class Card(QFrame):
+    def __init__(
+        self, role: str = "card", *, margins: tuple[int, int, int, int] = (20, 18, 20, 18)
+    ) -> None:
+        super().__init__()
+        self.setProperty("role", role)
+        self.body = QVBoxLayout(self)
+        self.body.setContentsMargins(*margins)
+        self.body.setSpacing(10)
+
+    def add(self, item: QWidget | QLayout, stretch: int = 0) -> None:
+        if isinstance(item, QLayout):
+            self.body.addLayout(item, stretch)
+        else:
+            self.body.addWidget(item, stretch)
+
+
+def hline() -> QFrame:
+    line = QFrame()
+    line.setProperty("role", "line")
+    line.setFixedHeight(1)
+    return line
+
+
+def row(*items: QWidget | QLayout | int | None, spacing: int = 10) -> QHBoxLayout:
+    """A horizontal row; an ``int`` is a stretch, ``None`` a flexible gap."""
+    layout = QHBoxLayout()
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(spacing)
+    for item in items:
+        if item is None:
+            layout.addStretch(1)
+        elif isinstance(item, int):
+            layout.addStretch(item)
+        elif isinstance(item, QLayout):
+            layout.addLayout(item)
+        else:
+            layout.addWidget(item)
+    return layout
+
+
+def column(*items: QWidget | QLayout | None, spacing: int = 6) -> QVBoxLayout:
+    layout = QVBoxLayout()
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(spacing)
+    for item in items:
+        if item is None:
+            layout.addStretch(1)
+        elif isinstance(item, QLayout):
+            layout.addLayout(item)
+        else:
+            layout.addWidget(item)
+    return layout
+
+
+class HelpButton(QToolButton):
+    """The "o que é isso?" next to each technical term (6.1, rule 3)."""
+
+    def __init__(self, key: str, tokens: Tokens) -> None:
+        super().__init__()
+        title, text = HELP[key]
+        self._text = f"<b>{tr(title)}</b><br>{tr(text)}"
+        self.setProperty("role", "help")
+        self.setIcon(icons.icon("circle-question-mark", tokens.text_muted, 16))
+        self.setIconSize(icons.size(16))
+        self.setCursor(Qt.CursorShape.WhatsThisCursor)
+        self.setToolTip(self._text)
+        self.setAccessibleName(tr("O que é {term}?").format(term=tr(title)))
+        self.setAccessibleDescription(tr(text))
+        self.clicked.connect(self._show)
+
+    def _show(self) -> None:
+        QToolTip.showText(self.mapToGlobal(QPoint(0, self.height())), self._text, self)
+
+
+class MetricTile(Card):
+    """A number with its name, a line of context and its "o que é isso?"."""
+
+    def __init__(
+        self,
+        name: str,
+        value: str,
+        detail: str = "",
+        *,
+        tokens: Tokens,
+        help_key: str | None = None,
+    ) -> None:
+        super().__init__(margins=(16, 14, 16, 14))
+        self.body.setSpacing(4)
+        head = QHBoxLayout()
+        head.setSpacing(4)
+        head.addWidget(label(name, "label", wrap=False))
+        if help_key:
+            head.addWidget(HelpButton(help_key, tokens))
+        head.addStretch(1)
+        self.add(head)
+        self.value = tabular(label(value, "value", wrap=False))
+        self.add(self.value)
+        self.detail = label(detail, "small")
+        self.add(self.detail)
+        if not detail:
+            self.detail.hide()
+        self.setAccessibleName(f"{name}: {value}. {detail}".strip())
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+
+
+def level_badge(level: Level | None, tokens: Tokens) -> QLabel:
+    """``● Ótimo`` in the level's color: shape, word and color together."""
+    color = level_color(tokens, level)
+    if level is None:
+        text = tr("Sem dados")
+        symbol = "-"
+    else:
+        text = level.label
+        symbol = LEVEL_SYMBOLS[level]
+    widget = label(
+        f"<span style='color:{color}; font-size:15px'>{symbol}</span>&nbsp;"
+        f"<span style='color:{color}; font-weight:700'>{text}</span>",
+        rich=True,
+        wrap=False,
+    )
+    widget.setAccessibleName(text)
+    return widget
+
+
+class Page(QScrollArea):
+    """A screen: content of readable width, centered, scrolling when the window is small."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("pageScroll")
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        holder = QWidget()
+        holder.setObjectName("page")
+        outer = QHBoxLayout(holder)
+        outer.setContentsMargins(36, 32, 36, 36)
+        outer.addStretch(0)
+        self.content = QWidget()
+        self.content.setMaximumWidth(CONTENT_WIDTH)
+        self.content.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        outer.addWidget(self.content, 1)
+        outer.addStretch(0)
+        self.body = QVBoxLayout(self.content)
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(20)
+        self.setWidget(holder)
+
+    def add(self, item: QWidget | QLayout, stretch: int = 0) -> None:
+        if isinstance(item, QLayout):
+            self.body.addLayout(item, stretch)
+        else:
+            self.body.addWidget(item, stretch)
+
+    def clear(self) -> None:
+        clear_layout(self.body)
+
+
+def header(title: str, subtitle: str = "", *actions: QWidget) -> QHBoxLayout:
+    titles = QVBoxLayout()
+    titles.setSpacing(4)
+    heading = label(title, "h2")
+    heading.setAccessibleName(title)
+    titles.addWidget(heading)
+    if subtitle:
+        titles.addWidget(label(subtitle, "muted"))
+    layout = QHBoxLayout()
+    layout.setSpacing(10)
+    layout.addLayout(titles, 1)
+    for action in actions:
+        layout.addWidget(action, 0, Qt.AlignmentFlag.AlignBottom)
+    return layout
+
+
+def empty_state(
+    icon_name: str,
+    title: str,
+    text: str,
+    tokens: Tokens,
+    action: QPushButton | None = None,
+) -> Card:
+    card = Card(margins=(32, 36, 32, 36))
+    card.body.setSpacing(10)
+    picture = QLabel()
+    picture.setPixmap(icons.pixmap(icon_name, tokens.text_muted, 36, stroke=1.5))
+    picture.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+    card.add(picture)
+    heading = label(title, "h3")
+    heading.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+    card.add(heading)
+    body = label(text, "muted")
+    body.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+    card.add(body)
+    if action is not None:
+        holder = QHBoxLayout()
+        holder.addStretch(1)
+        holder.addWidget(action)
+        holder.addStretch(1)
+        card.add(holder)
+    return card
+
+
+def grid(columns: int, spacing: int = 12) -> QGridLayout:
+    layout = QGridLayout()
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setHorizontalSpacing(spacing)
+    layout.setVerticalSpacing(spacing)
+    for index in range(columns):
+        layout.setColumnStretch(index, 1)
+    return layout
+
+
+def clear_layout(layout: QLayout) -> None:
+    while layout.count():
+        item = layout.takeAt(0)
+        if item is None:
+            break
+        widget = item.widget()
+        if widget is not None:
+            widget.setParent(None)
+            widget.deleteLater()
+        else:
+            inner = item.layout()
+            if inner is not None:
+                clear_layout(inner)
+
+
+__all__ = [
+    "HELP",
+    "Card",
+    "HelpButton",
+    "HeroFrame",
+    "MetricTile",
+    "Page",
+    "button",
+    "clear_layout",
+    "column",
+    "empty_state",
+    "grid",
+    "header",
+    "hline",
+    "label",
+    "level_badge",
+    "link",
+    "row",
+    "set_role",
+    "tabular",
+]
