@@ -212,13 +212,15 @@ def test_tcp_connect_reply_and_refusal() -> None:
         port = server.sockets[0].getsockname()[1]
         async with server:
             open_port = await tcp_connect("127.0.0.1", port, timeout=2.0)
-        closed = await tcp_connect("127.0.0.1", port, timeout=2.0)
+        closed = await tcp_connect("127.0.0.1", port, timeout=closed_timeout)
         return open_port, closed
 
+    # A refused connection still proves the host answered: it counts as a reply. Windows retries
+    # a refused connection for about 2 s before giving up; a shorter limit there makes the time
+    # run out first every time, instead of racing the retries.
+    closed_timeout = 0.5 if sys.platform == "win32" else 2.0
     open_port, closed = asyncio.run(scenario())
     assert open_port.kind is ReplyKind.REPLY and open_port.rtt_us is not None
-    # A refused connection still proves the host answered: it counts as a reply. Windows retries
-    # a refused connection for about 2 s before giving up, so there it runs out of time first.
     expected = ReplyKind.TIMEOUT if sys.platform == "win32" else ReplyKind.REPLY
     assert closed.kind is expected
 
