@@ -113,9 +113,7 @@ def test_unknown_scenario_is_a_clear_error(
     assert "Erro:" in captured.err + captured.out
 
 
-@pytest.mark.parametrize(
-    "sent", ["cancel\n", "\ufeffcancel\r\n"], ids=["plain", "byte-order-mark"]
-)
+@pytest.mark.parametrize("sent", ["cancel\n", "\ufeffcancel\r\n"], ids=["plain", "byte-order-mark"])
 def test_the_app_can_cancel_a_run_through_standard_input(tmp_path: Path, sent: str) -> None:
     """``--control`` reads commands from stdin: "cancel" stops the run and keeps what was
     measured; the end of the input alone does not (the app may close while a run goes on).
