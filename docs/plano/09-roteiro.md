@@ -91,6 +91,8 @@ A partir daqui o projeto já é útil para quem usa terminal. Vale lançar uma `
 
 **Pronto quando:** três pessoas que não usam terminal instalam o app, fazem o primeiro teste e criam um segundo cenário sem ajuda.
 
+**Situação: implementada em dezembro de 2026; falta o teste com pessoas.** O app tem o assistente de primeiro uso, as telas Início, Medindo, Resultado, Cenários, Histórico, Comparar e Configurações, e o diagnóstico guiado ([metodologia](../metodologia.md#diagnóstico-guiado)). A interface mede chamando `ispbench run` num processo separado ([ADR 0003](../adr/0003-medicao-em-processo-separado.md)), pode ser fechada no meio de uma medição e cancela sem perder o que já foi medido. Os testes da interface percorrem o assistente, uma medição inteira na rede simulada, o diagnóstico de cada problema simulado e as ações de cada tela. Português e inglês usam um catálogo JSON ([ADR 0013](../adr/0013-traducoes-em-json.md)), e um teste falha se faltar uma tradução. Todo controle tem nome acessível, cada gráfico tem "Ver como tabela" e as telas têm atalhos (Ctrl+1 a Ctrl+5), tudo conferido por testes. Ficam para a Fase 7: o teste com leitor de tela (Orca e Narrador), a conferência com a fonte do sistema em 200% e a animação do número durante o teste. Ainda não houve o teste com as três pessoas.
+
 ## Fase 5 — Campanhas e rede local
 
 **Tamanho:** M

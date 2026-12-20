@@ -16,3 +16,4 @@ Cada arquivo registra uma decisão importante: o contexto, o que foi decidido, a
 | [0010](0010-icmp-proprio.md) | Ping com código próprio, sem `icmplib` nem o comando `ping` | aceita |
 | [0011](0011-estatistica-sem-numpy.md) | Estatística em Python puro e gráficos em SVG, sem NumPy nem Matplotlib | aceita |
 | [0012](0012-site-gerado-pelo-projeto.md) | Site gerado por um script do projeto, junto do repositório APT | aceita |
+| [0013](0013-traducoes-em-json.md) | Traduções num catálogo JSON por idioma, com o texto em português como chave | aceita |

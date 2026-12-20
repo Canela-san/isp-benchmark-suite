@@ -193,7 +193,7 @@ Números no formato do idioma (486,2 Mbps em português), horários relativos qu
 
 ## 6.6 Identidade visual
 
-- **Tokens de design** num único módulo (`gui/theme/tokens.py`), do qual saem os temas claro e escuro: cores, espaçamentos (múltiplos de 4 px), raios de borda, escala tipográfica (12, 14, 16, 20, 28, 40).
+- **Tokens de design** num único módulo (`gui/theme.py`), do qual saem os temas claro e escuro, a folha de estilo e a paleta do Qt: cores, espaçamentos (múltiplos de 4 px), raios de borda, escala tipográfica (12, 14, 16, 20, 28, 40).
 - **Fonte Instrument Sans** (licença OFL), a da identidade visual, embutida, com **algarismos tabulares** nos números que mudam ao vivo, para os dígitos não "dançarem" durante o teste.
 - **Ícones Lucide** (licença ISC), em SVG, recoloridos pelo tema.
 - **Cores:** base neutra e uma cor de destaque da marca. Cores dos cenários de uma paleta segura para daltônicos (Okabe–Ito). Ótimo, bom, regular e ruim sempre com ícone e texto além da cor.
@@ -215,7 +215,7 @@ Antes de implementar as telas, vale fazer um protótipo visual das três princip
 
 ## 6.8 Idiomas
 
-Português do Brasil (padrão) e inglês desde a 1.0. Textos da interface pelo sistema de tradução do Qt (arquivos `.ts`), da linha de comando por `gettext`. Mais tarde, tradução colaborativa pelo Weblate, que é gratuito para projetos de código aberto.
+Português do Brasil (padrão) e inglês desde a 1.0. Os textos ficam num catálogo JSON por idioma, com o texto em português como chave, e servem à interface e à análise ([ADR 0013](../adr/0013-traducoes-em-json.md)). O relatório e a linha de comando seguem em português por enquanto. Mais tarde, tradução colaborativa pelo Weblate, que é gratuito para projetos de código aberto e lê JSON.
 
 ## 6.9 Integração com o sistema
 
@@ -225,6 +225,8 @@ Português do Brasil (padrão) e inglês desde a 1.0. Textos da interface pelo s
 | Loja do sistema | metadados AppStream: o app aparece no GNOME Software, KDE Discover e COSMIC Store com descrição e capturas | página na Microsoft Store |
 | Notificações | D-Bus (`org.freedesktop.Notifications`) | notificações do Windows |
 | Instância única | abrir o app de novo traz a janela existente para frente | idem |
+
+A instância única usa um socket TCP local (`gui/single_instance.py`) em vez do `QLocalServer`: o módulo de rede do Qt fica fora do pacote, porque depende do Kerberos, que não existe em todas as distribuições.
 | Agendamento | timers do systemd do usuário | Agendador de Tarefas |
 
 ## 6.10 Linha de comando

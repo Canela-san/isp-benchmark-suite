@@ -104,6 +104,23 @@ O app diz, para cada uso, se a conexão está **Ótima**, **Boa**, **Regular** o
 - "Grande o bastante para notar" é 10% da velocidade de A, 5 ms de latência, 2 ms de jitter, 0,5 ponto de perda e 10 ms de bufferbloat.
 - A hora do dia muda muito a internet. Quando A e B foram medidos em horários diferentes, a comparação avisa e compara também período por período: madrugada (0h às 6h), manhã (6h às 12h), tarde (12h às 18h) e noite (18h às 24h).
 
+## Diagnóstico guiado
+
+O botão **Está lento agora?** faz uma medição rápida e procura onde está o problema, trecho por trecho: o computador, o roteador, a operadora, a internet e o DNS. As perguntas seguem esta ordem, e a primeira que responder "sim" dá o diagnóstico (versão 1, `src/ispbench/analysis/diagnosis.py`):
+
+1. **Sem conexão:** nenhum servidor respondeu durante o teste.
+2. **Outros programas usando a internet:** o tráfego do computador passou bastante do que o teste gerou. Os números ficam mais baixos do que a conexão consegue, e o diagnóstico pede para pausar downloads e repetir.
+3. **Wi-Fi:** o computador está no Wi-Fi e a conexão até o roteador está ruim (perda de 1% ou mais, ou p95 de 20 ms ou mais), ou o sinal está muito fraco (−78 dBm ou menos). Com sinal de −70 dBm ou menos, o diagnóstico é firme; com sinal razoável, diz "provavelmente" e aponta interferência.
+4. **Rede local:** pelo cabo, a conexão até o roteador está ruim.
+5. **Cabo lento:** a placa de rede combinou 100 Mbps ou menos com o roteador, e o download chega a 85% desse teto, ou o plano é mais rápido que ele.
+6. **Operadora:** a operadora soma 30 ms ou mais ao tempo até o roteador, ou a latência até a internet passa de 80 ms, ou a perda até a internet passa de 1%. Com os dois sinais juntos, o diagnóstico é firme; com um só, diz "provavelmente".
+7. **Bufferbloat:** a latência sobe 60 ms ou mais com a rede ocupada (nota D ou pior).
+8. **DNS:** o DNS da rede leva 100 ms ou mais para responder e é pelo menos 50 ms mais lento que um DNS público.
+9. **Abaixo do plano:** latência e perda normais, mas o download ficou abaixo de 50% do plano.
+10. **Nada encontrado:** "agora a conexão está boa", com a sugestão de medir em outros horários se a lentidão voltar.
+
+Cada diagnóstico mostra os números que o justificam e diz o que fazer, na ordem em que vale tentar. Uma medição só vê aquele momento; para um problema que vai e volta, o caminho são várias medições ao longo da semana.
+
 ## Indicadores no estilo da Anatel
 
 A regulamentação da banda larga fixa pede que, das 10h às 22h, a velocidade instantânea chegue a pelo menos 40% da contratada em 95% das medições, e que a média do mês chegue a 80%. Quando o cenário tem a velocidade do plano, o app calcula esses dois números com as suas medições, mês a mês, a partir de 10 medições no mês.

@@ -234,6 +234,11 @@ def copyright_file() -> str:
             "License: OFL-1.1",
             f" The full text is in {INSTALL_DIR}/_internal/ispbench/data/fonts/OFL.txt.",
             "",
+            "Files: _internal/ispbench/gui/resources/icons/*",
+            "Copyright: 2026 Lucide Icons and Contributors",
+            "License: ISC",
+            f" The full text is in {INSTALL_DIR}/_internal/ispbench/gui/resources/icons/LICENSE.",
+            "",
         ]
     )
 

@@ -4,9 +4,17 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
-A medição de verdade e a análise: o ISP Bench mede a internet pela linha de comando, compara cenários e gera relatórios.
+A medição de verdade, a análise e o aplicativo completo: o ISP Bench mede a internet, compara cenários, diz onde está o problema e gera relatórios, pela janela ou pela linha de comando.
 
 ### Adicionado
+
+- O aplicativo de verdade: assistente de primeiro uso, telas Início, Medindo, Resultado, Cenários, Histórico, Comparar e Configurações. A janela mede chamando a linha de comando num processo separado, pode ser fechada no meio de uma medição e cancela sem perder o que já foi medido.
+- Diagnóstico guiado: o botão **Está lento agora?** mede por cerca de um minuto e diz se o problema é o Wi-Fi, a rede local, o cabo, a operadora, o bufferbloat, o DNS, outro programa usando a internet ou a velocidade abaixo do plano, com o que fazer em cada caso.
+- Interface em português e inglês, com números e datas no formato de cada idioma. O relatório e a linha de comando seguem em português.
+- Gráficos da semana hora a hora, dos últimos 7 dias com a linha do plano, da latência e da velocidade de cada medição e dos pontos de cada cenário na comparação, todos com "Ver como tabela".
+- Configurações: idioma, tema, provedor do teste de velocidade (o NDT7 do M-Lab só com consentimento), backup e importação, verificação do computador e "apagar todos os meus dados", que também apaga as cópias de segurança das atualizações do banco.
+- Uma janela só: abrir o app de novo traz a janela que já está aberta.
+- Ícones Lucide (licença ISC).
 
 - `ispbench run`: mede latência, perda, jitter, velocidade, latência sob carga (bufferbloat), DNS, abertura de sites e rota, nos perfis Rápido, Padrão e Estabilidade. Ping sem administrador no Linux e no Windows, com TCP quando o ping não está disponível.
 - Contexto de cada medição: cabo ou Wi-Fi, padrão, banda, canal e sinal do Wi-Fi, VPN, tráfego de outros programas, IPv6, CGNAT, NAT duplo e tipo de NAT para jogos. O nome da rede Wi-Fi fica numa tabela separada e nunca é exportado; o IP público nunca é gravado.
@@ -22,6 +30,8 @@ A medição de verdade e a análise: o ISP Bench mede a internet pela linha de c
 - Identidade visual nova: ícone amarelo com uma linha de pontos, versão simplificada para 16 e 24 px.
 - O aplicativo, o site e o relatório usam a fonte Instrument Sans (licença OFL), que vai junto no pacote e no próprio arquivo do relatório. As cores do aplicativo seguem a identidade, nos temas claro e escuro.
 - Banner novo no README e imagem de prévia para links do GitHub e do site, em `assets/brand/`.
+- O perfil Rápido também mede o DNS e a abertura de sites, para o diagnóstico guiado.
+- Os veredictos dizem "de manhã" em vez de "à manhã".
 
 ## [0.1.0] - 2026-12-18
 

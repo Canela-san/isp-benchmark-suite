@@ -12,13 +12,14 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-blue" alt="Licença MIT"></a>
 </p>
 
-> **Em desenvolvimento.** A medição, a comparação e os relatórios já funcionam pela linha de comando; a janela do aplicativo chega na próxima etapa. Site: [canela-san.github.io/isp-benchmark-suite](https://canela-san.github.io/isp-benchmark-suite/). O plano completo está em [`docs/plano/`](docs/plano/README.md).
+> **Em desenvolvimento.** O aplicativo já mede, compara, diagnostica e gera relatórios, em português e inglês; o agendamento de medições chega na próxima etapa. Site: [canela-san.github.io/isp-benchmark-suite](https://canela-san.github.io/isp-benchmark-suite/). O plano completo está em [`docs/plano/`](docs/plano/README.md).
 
 ## O que ele faz
 
 - **Cenários com título e descrição.** "Claro 500 Mega · Wi-Fi 6E · Escritório" é um cenário; cada medição pertence a um e pode ter notas próprias. Assim dá para comparar operadoras (Claro × Vivo) e meios (cabo × Wi-Fi 5 × Wi-Fi 6E) sem misturar as duas coisas.
 - **Medição honesta:** latência com a rede parada e durante o download, rajadas de perda, quedas, DNS e velocidade, separando o trecho até o roteador, até a operadora e até a internet. Falha fica registrada como falha, nunca como zero.
 - **Veredictos por uso:** navegação, vídeo em 4K, chamadas, jogos e trabalho remoto, de ótimo a ruim, dizendo o que pesou.
+- **Está lento agora?** Um teste de um minuto diz se o problema é o Wi-Fi, o cabo, a operadora, o DNS ou outro programa usando a internet, e o que fazer.
 - **Comparações com estatística:** por operadora, meio e horário, com intervalo de confiança e aviso quando ainda há poucos dados.
 - **Relatório HTML** para guardar ou anexar numa reclamação, com indicadores no estilo da Anatel. Como cada número é calculado está na [metodologia](docs/metodologia.md).
 - **Privacidade:** os dados ficam no seu computador. IP público e coordenadas não são guardados; o nome da rede Wi-Fi nunca é exportado. Sem telemetria.
@@ -83,4 +84,4 @@ uv run ispbench-gui
 
 ## Licença
 
-[MIT](LICENSE). O pacote leva o Qt (PySide6) sob a LGPL-3.0 e a fonte [Instrument Sans](https://github.com/Instrument/instrument-sans) sob a [SIL Open Font License 1.1](assets/brand/fonts/OFL.txt).
+[MIT](LICENSE). O pacote leva o Qt (PySide6) sob a LGPL-3.0, a fonte [Instrument Sans](https://github.com/Instrument/instrument-sans) sob a [SIL Open Font License 1.1](assets/brand/fonts/OFL.txt) e os ícones [Lucide](https://lucide.dev) sob a [licença ISC](src/ispbench/gui/resources/icons/LICENSE).

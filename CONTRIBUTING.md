@@ -35,6 +35,8 @@ Para rodar antes de cada commit: `uv tool install pre-commit && pre-commit insta
 - **Dados de teste:** só anonimizados, em `tests/fixtures/`. Medições reais nunca entram no Git (o `.gitignore` bloqueia).
 - **Banco:** uma mudança de esquema é uma migração nova em `src/ispbench/storage/migrations/`; uma migração já lançada nunca muda.
 - **Arquitetura:** o núcleo não importa Qt; a interface nunca mede. As razões estão em [`docs/adr/`](docs/adr/).
+- **Textos e traduções:** escreva o texto em português dentro de `tr()` (ou `trn()` para plurais, `N_()` para rótulos guardados em dicionários). Depois rode `uv run python scripts/i18n.py --update` e preencha o inglês em `src/ispbench/data/locale/en.json`; o teste falha enquanto faltar alguma tradução ([ADR 0013](docs/adr/0013-traducoes-em-json.md)).
+- **Interface:** a rede simulada mede sem internet. `ISPBENCH_SIMULATE=1 ISPBENCH_SIM_PRESET=weak-wifi uv run ispbench-gui` abre o app com um Wi-Fi fraco simulado; os outros problemas estão em `simnet.PRESETS`. `ISPBENCH_DATA_DIR` aponta para uma pasta de dados de teste.
 
 ## Pacotes
 

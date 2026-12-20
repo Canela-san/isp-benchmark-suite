@@ -12,7 +12,7 @@ Python é uma boa escolha: você já conhece, tem bibliotecas boas para rede e e
 | Python + GTK4/libadwaita | o mais bonito e nativo no GNOME | Windows e Microsoft Store dão muito trabalho | descartada |
 | Tauri (Rust + web) ou Electron | interfaces web bonitas; o Tauri gera `.deb` e `.msi` | duas linguagens; o motor de medição ficaria em outra linguagem ou num processo Python separado; Electron pesa e consome memória | descartada; seria o caminho se um dia o projeto sair do Python |
 
-Dentro do Qt, a escolha é **Qt Widgets com tema próprio (QSS) e gráficos com `pyqtgraph`**. A alternativa seria QML (Qt Quick), que dá animações mais ricas mas é mais difícil de aprender e depurar em Python, e o `pyqtgraph`, que desenha séries temporais com milhares de pontos sem travar, só funciona com Widgets.
+Dentro do Qt, a escolha é **Qt Widgets com tema próprio (QSS)**. A alternativa seria QML (Qt Quick), que dá animações mais ricas mas é mais difícil de aprender e depurar em Python. O plano previa os gráficos com `pyqtgraph`, mas ele depende do NumPy, que ficou de fora ([ADR 0011](../adr/0011-estatistica-sem-numpy.md)). Os gráficos do app são desenhados com o `QPainter` do próprio Qt (`src/ispbench/gui/charts.py`).
 
 Versão: **Python 3.15**, a mesma no desenvolvimento, na CI e dentro dos pacotes. Como o `.deb` e o MSIX levam o próprio Python, não há motivo para suportar versões antigas ([ADR 0008](../adr/0008-python-recente.md)).
 
@@ -111,7 +111,7 @@ isp-benchmark-suite/
 │   ├── legacy/                 # importador dos .jsonl antigos
 │   ├── cli/                    # comandos Typer
 │   ├── gui/                    # app.py, theme/, views/, viewmodels/, widgets/, resources/
-│   ├── i18n/                   # traduções (.ts/.qm do Qt, .po da CLI)
+│   ├── i18n.py                 # tr(), trn() e N_(); catálogos em data/locale/ (ADR 0013)
 │   └── data/                   # targets.toml, thresholds.toml
 ├── tests/
 │   ├── unit/
