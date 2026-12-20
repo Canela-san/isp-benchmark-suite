@@ -4,6 +4,8 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+## [0.2.0] - 2026-12-20
+
 A medição de verdade, a análise e o aplicativo completo: o ISP Bench mede a internet, compara cenários, diz onde está o problema e gera relatórios, pela janela ou pela linha de comando.
 
 ### Adicionado
@@ -15,6 +17,7 @@ A medição de verdade, a análise e o aplicativo completo: o ISP Bench mede a i
 - Configurações: idioma, tema, provedor do teste de velocidade (o NDT7 do M-Lab só com consentimento), backup e importação, verificação do computador e "apagar todos os meus dados", que também apaga as cópias de segurança das atualizações do banco.
 - Uma janela só: abrir o app de novo traz a janela que já está aberta.
 - Ícones Lucide (licença ISC).
+- Instalador para Windows 10 e 11 (`ispbench-windows-x64-setup.exe`): instala só para o seu usuário, sem pedir administrador, com atalho no menu Iniciar, o comando `ispbench` no terminal e desinstalador. As versões novas se instalam por cima.
 
 - `ispbench run`: mede latência, perda, jitter, velocidade, latência sob carga (bufferbloat), DNS, abertura de sites e rota, nos perfis Rápido, Padrão e Estabilidade. Ping sem administrador no Linux e no Windows, com TCP quando o ping não está disponível.
 - Contexto de cada medição: cabo ou Wi-Fi, padrão, banda, canal e sinal do Wi-Fi, VPN, tráfego de outros programas, IPv6, CGNAT, NAT duplo e tipo de NAT para jogos. O nome da rede Wi-Fi fica numa tabela separada e nunca é exportado; o IP público nunca é gravado.
@@ -32,6 +35,7 @@ A medição de verdade, a análise e o aplicativo completo: o ISP Bench mede a i
 - Banner novo no README e imagem de prévia para links do GitHub e do site, em `assets/brand/`.
 - O perfil Rápido também mede o DNS e a abertura de sites, para o diagnóstico guiado.
 - Os veredictos dizem "de manhã" em vez de "à manhã".
+- A release não traz mais o `.msix`: ele só instala pela Microsoft Store e fica guardado para o envio à loja.
 
 ## [0.1.0] - 2026-12-18
 
@@ -55,5 +59,6 @@ A base do aplicativo: instala, abre, verifica o computador e importa as mediçõ
 
 - Os dados de medição (`datasets/` e `relatórios/`) saíram de todo o histórico do Git, porque tinham IP público, coordenadas e o nome da máquina.
 
-[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.1.0...HEAD
+[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Canela-san/isp-benchmark-suite/releases/tag/v0.1.0
