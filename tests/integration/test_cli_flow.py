@@ -113,9 +113,13 @@ def test_unknown_scenario_is_a_clear_error(
     assert "Erro:" in captured.err + captured.out
 
 
-def test_the_app_can_cancel_a_run_through_standard_input(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "sent", ["cancel\n", "\ufeffcancel\r\n"], ids=["plain", "byte-order-mark"]
+)
+def test_the_app_can_cancel_a_run_through_standard_input(tmp_path: Path, sent: str) -> None:
     """``--control`` reads commands from stdin: "cancel" stops the run and keeps what was
-    measured; the end of the input alone does not (the app may close while a run goes on)."""
+    measured; the end of the input alone does not (the app may close while a run goes on).
+    PowerShell writes a byte-order mark before the first line; it must not hide the command."""
     import subprocess
     import sys
 
@@ -135,7 +139,7 @@ def test_the_app_can_cancel_a_run_through_standard_input(tmp_path: Path) -> None
             event = json.loads(line)
             events.append(event)
             if event["event"] == "latency":
-                process.stdin.write("cancel\n")
+                process.stdin.write(sent)
                 process.stdin.flush()
                 break
         events += [json.loads(line) for line in process.stdout if line.startswith("{")]

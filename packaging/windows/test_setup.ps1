@@ -64,6 +64,7 @@ $doctor = Get-Content $report -Raw -Encoding utf8 | ConvertFrom-Json
 Write-Output "install: $($doctor.install); ok: $($doctor.ok)"
 if ($doctor.install -ne "setup") { throw "install kind is $($doctor.install), not setup" }
 
+# .NET writes a byte-order mark before the first line here, which the command must ignore.
 Write-Output "==> a simulated run, cancelled halfway through the control channel, as the window does"
 $sim = Join-Path $work "sim.db"
 $info = New-Object System.Diagnostics.ProcessStartInfo
@@ -96,8 +97,11 @@ if ($count -ne 1) { throw "the PATH entry appears $count times after the update"
 
 Write-Output "==> uninstall"
 Invoke-Setup (Join-Path $dir "unins000.exe") $quiet (Join-Path $work "uninstall.log")
-$deadline = (Get-Date).AddSeconds(60)
-while ((Test-Path $cli) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }  # it finishes in a copy of itself
+# The uninstaller finishes in a copy of itself: wait for the files and the PATH entry to go.
+$deadline = (Get-Date).AddSeconds(90)
+while (((Test-Path $cli) -or (((Get-UserPath) -split ";") -contains $dir)) -and (Get-Date) -lt $deadline) {
+    Start-Sleep -Seconds 2
+}
 foreach ($file in @($cli, $gui, $shortcut)) {
     if (Test-Path $file) { throw "still there after uninstall: $file" }
 }

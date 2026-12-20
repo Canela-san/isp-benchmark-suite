@@ -376,7 +376,8 @@ def _watch_stdin(loop: asyncio.AbstractEventLoop, task: asyncio.Task[Any] | None
 
     def watch() -> None:
         for line in sys.stdin:
-            if line.strip() == "cancel" and task is not None:
+            # A controller may start its input with a byte-order mark (PowerShell does).
+            if line.lstrip("\ufeff").strip() == "cancel" and task is not None:
                 loop.call_soon_threadsafe(task.cancel)
                 return
 
