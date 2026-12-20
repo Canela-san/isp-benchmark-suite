@@ -25,6 +25,7 @@ from ispbench.domain import (
 )
 from ispbench.domain import flags as run_flags
 from ispbench.domain.clock import parse_utc
+from ispbench.i18n import N_
 from ispbench.targets import DNS_PUBLIC, DNS_SYSTEM, GATEWAY, ISP_EDGE, Category, builtin_catalog
 
 REFERENCES = ("cloudflare", "google", "quad9")
@@ -217,24 +218,24 @@ def run_metrics(bundle: RunBundle) -> RunMetrics:
 
 
 LABELS: dict[str, tuple[str, str]] = {
-    "download_mbps": ("Download", "Mbps"),
-    "upload_mbps": ("Upload", "Mbps"),
-    "latency_ms": ("Latência", "ms"),
-    "latency_p95_ms": ("Latência p95", "ms"),
-    "jitter_ms": ("Jitter", "ms"),
-    "loss_pct": ("Perda", "%"),
-    "gateway_ms": ("Até o roteador", "ms"),
-    "isp_edge_ms": ("Até a operadora", "ms"),
-    "bufferbloat_ms": ("Bufferbloat", "ms"),
-    "loaded_download_ms": ("Latência baixando", "ms"),
-    "loaded_upload_ms": ("Latência enviando", "ms"),
-    "dns_system_ms": ("DNS do sistema", "ms"),
-    "dns_public_ms": ("DNS público", "ms"),
-    "web_ms": ("Abrir uma página", "ms"),
-    "games_ms": ("Jogos (São Paulo)", "ms"),
-    "games_p95_ms": ("Jogos p95", "ms"),
-    "international_ms": ("EUA", "ms"),
-    "outage_s": ("Tempo em queda", "s"),
+    "download_mbps": (N_("Download"), "Mbps"),
+    "upload_mbps": (N_("Upload"), "Mbps"),
+    "latency_ms": (N_("Latência"), "ms"),
+    "latency_p95_ms": (N_("Latência p95"), "ms"),
+    "jitter_ms": (N_("Jitter"), "ms"),
+    "loss_pct": (N_("Perda"), "%"),
+    "gateway_ms": (N_("Até o roteador"), "ms"),
+    "isp_edge_ms": (N_("Até a operadora"), "ms"),
+    "bufferbloat_ms": (N_("Bufferbloat"), "ms"),
+    "loaded_download_ms": (N_("Latência baixando"), "ms"),
+    "loaded_upload_ms": (N_("Latência enviando"), "ms"),
+    "dns_system_ms": (N_("DNS do sistema"), "ms"),
+    "dns_public_ms": (N_("DNS público"), "ms"),
+    "web_ms": (N_("Abrir uma página"), "ms"),
+    "games_ms": (N_("Jogos (São Paulo)"), "ms"),
+    "games_p95_ms": (N_("Jogos p95"), "ms"),
+    "international_ms": (N_("EUA"), "ms"),
+    "outage_s": (N_("Tempo em queda"), "s"),
 }
 """Name and unit of each metric in the interface."""
 

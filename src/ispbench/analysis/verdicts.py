@@ -19,9 +19,9 @@ from typing import Any
 from ispbench import textfmt
 from ispbench.analysis.emodel import call_mos
 from ispbench.analysis.metrics import RunMetrics
-from ispbench.analysis.periods import LABELS as PERIOD_LABELS
 from ispbench.analysis.periods import Period, period_of
 from ispbench.analysis.stats import mean, median, percentile
+from ispbench.i18n import N_, tr
 
 MIN_RUNS = 10
 """Fewer runs than this and the verdict carries "poucos dados" (3.11)."""
@@ -36,32 +36,41 @@ class Level(IntEnum):
 
     @property
     def label(self) -> str:
-        return ("Ruim", "Regular", "Bom", "Ótimo")[self.value]
+        return tr(LEVEL_LABELS[self.value])
+
+
+LEVEL_LABELS = (N_("Ruim"), N_("Regular"), N_("Bom"), N_("Ótimo"))
+PERIOD_PHRASES = {
+    Period.DAWN: N_("de madrugada"),
+    Period.MORNING: N_("de manhã"),
+    Period.AFTERNOON: N_("à tarde"),
+    Period.EVENING: N_("à noite"),
+}
 
 
 NAT_SCORES = {"open": 3.0, "cone": 2.0, "symmetric": 1.0}
 NAT_LABELS = {
-    "open": "sem NAT",
-    "cone": "NAT que facilita (cone)",
-    "symmetric": "NAT estrito (simétrico)",
-    "blocked": "STUN bloqueado",
-    "unknown": "NAT não identificado",
+    "open": N_("sem NAT"),
+    "cone": N_("NAT que facilita (cone)"),
+    "symmetric": N_("NAT estrito (simétrico)"),
+    "blocked": N_("STUN bloqueado"),
+    "unknown": N_("NAT não identificado"),
 }
 
 METRIC_TEXT: dict[str, tuple[str, str]] = {
-    "download_p10_mbps": ("download nos piores momentos", "Mbps"),
-    "upload_p10_mbps": ("upload nos piores momentos", "Mbps"),
-    "upload_p50_mbps": ("upload típico", "Mbps"),
-    "latency_p95_ms": ("latência p95", "ms"),
-    "jitter_ms": ("jitter", "ms"),
-    "loss_pct": ("perda", "%"),
-    "games_p95_ms": ("latência p95 até os servidores de jogos", "ms"),
-    "games_jitter_ms": ("jitter até os servidores de jogos", "ms"),
-    "games_loss_pct": ("perda até os servidores de jogos", "%"),
-    "bufferbloat_ms": ("latência a mais com a rede ocupada", "ms"),
-    "call_mos": ("nota de chamada", "nota"),
-    "call_mos_upload": ("nota de chamada enquanto envia", "nota"),
-    "nat_score": ("tipo de NAT", "nat"),
+    "download_p10_mbps": (N_("download nos piores momentos"), "Mbps"),
+    "upload_p10_mbps": (N_("upload nos piores momentos"), "Mbps"),
+    "upload_p50_mbps": (N_("upload típico"), "Mbps"),
+    "latency_p95_ms": (N_("latência p95"), "ms"),
+    "jitter_ms": (N_("jitter"), "ms"),
+    "loss_pct": (N_("perda"), "%"),
+    "games_p95_ms": (N_("latência p95 até os servidores de jogos"), "ms"),
+    "games_jitter_ms": (N_("jitter até os servidores de jogos"), "ms"),
+    "games_loss_pct": (N_("perda até os servidores de jogos"), "%"),
+    "bufferbloat_ms": (N_("latência a mais com a rede ocupada"), "ms"),
+    "call_mos": (N_("nota de chamada"), "nota"),
+    "call_mos_upload": (N_("nota de chamada enquanto envia"), "nota"),
+    "nat_score": (N_("tipo de NAT"), "nat"),
 }
 
 
@@ -178,10 +187,10 @@ def describe_value(metric: str, value: float) -> str:
     label, unit = METRIC_TEXT[metric]
     if unit == "nat":
         name = next((k for k, v in NAT_SCORES.items() if v == value), "unknown")
-        return NAT_LABELS[name]
+        return tr(NAT_LABELS[name])
     if unit == "nota":
-        return f"{label} {textfmt.number(value, 1)}"
-    return f"{label} de {textfmt.unit(value, unit)}"
+        return tr("{label} {value}").format(label=tr(label), value=textfmt.number(value, 1))
+    return tr("{label} de {value}").format(label=tr(label), value=textfmt.unit(value, unit))
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,7 +222,7 @@ class Verdict:
     def reason(self) -> str:
         """The criteria that set the level, in words."""
         if self.level is None:
-            return "sem dados para avaliar"
+            return tr("sem dados para avaliar")
         parts = [
             describe_value(r.criterion.metric, r.value)
             for r in self.deciding
@@ -222,18 +231,30 @@ class Verdict:
         return ", ".join(parts)
 
     @property
+    def short_reason(self) -> str:
+        """Only the first criterion that set the level: for small cards."""
+        if self.level is None:
+            return tr("sem dados para avaliar")
+        first = next((r for r in self.deciding if r.value is not None), None)
+        return "" if first is None else describe_value(first.criterion.metric, first.value or 0.0)
+
+    @property
     def sentence(self) -> str:
         """``Regular para jogos online: perda de 2,1% (à noite, ruim: perda de 3,4%).``"""
+        use = tr(self.rule.label)
         if self.level is None:
-            return f"{self.rule.label}: sem dados para avaliar."
-        text = f"{self.level.label} para {self.rule.label.lower()}: {self.reason}"
+            return tr("{use}: sem dados para avaliar.").format(use=use)
+        text = tr("{level} para {use}: {reason}").format(
+            level=self.level.label, use=use.lower(), reason=self.reason
+        )
         if self.worst_period is not None and self.worst_period_level is not None:
-            text += (
-                f" (à {PERIOD_LABELS[self.worst_period]}, "
-                f"{self.worst_period_level.label.lower()}: {self.worst_period_reason})"
+            text += tr(" ({period}, {level}: {reason})").format(
+                period=tr(PERIOD_PHRASES[self.worst_period]),
+                level=self.worst_period_level.label.lower(),
+                reason=self.worst_period_reason,
             )
         if not self.enough_data:
-            text += " (poucos dados)"
+            text += tr(" (poucos dados)")
         return text + "."
 
 

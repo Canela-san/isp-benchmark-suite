@@ -85,6 +85,16 @@ class Database:
     def schema_version(self) -> int:
         return migrations.user_version(self.conn)
 
+    def erase_all(self) -> None:
+        """Delete every scenario, campaign and run (with what hangs from them), then rewrite the
+        file so the deleted rows do not linger in free pages or in the write-ahead log."""
+        with transaction(self.conn):
+            self.conn.execute("DELETE FROM run")
+            self.conn.execute("DELETE FROM campaign")
+            self.conn.execute("DELETE FROM scenario")
+        self.conn.execute("VACUUM")
+        self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
     def close(self) -> None:
         self.conn.close()
 

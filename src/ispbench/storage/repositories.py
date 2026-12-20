@@ -342,6 +342,23 @@ class RunRepository:
         )
         return [self._run_from_row(r) for r in rows]
 
+    def stats(self) -> dict[str, tuple[int, str | None]]:
+        """Per scenario: how many runs and when the newest one started."""
+        rows = self._conn.execute(
+            "SELECT scenario_id, count(*), max(started_at) FROM run GROUP BY scenario_id"
+        )
+        return {str(r[0]): (int(r[1]), r[2]) for r in rows}
+
+    def set_notes(self, run_id: str, title: str | None, notes: str) -> None:
+        """Change what the person wrote about a run (the measured data never changes)."""
+        clean = (title or "").strip() or None
+        with transaction(self._conn):
+            cursor = self._conn.execute(
+                "UPDATE run SET title = ?, notes = ? WHERE id = ?", (clean, notes.strip(), run_id)
+            )
+            if cursor.rowcount != 1:
+                raise KeyError(run_id)
+
     def count(self, scenario_id: str | None = None) -> int:
         if scenario_id is None:
             row = self._conn.execute("SELECT count(*) FROM run").fetchone()
@@ -359,12 +376,20 @@ class RunRepository:
         scenario_id: str | None = None,
         limit: int | None = None,
         newest_first: bool = True,
+        since: str | None = None,
     ) -> list[Run]:
+        """Runs, newest first; ``since`` is a UTC time in the stored format."""
         query = "SELECT * FROM run"
         params: list[Any] = []
+        where = []
         if scenario_id is not None:
-            query += " WHERE scenario_id = ?"
+            where.append("scenario_id = ?")
             params.append(scenario_id)
+        if since is not None:
+            where.append("started_at >= ?")
+            params.append(since)
+        if where:
+            query += " WHERE " + " AND ".join(where)
         query += (
             " ORDER BY started_at DESC, id DESC" if newest_first else " ORDER BY started_at, id"
         )

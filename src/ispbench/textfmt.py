@@ -1,11 +1,14 @@
-"""Numbers and times written the Brazilian way: "486,2 Mbps", "31 ms", "17/12 às 22:14".
+"""Numbers and times as people read them: "486,2 Mbps", "31 ms", "17/12 às 22:14" in Portuguese,
+"486.2 Mbps" and "17 Dec, 22:14" in English (follows ``ispbench.i18n``).
 
-Shared by the command line and the reports. An absent value is a dash, never 0.
+Shared by the command line, the reports and the app. An absent value is a dash, never 0.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
+
+from ispbench.i18n import language, tr, trn
 
 DASH = "—"
 
@@ -14,7 +17,22 @@ def number(value: float | None, digits: int = 1) -> str:
     if value is None:
         return DASH
     text = f"{value:,.{digits}f}"
+    if language() == "en":
+        return text
     return text.replace(",", "\0").replace(".", ",").replace("\0", ".")
+
+
+def elapsed(seconds: float, step: float = 1.0) -> str:
+    """Time since a run started, for chart axes: "0,5 s", "45 s", "2 min", "2 min 30 s".
+
+    ``step`` is the distance between labels: below a second, labels need a decimal."""
+    if step < 1:
+        return f"{number(seconds, 1)} s"
+    whole = round(seconds)
+    if whole < 60:
+        return f"{whole} s"
+    minutes, rest = divmod(whole, 60)
+    return f"{minutes} min" if rest == 0 else f"{minutes} min {rest} s"
 
 
 def mbps(value: float | None) -> str:
@@ -52,8 +70,44 @@ def seconds(value: float | None) -> str:
 
 
 def when(moment: datetime, *, year: bool = False) -> str:
-    pattern = "%d/%m/%Y às %H:%M" if year else "%d/%m às %H:%M"
-    return moment.strftime(pattern)
+    pattern = tr("%d/%m/%Y às %H:%M") if year else tr("%d/%m às %H:%M")
+    return _strftime(moment, pattern)
+
+
+def day(moment: datetime) -> str:
+    """``17/12`` or ``17 Dec``."""
+    return _strftime(moment, tr("%d/%m"))
+
+
+def clock(moment: datetime) -> str:
+    return moment.strftime("%H:%M")
+
+
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _strftime(moment: datetime, pattern: str) -> str:
+    # %b follows the C library's locale; the month names are written here instead, so the text
+    # does not depend on how the system is set up.
+    return moment.strftime(pattern.replace("%b", _MONTHS[moment.month - 1]))
+
+
+def ago(moment: datetime, now: datetime | None = None) -> str:
+    """``agora``, ``há 5 min``, ``há 2 horas``, ``ontem às 22:14``, or the date."""
+    reference = now or datetime.now(UTC).astimezone(moment.tzinfo)
+    seconds_ago = (reference - moment).total_seconds()
+    if seconds_ago < 60:
+        return tr("agora")
+    if seconds_ago < 3600:
+        return tr("há {n} min").format(n=int(seconds_ago // 60))
+    if seconds_ago < 6 * 3600 and reference.date() == moment.date():
+        hours = int(seconds_ago // 3600)
+        return trn("há {n} hora", "há {n} horas", hours).format(n=hours)
+    if reference.date() == moment.date():
+        return tr("hoje às {time}").format(time=clock(moment))
+    if (reference.date() - moment.date()).days == 1:
+        return tr("ontem às {time}").format(time=clock(moment))
+    return when(moment, year=moment.year != reference.year)
 
 
 def unit(value: float | None, unit_name: str) -> str:

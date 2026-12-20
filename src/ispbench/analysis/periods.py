@@ -8,6 +8,8 @@ from collections.abc import Iterable
 from datetime import datetime
 from enum import StrEnum
 
+from ispbench.i18n import N_
+
 
 class Period(StrEnum):
     DAWN = "dawn"
@@ -17,16 +19,16 @@ class Period(StrEnum):
 
 
 LABELS = {
-    Period.DAWN: "madrugada",
-    Period.MORNING: "manhã",
-    Period.AFTERNOON: "tarde",
-    Period.EVENING: "noite",
+    Period.DAWN: N_("madrugada"),
+    Period.MORNING: N_("manhã"),
+    Period.AFTERNOON: N_("tarde"),
+    Period.EVENING: N_("noite"),
 }
 HOURS = {
-    Period.DAWN: "0h às 6h",
-    Period.MORNING: "6h às 12h",
-    Period.AFTERNOON: "12h às 18h",
-    Period.EVENING: "18h às 24h",
+    Period.DAWN: N_("0h às 6h"),
+    Period.MORNING: N_("6h às 12h"),
+    Period.AFTERNOON: N_("12h às 18h"),
+    Period.EVENING: N_("18h às 24h"),
 }
 PEAK_HOURS = range(19, 23)
 """19h to 23h: when most homes use the internet at the same time."""

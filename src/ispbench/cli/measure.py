@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+import threading
 import time
 from enum import StrEnum
 from pathlib import Path
@@ -209,6 +210,15 @@ def run(
     time_scale: Annotated[
         float | None, typer.Option("--time-scale", hidden=True, min=0.001)
     ] = None,
+    sim_preset: Annotated[str | None, typer.Option("--sim-preset", hidden=True)] = None,
+    control: Annotated[
+        bool,
+        typer.Option(
+            "--control",
+            hidden=True,
+            help="Lê comandos da entrada padrão: a linha 'cancel' interrompe a medição.",
+        ),
+    ] = False,
     db_path: DbOption = None,
 ) -> None:
     """Mede a conexão agora e guarda o resultado."""
@@ -228,9 +238,12 @@ def run(
 
     toolkit: Toolkit
     if simulate:
-        from ispbench.simnet import SimNetwork
+        from ispbench.simnet import PRESETS, SimNetwork
 
-        toolkit = SimNetwork().toolkit()
+        if sim_preset is not None and sim_preset not in PRESETS:
+            raise CliError(f"rede simulada desconhecida: {sim_preset} ({', '.join(PRESETS)})")
+        make_preset = PRESETS.get(sim_preset or "")
+        toolkit = SimNetwork(make_preset() if make_preset else None).toolkit()
         if chosen == "none":
             toolkit.speed = None
     else:
@@ -247,7 +260,19 @@ def run(
             target = resolve_scenario(db, scenario, create_default=True)
             if db.migration.backup is not None:
                 console.print(f"Backup do banco antes de atualizá-lo: {db.migration.backup}")
-            _measure(db, Runner, toolkit, spec, target, title, notes, progress, scheduled, simulate)
+            _measure(
+                db,
+                Runner,
+                toolkit,
+                spec,
+                target,
+                title,
+                notes,
+                progress,
+                scheduled,
+                simulate,
+                control=control,
+            )
     finally:
         lock.release()
 
@@ -263,13 +288,23 @@ def _measure(
     progress: ProgressMode,
     scheduled: bool,
     simulate: bool,
+    *,
+    control: bool = False,
 ) -> None:
     view: _LiveView | None = None
     if progress is ProgressMode.JSON:
+        reader_gone = False
 
         def sink(event: dict[str, Any]) -> None:
-            sys.stdout.write(json.dumps(event, ensure_ascii=False) + "\n")
-            sys.stdout.flush()
+            # The app may close while a run goes on (docs/adr/0003): measure and save anyway.
+            nonlocal reader_gone
+            if reader_gone:
+                return
+            try:
+                sys.stdout.write(json.dumps(event, ensure_ascii=False) + "\n")
+                sys.stdout.flush()
+            except OSError, ValueError:
+                reader_gone = True
 
     elif progress is ProgressMode.TEXT:
         label = PROFILE_LABELS[spec.profile]
@@ -304,15 +339,21 @@ def _measure(
         db.runs.add(bundle)
         saved.append(bundle)
 
+    async def measure() -> RunBundle:
+        if control:
+            _watch_stdin(asyncio.get_running_loop(), asyncio.current_task())
+        bundle: RunBundle = await runner.run(save)
+        return bundle
+
     start = time.monotonic()
     try:
         if view is not None:
             with Live(view, console=console, refresh_per_second=4, transient=True):
-                asyncio.run(runner.run(save))
+                asyncio.run(measure())
         else:
-            asyncio.run(runner.run(save))
-    except KeyboardInterrupt:
-        if saved:
+            asyncio.run(measure())
+    except KeyboardInterrupt, asyncio.CancelledError:
+        if saved and progress is not ProgressMode.JSON:
             console.print(
                 "\nMedição interrompida; o que foi medido ficou guardado "
                 f"(ID {textfmt.short_id(saved[0].run.id)})."
@@ -327,6 +368,19 @@ def _measure(
         print_summary(bundle, metrics, time.monotonic() - start)
     if str(bundle.run.status) == "failed":
         raise typer.Exit(1)
+
+
+def _watch_stdin(loop: asyncio.AbstractEventLoop, task: asyncio.Task[Any] | None) -> None:
+    """Cancel ``task`` when the line ``cancel`` arrives. The end of the input is not a request
+    to stop: it only means the app was closed, and the run goes on."""
+
+    def watch() -> None:
+        for line in sys.stdin:
+            if line.strip() == "cancel" and task is not None:
+                loop.call_soon_threadsafe(task.cancel)
+                return
+
+    threading.Thread(target=watch, name="ispbench-control", daemon=True).start()
 
 
 def metrics_dict(metrics: RunMetrics) -> dict[str, Any]:

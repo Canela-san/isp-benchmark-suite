@@ -15,6 +15,7 @@ from importlib import resources
 from typing import Any
 
 from ispbench.domain import ProbeKind
+from ispbench.i18n import N_, tr
 
 GATEWAY = "gateway"
 ISP_EDGE = "isp-edge"
@@ -78,10 +79,10 @@ class Catalog:
 
 
 LABELS: dict[str, str] = {
-    GATEWAY: "Seu roteador",
-    ISP_EDGE: "Rede da operadora",
-    DNS_SYSTEM: "DNS do sistema",
-    DNS_PUBLIC: "DNS público (Cloudflare)",
+    GATEWAY: N_("Seu roteador"),
+    ISP_EDGE: N_("Rede da operadora"),
+    DNS_SYSTEM: N_("DNS do sistema"),
+    DNS_PUBLIC: N_("DNS público (Cloudflare)"),
 }
 
 
@@ -120,7 +121,7 @@ def builtin_catalog() -> Catalog:
 def label(target_id: str) -> str:
     """The name shown in the interface, for catalog and discovered targets alike."""
     if target_id in LABELS:
-        return LABELS[target_id]
+        return tr(LABELS[target_id])
     try:
         return builtin_catalog().get(target_id).label
     except KeyError:

@@ -6,14 +6,18 @@ are, missing ones take the defaults below.
 
 from __future__ import annotations
 
+import json
+import math
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from ispbench import paths
 
 PROVIDERS = ("cloudflare", "ndt7", "none")
+THEMES = ("system", "light", "dark")
+PROFILES = ("quick", "standard")
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +29,15 @@ class Config:
     """M-Lab publishes each NDT7 result with the IP address of whoever ran it."""
     trim_route_hops: int = 2
     """Public hops removed from routes in exports: the first ones can point to the region."""
+    onboarded: bool = False
+    """The app's first-run assistant was finished (or skipped)."""
+    active_scenario: str | None = None
+    """Where the app's manual measurements go."""
+    profile: str = "quick"
+    """Profile of the app's "Testar agora" button."""
+
+    def with_(self, **changes: Any) -> Config:
+        return replace(self, **changes)
 
 
 def config_path() -> Path:
@@ -39,14 +52,112 @@ def load(path: Path | None = None) -> Config:
         return Config()
     except OSError, tomllib.TOMLDecodeError, UnicodeDecodeError:
         return Config()
+    return _from_dict(data)
+
+
+def _from_dict(data: dict[str, Any]) -> Config:
     general = data.get("general", {})
     throughput = data.get("throughput", {})
     export = data.get("export", {})
+    app = data.get("app", {})
     provider = str(throughput.get("provider", "cloudflare"))
+    theme = str(general.get("theme", "system"))
+    profile = str(app.get("profile", "quick"))
+    active = app.get("active_scenario")
+    try:
+        hops = max(0, int(export.get("trim_route_hops", 2)))
+    except TypeError, ValueError:
+        hops = 2
     return Config(
         language=str(general.get("language", "pt_BR")),
-        theme=str(general.get("theme", "system")),
+        theme=theme if theme in THEMES else "system",
         provider=provider if provider in PROVIDERS else "cloudflare",
         ndt7_consent=bool(throughput.get("ndt7_consent", False)),
-        trim_route_hops=max(0, int(export.get("trim_route_hops", 2))),
+        trim_route_hops=hops,
+        onboarded=bool(app.get("onboarded", False)),
+        active_scenario=str(active) if active else None,
+        profile=profile if profile in PROFILES else "quick",
     )
+
+
+def save(config: Config, path: Path | None = None) -> Path:
+    """Write the choices, keeping every key this version does not know (and the others' order).
+
+    The file is replaced in one step: a crash halfway never leaves half a configuration.
+    """
+    target = path or config_path()
+    try:
+        data: dict[str, Any] = tomllib.loads(target.read_text(encoding="utf-8"))
+    except OSError, tomllib.TOMLDecodeError, UnicodeDecodeError:
+        data = {}
+    sections: dict[str, dict[str, Any]] = {
+        "general": {"language": config.language, "theme": config.theme},
+        "throughput": {"provider": config.provider, "ndt7_consent": config.ndt7_consent},
+        "export": {"trim_route_hops": config.trim_route_hops},
+        "app": {
+            "onboarded": config.onboarded,
+            "active_scenario": config.active_scenario,
+            "profile": config.profile,
+        },
+    }
+    for name, values in sections.items():
+        table = data.setdefault(name, {})
+        if not isinstance(table, dict):
+            table = data[name] = {}
+        for key, value in values.items():
+            if value is None:
+                table.pop(key, None)
+            else:
+                table[key] = value
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_suffix(".toml.tmp")
+    temporary.write_text(dumps(data), encoding="utf-8")
+    temporary.replace(target)
+    return target
+
+
+def dumps(data: dict[str, Any]) -> str:
+    """TOML for what ``config.toml`` holds: tables of strings, numbers, booleans and lists."""
+    lines: list[str] = []
+    plain = {k: v for k, v in data.items() if not isinstance(v, dict)}
+    for key, value in plain.items():
+        lines.append(f"{_key(key)} = {_value(value)}")
+    for name, table in data.items():
+        if isinstance(table, dict):
+            _table(lines, [name], table)
+    return "\n".join(lines).lstrip("\n") + "\n"
+
+
+def _table(lines: list[str], names: list[str], table: dict[str, Any]) -> None:
+    if lines:
+        lines.append("")
+    lines.append(f"[{'.'.join(_key(n) for n in names)}]")
+    for key, value in table.items():
+        if not isinstance(value, dict):
+            lines.append(f"{_key(key)} = {_value(value)}")
+    for key, value in table.items():
+        if isinstance(value, dict):
+            _table(lines, [*names, key], value)
+
+
+def _key(name: str) -> str:
+    if name and all(c.isalnum() or c in "_-" for c in name) and name.isascii():
+        return name
+    return json.dumps(name, ensure_ascii=False)
+
+
+def _value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if math.isnan(value):
+            return "nan"
+        if math.isinf(value):
+            return "inf" if value > 0 else "-inf"
+        return repr(value)
+    if isinstance(value, list | tuple):
+        return "[" + ", ".join(_value(v) for v in value) + "]"
+    # A JSON string is a valid TOML basic string (same escapes) once kept on one line.
+    return json.dumps(str(value), ensure_ascii=False)

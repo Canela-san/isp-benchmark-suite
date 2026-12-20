@@ -1,0 +1,333 @@
+"""Guided diagnosis: "Está lento agora?" (docs/plano/11-expansao.md, 11.3, and docs/metodologia.md).
+
+One quick run measures the three stretches of the connection (computer to router, router to the
+ISP, ISP to the internet), DNS, the Wi-Fi signal and this computer's own traffic. A documented
+decision tree then names the most likely culprit, says how sure it is, and shows the numbers that
+led there. The tree has a version, like the methodology: change a limit, bump ``VERSION``.
+
+Order matters. What spoils every other number comes first (no network, other programs using the
+connection), then the stretches from the nearest to the farthest, then the symptoms that only show
+under load or at the start of each page.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+from ispbench import textfmt
+from ispbench.analysis.metrics import RunMetrics
+from ispbench.domain import Medium, RunBundle, RunStatus
+from ispbench.domain import flags as run_flags
+from ispbench.i18n import N_, tr
+
+VERSION = 1
+
+WIFI_WEAK_DBM = -70.0
+"""Below this the signal is weak for most homes (between -67 and -70 dBm, by the usual guides)."""
+ROUTER_LOSS_PCT = 1.0
+ROUTER_P95_MS = 20.0
+"""A router a few meters away answers in a few milliseconds; much more points to the Wi-Fi."""
+ISP_EXTRA_MS = 30.0
+"""Latency the ISP's stretch adds on top of the router before it counts as a problem."""
+INTERNET_MS = 80.0
+INTERNET_LOSS_PCT = 1.0
+BUFFERBLOAT_MS = 60.0
+"""From grade D on (docs/metodologia.md, "Bufferbloat")."""
+DNS_SLOW_MS = 100.0
+DNS_GAP_MS = 50.0
+SLOW_LINK_MBPS = 100.0
+LINK_SHARE = 0.85
+"""Download at 85% of a 100 Mbps cable means the cable is the ceiling."""
+PLAN_SHARE = 0.5
+
+
+class Culprit(StrEnum):
+    OFFLINE = "offline"
+    BACKGROUND = "background"
+    WIFI = "wifi"
+    LOCAL_LINK = "local_link"
+    SLOW_CABLE = "slow_cable"
+    ISP = "isp"
+    BUFFERBLOAT = "bufferbloat"
+    DNS = "dns"
+    BELOW_PLAN = "below_plan"
+    NONE = "none"
+
+
+@dataclass(frozen=True, slots=True)
+class Evidence:
+    label: str
+    value: str
+
+
+@dataclass(frozen=True, slots=True)
+class Diagnosis:
+    culprit: Culprit
+    title: str
+    """What the app says, in one sentence."""
+    explanation: str
+    suggestions: tuple[str, ...]
+    evidence: tuple[Evidence, ...]
+    sure: bool
+    """``False`` when the title carries a "provavelmente"."""
+    version: int = VERSION
+
+    @property
+    def good(self) -> bool:
+        return self.culprit is Culprit.NONE
+
+
+def _ev(label: str, value: str) -> Evidence:
+    return Evidence(tr(label), value)
+
+
+def diagnose(
+    bundle: RunBundle, metrics: RunMetrics, *, plan_down_mbps: float | None = None
+) -> Diagnosis:
+    run = bundle.run
+    m = metrics
+    wifi = run.iface_kind is Medium.WIFI
+    rssi = run.wifi_rssi_dbm
+
+    if run_flags.NO_NETWORK in run.flags or run.status is RunStatus.FAILED:
+        return Diagnosis(
+            Culprit.OFFLINE,
+            tr("Sem conexão com a internet."),
+            tr("O computador não conseguiu falar com nenhum servidor durante o teste."),
+            (
+                tr("Verifique o cabo ou se o Wi-Fi está conectado."),
+                tr("Reinicie o modem e o roteador e espere uns dois minutos."),
+                tr("Se outros aparelhos também estão sem internet, ligue para a operadora."),
+            ),
+            (),
+            sure=True,
+        )
+
+    if run_flags.BACKGROUND_TRAFFIC in run.flags:
+        evidence = []
+        if run.background_mbps is not None:
+            evidence.append(
+                _ev(N_("Tráfego de outros programas"), textfmt.mbps(run.background_mbps))
+            )
+        return Diagnosis(
+            Culprit.BACKGROUND,
+            tr("Este computador está usando a internet enquanto testa."),
+            tr(
+                "Outros programas baixaram ou enviaram dados durante o teste, então os números "
+                "ficaram mais baixos do que a conexão consegue."
+            ),
+            (
+                tr("Pause atualizações, downloads, backups na nuvem e vídeos."),
+                tr("Depois, faça o teste de novo."),
+            ),
+            tuple(evidence),
+            sure=True,
+        )
+
+    router_bad = (m.gateway_loss_pct is not None and m.gateway_loss_pct >= ROUTER_LOSS_PCT) or (
+        m.gateway_p95_ms is not None and m.gateway_p95_ms >= ROUTER_P95_MS
+    )
+    router_evidence = [
+        _ev(N_("Até o roteador (p95)"), textfmt.ms(m.gateway_p95_ms)),
+        _ev(N_("Perda até o roteador"), textfmt.pct(m.gateway_loss_pct)),
+    ]
+    if wifi and (router_bad or (rssi is not None and rssi <= WIFI_WEAK_DBM - 8)):
+        weak = rssi is not None and rssi <= WIFI_WEAK_DBM
+        evidence = list(router_evidence)
+        if rssi is not None:
+            evidence.insert(0, _ev(N_("Sinal do Wi-Fi"), f"{textfmt.number(rssi, 0)} dBm"))
+        if weak:
+            title = tr("O problema está no Wi-Fi deste cômodo.")
+            explanation = tr(
+                "O sinal chega fraco, e a demora ou a perda já aparecem entre o computador e o "
+                "roteador, antes de chegar à operadora."
+            )
+        else:
+            title = tr("O problema provavelmente está no Wi-Fi.")
+            explanation = tr(
+                "A demora ou a perda já aparecem entre o computador e o roteador, mesmo com sinal "
+                "razoável. Costuma ser interferência de redes vizinhas ou do próprio ambiente."
+            )
+        return Diagnosis(
+            Culprit.WIFI,
+            title,
+            explanation,
+            (
+                tr("Chegue mais perto do roteador e teste de novo."),
+                tr("Se o roteador tiver, use a rede de 5 GHz ou 6 GHz."),
+                tr(
+                    "Para um ponto fixo, passe um cabo de rede ou use um repetidor ou sistema mesh."
+                ),
+            ),
+            tuple(evidence),
+            sure=weak and router_bad,
+        )
+
+    if router_bad:
+        return Diagnosis(
+            Culprit.LOCAL_LINK,
+            tr("A conexão entre o computador e o roteador está ruim."),
+            tr("A perda ou a demora já aparecem antes da operadora, num trecho que é só seu."),
+            (
+                tr("Troque o cabo de rede ou a porta do roteador."),
+                tr("Reinicie o roteador."),
+            ),
+            tuple(router_evidence),
+            sure=True,
+        )
+
+    if (
+        run.iface_kind is Medium.ETHERNET
+        and run.link_mbps is not None
+        and run.link_mbps <= SLOW_LINK_MBPS
+        and (
+            (m.download_mbps is not None and m.download_mbps >= LINK_SHARE * run.link_mbps)
+            or (plan_down_mbps is not None and plan_down_mbps > run.link_mbps)
+        )
+    ):
+        evidence = [
+            _ev(N_("Velocidade do cabo"), textfmt.mbps(run.link_mbps)),
+            _ev(N_("Download"), textfmt.mbps(m.download_mbps)),
+        ]
+        if plan_down_mbps:
+            evidence.append(_ev(N_("Plano"), textfmt.mbps(plan_down_mbps)))
+        return Diagnosis(
+            Culprit.SLOW_CABLE,
+            tr("O cabo ou a porta parecem ruins."),
+            tr(
+                "A placa de rede combinou só 100 Mbps com o roteador, e o download bate nesse "
+                "teto. Cabos gastos ou com um par rompido costumam fazer isso."
+            ),
+            (
+                tr("Troque o cabo por um de categoria 5e ou 6."),
+                tr("Teste outra porta do roteador."),
+            ),
+            tuple(evidence),
+            sure=plan_down_mbps is not None and plan_down_mbps > run.link_mbps,
+        )
+
+    isp_extra = (
+        m.isp_edge_ms - m.gateway_ms
+        if m.isp_edge_ms is not None and m.gateway_ms is not None
+        else None
+    )
+    internet_bad = (m.latency_ms is not None and m.latency_ms >= INTERNET_MS) or (
+        m.loss_pct is not None and m.loss_pct >= INTERNET_LOSS_PCT
+    )
+    if (isp_extra is not None and isp_extra >= ISP_EXTRA_MS) or internet_bad:
+        evidence = [
+            _ev(N_("Até o roteador"), textfmt.ms(m.gateway_ms)),
+            _ev(N_("Até a operadora"), textfmt.ms(m.isp_edge_ms)),
+            _ev(N_("Até a internet"), textfmt.ms(m.latency_ms)),
+            _ev(N_("Perda até a internet"), textfmt.pct(m.loss_pct)),
+        ]
+        sure = isp_extra is not None and isp_extra >= ISP_EXTRA_MS and internet_bad
+        return Diagnosis(
+            Culprit.ISP,
+            tr("O problema começa na operadora.")
+            if sure
+            else tr("O problema provavelmente está na operadora."),
+            tr(
+                "Até o roteador está tudo bem, mas a demora ou a perda aparecem a partir do "
+                "primeiro equipamento da operadora."
+            ),
+            (
+                tr("Desligue o modem da tomada por 30 segundos e teste de novo."),
+                tr("Se continuar, abra um chamado na operadora e mostre o relatório deste teste."),
+            ),
+            tuple(evidence),
+            sure=sure,
+        )
+
+    if m.bufferbloat_ms is not None and m.bufferbloat_ms >= BUFFERBLOAT_MS:
+        return Diagnosis(
+            Culprit.BUFFERBLOAT,
+            tr("A conexão engasga quando alguém baixa algo (bufferbloat)."),
+            tr(
+                "Parada, a conexão responde rápido; com um download ou envio acontecendo, ela "
+                "demora bem mais. Chamadas e jogos travam quando outra pessoa usa a internet."
+            ),
+            (
+                tr("Ligue o controle de fila do roteador (SQM, QoS inteligente ou Smart Queue)."),
+                tr("Se o roteador não tiver essa opção, um roteador com SQM resolve."),
+            ),
+            (
+                _ev(N_("Latência parada"), textfmt.ms(m.latency_ms)),
+                _ev(N_("Latência a mais com a rede ocupada"), textfmt.ms(m.bufferbloat_ms)),
+                _ev(N_("Nota de bufferbloat"), m.bufferbloat_grade or textfmt.DASH),
+            ),
+            sure=True,
+        )
+
+    if (
+        m.dns_system_ms is not None
+        and m.dns_system_ms >= DNS_SLOW_MS
+        and (m.dns_public_ms is None or m.dns_system_ms - m.dns_public_ms >= DNS_GAP_MS)
+    ):
+        return Diagnosis(
+            Culprit.DNS,
+            tr("As páginas demoram para começar a abrir por causa do DNS."),
+            tr(
+                "O DNS traduz o nome dos sites em endereços. O da sua rede está demorando para "
+                "responder, e cada página nova espera por ele."
+            ),
+            (
+                tr("Reinicie o roteador."),
+                tr(
+                    "Troque o DNS do roteador ou do computador por um público, como 1.1.1.1 "
+                    "(Cloudflare) ou 8.8.8.8 (Google)."
+                ),
+            ),
+            (
+                _ev(N_("DNS da sua rede"), textfmt.ms(m.dns_system_ms)),
+                _ev(N_("DNS público"), textfmt.ms(m.dns_public_ms)),
+            ),
+            sure=m.dns_public_ms is not None,
+        )
+
+    if (
+        plan_down_mbps
+        and m.download_mbps is not None
+        and m.download_mbps < PLAN_SHARE * plan_down_mbps
+    ):
+        share = 100 * m.download_mbps / plan_down_mbps
+        hint = (
+            tr("Se puder, teste por cabo para saber se o Wi-Fi está limitando.")
+            if wifi
+            else tr("Repita o teste em outros horários para ver se é sempre assim.")
+        )
+        return Diagnosis(
+            Culprit.BELOW_PLAN,
+            tr("A velocidade está bem abaixo do plano contratado."),
+            tr(
+                "A latência e a perda estão normais, mas o download ficou em {share} do plano."
+            ).format(share=textfmt.pct(share, 0)),
+            (
+                hint,
+                tr("Se continuar abaixo, guarde as medições e reclame com a operadora."),
+            ),
+            (
+                _ev(N_("Download"), textfmt.mbps(m.download_mbps)),
+                _ev(N_("Plano"), textfmt.mbps(plan_down_mbps)),
+            ),
+            sure=not wifi,
+        )
+
+    return Diagnosis(
+        Culprit.NONE,
+        tr("Agora a conexão está boa."),
+        tr("Nenhum dos trechos mostrou problema neste teste."),
+        (
+            tr(
+                "Se a lentidão volta em certos horários, meça várias vezes ao longo da semana "
+                "para mostrar quando acontece."
+            ),
+        ),
+        (
+            _ev(N_("Download"), textfmt.mbps(m.download_mbps)),
+            _ev(N_("Latência"), textfmt.ms(m.latency_ms)),
+            _ev(N_("Perda"), textfmt.pct(m.loss_pct)),
+        ),
+        sure=True,
+    )

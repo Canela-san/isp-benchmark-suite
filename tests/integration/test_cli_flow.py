@@ -111,3 +111,48 @@ def test_unknown_scenario_is_a_clear_error(
     captured = capsys.readouterr()
     assert code == 2
     assert "Erro:" in captured.err + captured.out
+
+
+def test_the_app_can_cancel_a_run_through_standard_input(tmp_path: Path) -> None:
+    """``--control`` reads commands from stdin: "cancel" stops the run and keeps what was
+    measured; the end of the input alone does not (the app may close while a run goes on)."""
+    import subprocess
+    import sys
+
+    db_file = tmp_path / "control.db"
+    command = [
+        sys.executable, "-m", "ispbench", "run", "--simulate", "--db", str(db_file),
+        "--progress", "json", "--control", "--profile", "quick", "--time-scale", "0.3",
+    ]  # fmt: skip
+    with subprocess.Popen(  # noqa: S603 - our own command
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8"
+    ) as process:
+        assert process.stdin is not None and process.stdout is not None
+        events = []
+        for line in process.stdout:
+            if not line.startswith("{"):
+                continue  # "Criei o cenário..." and other plain lines
+            event = json.loads(line)
+            events.append(event)
+            if event["event"] == "latency":
+                process.stdin.write("cancel\n")
+                process.stdin.flush()
+                break
+        events += [json.loads(line) for line in process.stdout if line.startswith("{")]
+        process.stdin.close()
+        assert process.wait(timeout=60) == 130
+    finished = [e for e in events if e["event"] == "finished"]
+    assert finished and finished[0]["status"] == "cancelled"
+    from ispbench.storage import Database
+
+    with Database.open(db_file) as db:
+        run = db.runs.get(finished[0]["run_id"])
+        assert run is not None
+        assert str(run.status) == "cancelled"
+
+
+def test_unknown_simulated_network(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code = main(["run", "--simulate", "--db", str(tmp_path / "x.db"), "--sim-preset", "nope"])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "rede simulada desconhecida" in captured.err + captured.out

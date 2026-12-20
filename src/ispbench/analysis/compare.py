@@ -24,6 +24,7 @@ from ispbench import textfmt
 from ispbench.analysis.metrics import HIGHER_IS_BETTER, LABELS, RunMetrics
 from ispbench.analysis.periods import LABELS as PERIOD_LABELS
 from ispbench.analysis.periods import Period, distance, dominant, period_of, shares
+from ispbench.i18n import N_, tr
 
 MIN_RUNS = 5
 RESAMPLES = 2000
@@ -74,12 +75,12 @@ class Outcome(StrEnum):
 
 
 OUTCOME_LABELS = {
-    Outcome.A_BETTER: "A é melhor",
-    Outcome.B_BETTER: "B é melhor",
-    Outcome.SAME: "Sem diferença relevante",
-    Outcome.INCONCLUSIVE: "Inconclusivo",
-    Outcome.FEW_DATA: "Poucos dados",
-    Outcome.NO_DATA: "Não medido",
+    Outcome.A_BETTER: N_("A é melhor"),
+    Outcome.B_BETTER: N_("B é melhor"),
+    Outcome.SAME: N_("Sem diferença relevante"),
+    Outcome.INCONCLUSIVE: N_("Inconclusivo"),
+    Outcome.FEW_DATA: N_("Poucos dados"),
+    Outcome.NO_DATA: N_("Não medido"),
 }
 
 
@@ -99,7 +100,7 @@ class MetricComparison:
 
     @property
     def label(self) -> str:
-        return LABELS.get(self.metric, (self.metric, ""))[0]
+        return tr(LABELS.get(self.metric, (self.metric, ""))[0])
 
     @property
     def unit(self) -> str:
@@ -110,27 +111,40 @@ class MetricComparison:
         b = textfmt.unit(self.median_b, self.unit)
         if self.outcome is Outcome.NO_DATA:
             side = name_a if self.n_a == 0 else name_b
-            return f"{self.label}: não foi medido em {side}."
+            return tr("{label}: não foi medido em {side}.").format(label=self.label, side=side)
         if self.outcome is Outcome.FEW_DATA:
-            return (
-                f"{self.label}: poucos dados ({self.n_a} medições em {name_a}, {self.n_b} em "
-                f"{name_b}; são precisas {MIN_RUNS} de cada)."
+            return tr(
+                "{label}: poucos dados ({n_a} medições em {a}, {n_b} em {b}; são precisas "
+                "{minimum} de cada)."
+            ).format(
+                label=self.label, n_a=self.n_a, a=name_a, n_b=self.n_b, b=name_b, minimum=MIN_RUNS
             )
-        head = f"{self.label}: {a} em {name_a} e {b} em {name_b}"
+        head = tr("{label}: {value_a} em {a} e {value_b} em {b}").format(
+            label=self.label, value_a=a, a=name_a, value_b=b, b=name_b
+        )
         if self.diff is None or self.ci_low is None or self.ci_high is None:
             return head + "."
         low, high = _signed(self.ci_low, self.unit), _signed(self.ci_high, self.unit)
-        interval = f"diferença {_signed(self.diff, self.unit)}, intervalo de 95% de {low} a {high}"
+        interval = tr("diferença {diff}, intervalo de 95% de {low} a {high}").format(
+            diff=_signed(self.diff, self.unit), low=low, high=high
+        )
+        return f"{head} ({interval}): {self.verdict(name_a, name_b)}."
+
+    def verdict(self, name_a: str = "A", name_b: str = "B") -> str:
+        """``Cabo é melhor``, ``sem diferença relevante``..."""
         match self.outcome:
             case Outcome.A_BETTER:
-                verdict = f"{name_a} é melhor"
+                return tr("{name} é melhor").format(name=name_a)
             case Outcome.B_BETTER:
-                verdict = f"{name_b} é melhor"
+                return tr("{name} é melhor").format(name=name_b)
             case Outcome.SAME:
-                verdict = "sem diferença relevante"
+                return tr("sem diferença relevante")
+            case Outcome.FEW_DATA:
+                return tr("poucos dados")
+            case Outcome.NO_DATA:
+                return tr("não medido")
             case _:
-                verdict = "inconclusivo"
-        return f"{head} ({interval}): {verdict}."
+                return tr("inconclusivo")
 
 
 MINUS = "\N{MINUS SIGN}"
@@ -212,22 +226,24 @@ class Comparison:
         a_wins = [_lower(m.label) for m in self.metrics if m.outcome is Outcome.A_BETTER]
         b_wins = [_lower(m.label) for m in self.metrics if m.outcome is Outcome.B_BETTER]
         if not self.measured:
-            return "Os dois cenários não têm nenhuma métrica medida em comum."
+            return tr("Os dois cenários não têm nenhuma métrica medida em comum.")
         if all(m.outcome is Outcome.FEW_DATA for m in self.measured):
-            return (
-                f"Poucos dados para comparar: são precisas pelo menos {MIN_RUNS} medições de "
-                f"cada cenário ({name_a} tem {self.n_a}, {name_b} tem {self.n_b})."
-            )
+            return tr(
+                "Poucos dados para comparar: são precisas pelo menos {minimum} medições de cada "
+                "cenário ({a} tem {n_a}, {b} tem {n_b})."
+            ).format(minimum=MIN_RUNS, a=name_a, n_a=self.n_a, b=name_b, n_b=self.n_b)
         parts = []
         if b_wins:
-            parts.append(f"{name_b} é melhor em {_join(b_wins)}")
+            parts.append(tr("{name} é melhor em {what}").format(name=name_b, what=_join(b_wins)))
         if a_wins:
-            parts.append(f"{name_a} é melhor em {_join(a_wins)}")
+            parts.append(tr("{name} é melhor em {what}").format(name=name_a, what=_join(a_wins)))
         if not parts:
             same = [m for m in self.metrics if m.outcome is Outcome.SAME]
             if same:
-                return "Sem diferença relevante entre os dois nas métricas com dados suficientes."
-            return "Nenhuma diferença clara: os dados ainda não permitem concluir."
+                return tr(
+                    "Sem diferença relevante entre os dois nas métricas com dados suficientes."
+                )
+            return tr("Nenhuma diferença clara: os dados ainda não permitem concluir.")
         return "; ".join(parts) + "."
 
 
@@ -241,7 +257,7 @@ def _lower(label: str) -> str:
 def _join(items: list[str]) -> str:
     if len(items) == 1:
         return items[0]
-    return ", ".join(items[:-1]) + " e " + items[-1]
+    return ", ".join(items[:-1]) + tr(" e ") + items[-1]
 
 
 def compare(
@@ -262,20 +278,30 @@ def compare(
         period_b, pct_b = dominant(share_b)
         if period_a is period_b:
             other = share_b[period_a]
-            when = (
-                f"{textfmt.pct(100 * pct_a, 0)} das medições de {name_a} foram de "
-                f"{PERIOD_LABELS[period_a]}, contra {textfmt.pct(100 * other, 0)} das de {name_b}"
+            when = tr(
+                "{pct_a} das medições de {a} foram de {period}, contra {pct_b} das de {b}"
+            ).format(
+                pct_a=textfmt.pct(100 * pct_a, 0),
+                a=name_a,
+                period=tr(PERIOD_LABELS[period_a]),
+                pct_b=textfmt.pct(100 * other, 0),
+                b=name_b,
             )
         else:
-            when = (
-                f"{name_a} foi medido mais de {PERIOD_LABELS[period_a]} "
-                f"({textfmt.pct(100 * pct_a, 0)}) e {name_b} mais de "
-                f"{PERIOD_LABELS[period_b]} ({textfmt.pct(100 * pct_b, 0)})"
+            when = tr(
+                "{a} foi medido mais de {period_a} ({pct_a}) e {b} mais de {period_b} ({pct_b})"
+            ).format(
+                a=name_a,
+                period_a=tr(PERIOD_LABELS[period_a]),
+                pct_a=textfmt.pct(100 * pct_a, 0),
+                b=name_b,
+                period_b=tr(PERIOD_LABELS[period_b]),
+                pct_b=textfmt.pct(100 * pct_b, 0),
             )
-        warning = (
-            f"{when}: a hora do dia pode explicar parte da diferença. "
-            "Compare também período por período."
-        )
+        warning = tr(
+            "{when}: a hora do dia pode explicar parte da diferença. Compare também período "
+            "por período."
+        ).format(when=when)
         for period in Period:
             in_a = [m for m in a_runs if period_of(m.local_time) is period]
             in_b = [m for m in b_runs if period_of(m.local_time) is period]
@@ -285,11 +311,11 @@ def compare(
     versions_b = {m.method_version for m in b_runs}
     method_warning = None
     if versions_a | versions_b and len(versions_a | versions_b) > 1:
-        method_warning = (
-            "Há medições feitas com formas de medir diferentes (versões "
-            f"{', '.join(str(v) for v in sorted(versions_a | versions_b))} da metodologia). "
-            "As da ferramenta antiga (versão 0) usavam a média do ping e o speedtest-cli."
-        )
+        method_warning = tr(
+            "Há medições feitas com formas de medir diferentes (versões {versions} da "
+            "metodologia). As da ferramenta antiga (versão 0) usavam a média do ping e o "
+            "speedtest-cli."
+        ).format(versions=", ".join(str(v) for v in sorted(versions_a | versions_b)))
     return Comparison(
         metrics=results,
         n_a=len(a_runs),

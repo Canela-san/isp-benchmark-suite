@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from ispbench.domain import Profile
+from ispbench.i18n import N_
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +65,15 @@ class ProfileSpec:
 
 
 PROFILES: dict[Profile, ProfileSpec] = {
-    Profile.QUICK: ProfileSpec(Profile.QUICK, idle_s=10, speed_s=10, dns=False, route=False),
+    Profile.QUICK: ProfileSpec(
+        Profile.QUICK,
+        idle_s=10,
+        speed_s=10,
+        dns=True,
+        route=False,
+        dns_queries=5,
+        https_requests=3,
+    ),
     Profile.STANDARD: ProfileSpec(Profile.STANDARD, idle_s=180, speed_s=15, dns=True, route=True),
     Profile.STABILITY: ProfileSpec(
         Profile.STABILITY,
@@ -78,7 +87,7 @@ PROFILES: dict[Profile, ProfileSpec] = {
 }
 
 DESCRIPTIONS: dict[Profile, str] = {
-    Profile.QUICK: "Rápido: cerca de 1 minuto, latência e velocidade.",
-    Profile.STANDARD: "Padrão: cerca de 4 minutos, com DNS e rota. A unidade das campanhas.",
-    Profile.STABILITY: "Estabilidade: de 15 a 60 minutos, para achar quedas e picos.",
+    Profile.QUICK: N_("Rápido: cerca de 1 minuto, latência, velocidade e DNS."),
+    Profile.STANDARD: N_("Padrão: cerca de 4 minutos, com DNS e rota. A unidade das campanhas."),
+    Profile.STABILITY: N_("Estabilidade: de 15 a 60 minutos, para achar quedas e picos."),
 }

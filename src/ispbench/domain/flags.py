@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Final
 
+from ispbench.i18n import N_, tr
+
 # --- runs -----------------------------------------------------------------------------------------
 
 BACKGROUND_TRAFFIC: Final = "background_traffic"
@@ -30,26 +32,34 @@ ISP_EDGE: Final = "isp_edge"
 """Loss at the ISP's first public hop: routers there often limit ICMP, so it is not real loss."""
 
 DESCRIPTIONS: Final[dict[str, str]] = {
-    BACKGROUND_TRAFFIC: "Outros programas usaram a rede durante a medição.",
-    BAND_MISMATCH: "A conexão estava numa banda de Wi-Fi diferente da que o cenário diz.",
-    CONTEXT_CHANGED: (
+    BACKGROUND_TRAFFIC: N_("Outros programas usaram a rede durante a medição."),
+    BAND_MISMATCH: N_("A conexão estava numa banda de Wi-Fi diferente da que o cenário diz."),
+    CONTEXT_CHANGED: N_(
         "A conexão mudou durante a medição (interface, ponto de acesso, banda ou VPN)."
     ),
-    MEDIUM_MISMATCH: "O computador estava num meio (cabo, Wi-Fi) diferente do que o cenário diz.",
-    ICMP_UNAVAILABLE: "O sistema não deixou enviar ping; a latência foi medida por conexões TCP.",
-    OUTAGE: "Houve pelo menos uma queda: nenhum servidor de referência respondeu por 5 s ou mais.",
-    VPN: "Havia uma VPN ativa.",
-    SPEED_TEST_FAILED: "O teste de velocidade falhou.",
-    NO_NETWORK: "Não havia conexão com a rede.",
-    LEGACY_IMPORT: "Importada da ferramenta antiga, que media de outro jeito.",
-    LEGACY_TARGET_MISSING: "A ferramenta antiga não gravou algum dos alvos.",
-    ICMP_RATE_LIMIT_SUSPECTED: (
+    MEDIUM_MISMATCH: N_(
+        "O computador estava num meio (cabo, Wi-Fi) diferente do que o cenário diz."
+    ),
+    ICMP_UNAVAILABLE: N_(
+        "O sistema não deixou enviar ping; a latência foi medida por conexões TCP."
+    ),
+    OUTAGE: N_(
+        "Houve pelo menos uma queda: nenhum servidor de referência respondeu por 5 s ou mais."
+    ),
+    VPN: N_("Havia uma VPN ativa."),
+    SPEED_TEST_FAILED: N_("O teste de velocidade falhou."),
+    NO_NETWORK: N_("Não havia conexão com a rede."),
+    LEGACY_IMPORT: N_("Importada da ferramenta antiga, que media de outro jeito."),
+    LEGACY_TARGET_MISSING: N_("A ferramenta antiga não gravou algum dos alvos."),
+    ICMP_RATE_LIMIT_SUSPECTED: N_(
         "O destino parece limitar o ping: a perda aparece só no ping, não nas conexões TCP."
     ),
-    ICMP_UNREACHABLE: "O destino não responde a ping.",
-    ISP_EDGE: "Primeiro equipamento da operadora: perda aqui costuma ser limitação, não defeito.",
+    ICMP_UNREACHABLE: N_("O destino não responde a ping."),
+    ISP_EDGE: N_(
+        "Primeiro equipamento da operadora: perda aqui costuma ser limitação, não defeito."
+    ),
 }
 
 
 def describe(flag: str) -> str:
-    return DESCRIPTIONS.get(flag, flag)
+    return tr(DESCRIPTIONS[flag]) if flag in DESCRIPTIONS else flag

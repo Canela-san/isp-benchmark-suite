@@ -14,6 +14,7 @@ import hashlib
 import random
 import time
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ispbench.domain import Direction, Medium, ThroughputKind, WifiStandard
@@ -72,6 +73,49 @@ class SimConfig:
     dns_ms: dict[str, float] = field(default_factory=lambda: {GATEWAY: 14.0, "1.1.1.1": 6.0})
     cgnat: bool = False
     nat: str = "cone"
+    link_mbps: float = 1000.0
+    """Negotiated speed of the cable, when the medium is Ethernet."""
+
+
+def _weak_wifi() -> SimConfig:
+    shaky = SimLink(16.0, 14.0, loss=0.04)
+    return SimConfig(
+        gateway=shaky,
+        isp_edge=SimLink(24.0, 14.0, loss=0.04),
+        default=SimLink(34.0, 14.0, loss=0.04),
+        download_mbps=38.0,
+        upload_mbps=9.0,
+        wifi=WifiInfo(
+            standard=WifiStandard.WIFI5,
+            freq_mhz=2437,
+            channel=6,
+            width_mhz=20,
+            rssi_dbm=-80.0,
+            tx_mbps=58.0,
+            rx_mbps=52.0,
+            ssid="Rede simulada",
+            bssid="02:00:00:00:00:01",
+        ),
+    )
+
+
+PRESETS: dict[str, Callable[[], SimConfig]] = {
+    "good": lambda: SimConfig(bufferbloat_ms=3.0, download_mbps=480.0, upload_mbps=48.0),
+    "weak-wifi": _weak_wifi,
+    "isp": lambda: SimConfig(
+        isp_edge=SimLink(42.0, 16.0, loss=0.03),
+        default=SimLink(58.0, 16.0, loss=0.03),
+        download_mbps=120.0,
+    ),
+    "dns": lambda: SimConfig(bufferbloat_ms=3.0, dns_ms={GATEWAY: 260.0, "1.1.1.1": 8.0}),
+    "bufferbloat": lambda: SimConfig(bufferbloat_ms=190.0),
+    "background": lambda: SimConfig(bufferbloat_ms=3.0, background_mbps=60.0),
+    "slow-cable": lambda: SimConfig(
+        medium=Medium.ETHERNET, link_mbps=100.0, download_mbps=94.0, bufferbloat_ms=3.0
+    ),
+    "offline": lambda: SimConfig(online=False),
+}
+"""Ready-made networks for demos and for the tests of the guided diagnosis."""
 
 
 def address_of(host: str, version: int = 4) -> str:
@@ -207,7 +251,7 @@ class SimNetwork:
             os="Simulado",
             interface="sim0",
             iface_kind=config.medium,
-            link_mbps=1000.0 if config.medium is Medium.ETHERNET else None,
+            link_mbps=config.link_mbps if config.medium is Medium.ETHERNET else None,
             gateway_v4=GATEWAY,
             gateway_v6="fe80::1" if config.ipv6 else None,
             wifi=config.wifi if config.medium is Medium.WIFI else None,

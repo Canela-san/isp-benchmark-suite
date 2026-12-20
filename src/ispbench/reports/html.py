@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import base64
 import statistics
-from collections import Counter, defaultdict
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -30,6 +30,7 @@ from ispbench.domain import RunBundle, Scenario
 from ispbench.domain import flags as run_flags
 from ispbench.labels import describe
 from ispbench.reports import charts
+from ispbench.services import week_cells
 from ispbench.storage import Database
 
 
@@ -134,18 +135,9 @@ def _numbers(scenario: Scenario, runs: Sequence[RunMetrics]) -> list[Number]:
 
 
 def _week(scenario: Scenario, runs: Sequence[RunMetrics]) -> tuple[Markup, str]:
-    by_cell: dict[tuple[int, int], list[float]] = defaultdict(list)
-    downloads = [m.download_mbps for m in runs if m.download_mbps is not None]
-    if not downloads:
+    cells, reference = week_cells(runs, scenario.plan_down_mbps)
+    if reference is None:
         return Markup(""), ""
-    reference = scenario.plan_down_mbps or percentile(downloads, 90) or 1.0
-    for m in runs:
-        if m.download_mbps is not None:
-            by_cell[(m.local_time.weekday(), m.local_time.hour)].append(m.download_mbps)
-    cells = {
-        key: (min(1.0, statistics.median(values) / reference), len(values))
-        for key, values in by_cell.items()
-    }
     caption = (
         "Cada ponto é uma hora da semana. Ponto cheio: download no plano contratado; "
         "apagado: abaixo dele, ou poucas medições naquela hora."
