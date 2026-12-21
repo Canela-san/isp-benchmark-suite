@@ -4,6 +4,10 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+## [0.2.1] - 2026-12-21
+
+Correções de leitura no tema claro, de resultados errados nas medições e do uso do dia a dia.
+
 ### Corrigido
 
 - Listas ilegíveis no tema claro: os itens do seletor de cenário e da duração do teste apareciam em branco sobre branco. Um teste agora mede o contraste de todos os textos e listas na tela, nos dois temas.
@@ -11,7 +15,7 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 - Uma medição com o teste de velocidade que falhou dizia "Sua conexão está boa para tudo" e dava nota A de bufferbloat. Agora o app diz o que faltou, por quê, e o que fazer.
 - NDT7 do M-Lab no perfil Padrão: a autorização vencia antes do teste, que falhava com HTTP 401. E a velocidade saía em degraus, com a mediana longe do valor real nas conexões mais lentas.
 - A média da velocidade somava bytes recebidos depois do fim do teste.
-- Ping e rota no Ubuntu, Pop!_OS e Mint: o sistema não deixa programas comuns enviarem ping, e o `.deb` agora libera isso (só o *echo*; veja o [ADR 0010](docs/adr/0010-icmp-proprio.md)).
+- Ping e rota no Ubuntu, Pop!_OS e Mint: o sistema não deixa programas comuns enviarem ping, e o `.deb` agora libera isso (só o *echo*; veja o [ADR 0010](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/adr/0010-icmp-proprio.md)).
 - Rolar a página com o mouse sobre uma lista ou um campo de velocidade trocava o valor, até do idioma.
 - O campo de velocidade do plano não aceitava digitação depois de um clique.
 - "Testar de novo" mede o cenário da medição aberta, e não o que estiver ativo.
@@ -81,6 +85,7 @@ A base do aplicativo: instala, abre, verifica o computador e importa as mediçõ
 
 - Os dados de medição (`datasets/` e `relatórios/`) saíram de todo o histórico do Git, porque tinham IP público, coordenadas e o nome da máquina.
 
-[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.2.0...HEAD
+[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Canela-san/isp-benchmark-suite/releases/tag/v0.1.0

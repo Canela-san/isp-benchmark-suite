@@ -1,6 +1,6 @@
 """ISP Bench: measures the quality of an internet connection over time and compares connections."""
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 APP_NAME = "ISP Bench"
 APP_ID = "io.github.canela_san.ISPBench"
