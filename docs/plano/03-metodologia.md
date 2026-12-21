@@ -53,7 +53,7 @@ Todas as sondas são implementadas em Python, dentro do projeto, sem chamar `pin
 
 | Sonda | Mede | Linux | Windows | Precisa de administrador? |
 |---|---|---|---|---|
-| **ICMP (ping)** | latência e perda clássicas | socket ICMP sem privilégio (`icmplib`); depende de `net.ipv4.ping_group_range`, já liberado por padrão no Debian e Ubuntu com systemd | API `IcmpSendEcho2` do sistema, via `ctypes` | não |
+| **ICMP (ping)** | latência e perda clássicas | socket ICMP sem privilégio (`icmplib`); depende de `net.ipv4.ping_group_range`, liberado por padrão no Debian 13 e pelo `.deb` do app no Ubuntu ([ADR 0010](../adr/0010-icmp-proprio.md)) | API `IcmpSendEcho2` do sistema, via `ctypes` | não |
 | **TCP connect** | tempo para abrir uma conexão (≈ 1 ida e volta); funciona com destinos que bloqueiam ping | `asyncio` | `asyncio` | não |
 | **DNS** | tempo de resposta do resolvedor | `dnspython` | `dnspython` | não |
 | **HTTPS** | tempo até o primeiro byte, incluindo TLS | `httpx` | `httpx` | não |

@@ -62,7 +62,7 @@ A lista completa, com os endereços e as sondas de cada destino, fica no catálo
 
 A nota de bufferbloat vai de A a F: A abaixo de 5 ms, B abaixo de 30, C abaixo de 60, D abaixo de 200 e F acima.
 
-O teste de velocidade usa a Cloudflare. O app também sabe usar o NDT7 do M-Lab, que é aberto e usado em pesquisa, mas o M-Lab publica cada resultado junto com o IP de quem testou. Por isso ele só roda depois que você concorda com isso.
+O teste de velocidade usa a Cloudflare. O app também sabe usar o NDT7 do M-Lab, que é aberto e usado em pesquisa, mas o M-Lab publica cada resultado junto com o IP de quem testou. Por isso ele só roda depois que você concorda com isso. O NDT7 usa uma conexão só, então costuma dar um número menor que o da Cloudflare, que usa 6: compare medições feitas com o mesmo provedor.
 
 ## O que o app observa
 
@@ -106,7 +106,7 @@ O app diz, para cada uso, se a conexão está **Ótima**, **Boa**, **Regular** o
 
 ## Diagnóstico guiado
 
-O botão **Está lento agora?** faz uma medição rápida e procura onde está o problema, trecho por trecho: o computador, o roteador, a operadora, a internet e o DNS. As perguntas seguem esta ordem, e a primeira que responder "sim" dá o diagnóstico (versão 1, `src/ispbench/analysis/diagnosis.py`):
+O botão **Está lento agora?** faz uma medição rápida e procura onde está o problema, trecho por trecho: o computador, o roteador, a operadora, a internet e o DNS. As perguntas seguem esta ordem, e a primeira que responder "sim" dá o diagnóstico (versão 2, `src/ispbench/analysis/diagnosis.py`):
 
 1. **Sem conexão:** nenhum servidor respondeu durante o teste.
 2. **Outros programas usando a internet:** o tráfego do computador passou bastante do que o teste gerou. Os números ficam mais baixos do que a conexão consegue, e o diagnóstico pede para pausar downloads e repetir.
@@ -117,7 +117,8 @@ O botão **Está lento agora?** faz uma medição rápida e procura onde está o
 7. **Bufferbloat:** a latência sobe 60 ms ou mais com a rede ocupada (nota D ou pior).
 8. **DNS:** o DNS da rede leva 100 ms ou mais para responder e é pelo menos 50 ms mais lento que um DNS público.
 9. **Abaixo do plano:** latência e perda normais, mas o download ficou abaixo de 50% do plano.
-10. **Nada encontrado:** "agora a conexão está boa", com a sugestão de medir em outros horários se a lentidão voltar.
+10. **Teste de velocidade que falhou:** o resto está normal, mas o servidor do teste não respondeu ou recusou. O diagnóstico diz que falta parte da resposta, em vez de dizer que está tudo bem.
+11. **Nada encontrado:** "agora a conexão está boa", com a sugestão de medir em outros horários se a lentidão voltar.
 
 Cada diagnóstico mostra os números que o justificam e diz o que fazer, na ordem em que vale tentar. Uma medição só vê aquele momento; para um problema que vai e volta, o caminho são várias medições ao longo da semana.
 

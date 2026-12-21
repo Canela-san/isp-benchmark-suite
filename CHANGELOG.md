@@ -4,6 +4,29 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+### Corrigido
+
+- Listas ilegíveis no tema claro: os itens do seletor de cenário e da duração do teste apareciam em branco sobre branco. Um teste agora mede o contraste de todos os textos e listas na tela, nos dois temas.
+- "Igual ao sistema" não reconhecia o tema escuro em desktops que o Qt não conhece, como o COSMIC. O app também passa a acompanhar a troca de tema do sistema enquanto está aberto e usa a janela de arquivos do próprio sistema.
+- Uma medição com o teste de velocidade que falhou dizia "Sua conexão está boa para tudo" e dava nota A de bufferbloat. Agora o app diz o que faltou, por quê, e o que fazer.
+- NDT7 do M-Lab no perfil Padrão: a autorização vencia antes do teste, que falhava com HTTP 401. E a velocidade saía em degraus, com a mediana longe do valor real nas conexões mais lentas.
+- A média da velocidade somava bytes recebidos depois do fim do teste.
+- Ping e rota no Ubuntu, Pop!_OS e Mint: o sistema não deixa programas comuns enviarem ping, e o `.deb` agora libera isso (só o *echo*; veja o [ADR 0010](docs/adr/0010-icmp-proprio.md)).
+- Rolar a página com o mouse sobre uma lista ou um campo de velocidade trocava o valor, até do idioma.
+- O campo de velocidade do plano não aceitava digitação depois de um clique.
+- "Testar de novo" mede o cenário da medição aberta, e não o que estiver ativo.
+- Quando uma medição termina, o app não tira mais você da tela em que está: avisa na barra lateral. A nota que você estava escrevendo não se perde.
+- Trocar o tema ou o idioma durante uma medição passa a valer quando ela termina, como o aviso prometia.
+- "Gerar relatório" com um cenário arquivado selecionado não fazia nada.
+- Medições feitas pela linha de comando aparecem no app aberto sem precisar reabrir.
+- Abrir a pasta dos dados e o relatório passa a usar as bibliotecas do sistema, e não as do pacote.
+- Menus de copiar e colar em português.
+- Visual: setas nas listas, campos numéricos sem rabiscos, selos arredondados, colunas alinhadas, datas e tempos legíveis nos gráficos, avisos e confirmações no estilo do app.
+
+### Mudado
+
+- Testes em paralelo: a suíte caiu de 110 s para cerca de 30 s. Os pacotes só são montados quando o empacotamento muda ou numa release.
+
 ## [0.2.0] - 2026-12-20
 
 A medição de verdade, a análise e o aplicativo completo: o ISP Bench mede a internet, compara cenários, diz onde está o problema e gera relatórios, pela janela ou pela linha de comando.

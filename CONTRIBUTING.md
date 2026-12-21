@@ -16,7 +16,7 @@ No Linux, os testes da interface rodam sem tela (`QT_QPA_PLATFORM=offscreen`) e 
 
 ## Verificações
 
-`scripts/check.sh` roda tudo o que a CI roda:
+`scripts/check.sh` roda tudo o que a CI roda, tudo ao mesmo tempo (cerca de 40 s). Só os testes: `uv run pytest -n 6`.
 
 | Ferramenta | Para quê |
 |---|---|
@@ -53,7 +53,9 @@ Para testar o `.deb` num sistema limpo:
 docker run --rm -v "$PWD/packaging/linux:/p:ro" -v "$PWD/../deb:/deb:ro" debian:13 /p/test_in_container.sh deb /deb/ispbench_0.1.0_amd64.deb
 ```
 
-Os pacotes do Windows só saem no Windows: o MSIX da Store (`packaging/windows/msix.py`) e o instalador da release (`packaging/windows/setup.py`, com o [Inno Setup](https://jrsoftware.org/isinfo.php)). A cada mudança, a CI constrói os dois, instala, roda e remove.
+Para rodar todas as conferências do `.deb` ao mesmo tempo, como a CI: `packaging/linux/check.sh NOVO.deb ANTIGO.deb`.
+
+Os pacotes do Windows só saem no Windows: o MSIX da Store (`packaging/windows/msix.py`) e o instalador da release (`packaging/windows/setup.py`, com o [Inno Setup](https://jrsoftware.org/isinfo.php)). Quando o empacotamento muda e a cada release, a CI constrói, instala, roda e remove; o MSIX só entra nas releases.
 
 ## Lançar uma versão
 

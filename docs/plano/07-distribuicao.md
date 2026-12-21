@@ -54,7 +54,7 @@ sudo apt update
 sudo apt install ispbench
 ```
 
-**Testes do pacote no CI:** instalar o `.deb` em contêineres limpos de Debian 12, Debian 13, Ubuntu 24.04 e Ubuntu 26.04, rodar `ispbench --version`, `ispbench doctor` e abrir a interface em modo *offscreen*. Rodar o `lintian` e não ter erros.
+**Testes do pacote no CI:** instalar o `.deb` no sistema mais antigo e no mais novo que o app aceita (Ubuntu 22.04 e Debian 13), em contêineres limpos e ao mesmo tempo (`packaging/linux/check.sh`), rodar `ispbench --version`, `ispbench doctor` e abrir a interface em modo *offscreen*. Rodar o `lintian` e não ter erros.
 
 ## 7.3 Linux: caminho para o Debian oficial
 
@@ -114,7 +114,7 @@ flowchart LR
     T["tag v1.2.0"] --> CI["testes Linux + Windows"]
     CI --> BL["build Linux<br/>PyInstaller + dpkg-deb"]
     CI --> BW["build Windows<br/>PyInstaller + MSIX"]
-    BL --> SL["teste de instalação<br/>Debian 12/13, Ubuntu 24.04/26.04"]
+    BL --> SL["teste de instalação<br/>Ubuntu 22.04 e Debian 13"]
     BW --> SW["WACK + instalação<br/>em Windows limpo"]
     SL --> GH["GitHub Release<br/>.deb, MSIX, checksums, SBOM"]
     SW --> GH

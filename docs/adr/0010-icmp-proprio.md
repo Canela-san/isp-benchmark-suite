@@ -18,7 +18,7 @@ O ping é a sonda principal (capítulo 3 do plano). Ele precisa funcionar sem ad
 
 Código próprio em `src/ispbench/probes/`:
 
-- **Linux:** socket ICMP sem privilégio (`SOCK_DGRAM` com `IPPROTO_ICMP`), liberado por `net.ipv4.ping_group_range` nas distribuições atendidas. O horário de chegada vem do kernel (`SO_TIMESTAMPNS`), e as mensagens "tempo esgotado" da rota chegam pela fila de erros (`IP_RECVERR` e `MSG_ERRQUEUE`).
+- **Linux:** socket ICMP sem privilégio (`SOCK_DGRAM` com `IPPROTO_ICMP`), liberado por `net.ipv4.ping_group_range`. O Debian 13 e o Fedora já vêm assim. O Ubuntu e os sistemas baseados nele não, então o `.deb` instala `/usr/lib/sysctl.d/60-ispbench-ping.conf` com essa mesma linha. Ela só permite o *echo* do ping, e quem administra o computador pode mudar a escolha com um arquivo do mesmo nome em `/etc/sysctl.d`. O horário de chegada vem do kernel (`SO_TIMESTAMPNS`), e as mensagens "tempo esgotado" da rota chegam pela fila de erros (`IP_RECVERR` e `MSG_ERRQUEUE`).
 - **Windows:** `IcmpSendEcho2` e `Icmp6SendEcho2` da `iphlpapi.dll`, que não pedem administrador, por `ctypes`.
 
 Sem ICMP (um Linux com `ping_group_range` fechado, por exemplo), a medição usa TCP e marca isso; o `ispbench doctor` explica como liberar.
