@@ -72,9 +72,11 @@ def unreadable(root: QWidget) -> list[str]:
         text = widget.text().strip()
         if not text or not widget.isEnabled() or widget.width() < 4:
             continue
-        # A strip in the middle is enough, and keeps the test quick.
+        # A strip across the middle, where the text is even in a tall cell, keeps the test quick.
         corner = widget.mapTo(root, QPoint(0, 0))
-        area = QRect(corner.x(), corner.y(), min(widget.width(), 150), min(widget.height(), 40))
+        height = min(widget.height(), 40)
+        top = corner.y() + (widget.height() - height) // 2
+        area = QRect(corner.x(), top, min(widget.width(), 150), height)
         value = contrast(image, QRect(area.topLeft() * scale, area.size() * scale))
         if value < READABLE:
             found.append(f"{text[:40]!r}: {value:.1f}")
@@ -114,7 +116,7 @@ def test_every_text_can_be_read(
 ) -> None:
     window = MainWindow(themed)
     qtbot.addWidget(window)
-    window.resize(1240, 820)
+    window.resize(window.minimumSize())  # where texts wrap the most
     window.show()
     problems = [f"sidebar: {p}" for p in unreadable_lists(window)]
     for key in ("home", "scenarios", "history", "compare", "settings"):
