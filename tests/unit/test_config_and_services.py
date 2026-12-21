@@ -136,6 +136,11 @@ def test_summary_sentence() -> None:
     sentence = services.summary_sentence([verdict(0, Level.GREAT), verdict(3, Level.FAIR)])
     assert sentence == "Sua conexão está boa para quase tudo, exceto jogos online."
     assert "faltaram dados" in services.summary_sentence([verdict(0, None)])
+    # What nobody measured is said, never vouched for.
+    partial = services.summary_sentence([verdict(0, Level.GREAT), verdict(1, None)])
+    assert "para tudo" not in partial
+    assert "boa para navegação" in partial
+    assert "Faltaram dados para avaliar vídeo em 4K" in partial
 
 
 def test_scenario_infos_and_notes(db: Database) -> None:

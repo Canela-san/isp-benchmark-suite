@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 
 import pytest
@@ -23,13 +24,14 @@ from ispbench.domain import (
 from ispbench.domain import flags as run_flags
 from ispbench.runner.core import Runner
 from ispbench.runner.profiles import PROFILES, ProfileSpec
-from ispbench.simnet import SimConfig, SimNetwork
+from ispbench.simnet import SimConfig, SimNetwork, SimSpeed
 from ispbench.storage import Database
 from ispbench.targets import GATEWAY, ISP_EDGE
+from ispbench.throughput import ProviderUnavailableError, ServerInfo
 from tests.factories import make_scenario
 
 QUICK = PROFILES[Profile.QUICK].scaled(0.05)
-STANDARD = PROFILES[Profile.STANDARD].scaled(0.03)
+STANDARD = PROFILES[Profile.STANDARD].scaled(0.02)
 
 
 def measure(
@@ -178,3 +180,45 @@ def test_cancelled_run_is_saved() -> None:
     asyncio.run(scenario())
     assert len(saved) == 1
     assert saved[0].run.status is RunStatus.CANCELLED
+
+
+class ExpiringSpeed(SimSpeed):
+    """Like M-Lab: the address it gives stops working a little later."""
+
+    prepared_for_s = 0.1
+
+    def __init__(self, network: SimNetwork) -> None:
+        super().__init__(network)
+        self.asked: list[float] = []
+
+    async def prepare(self) -> ServerInfo:
+        self.asked.append(time.monotonic())
+        return await super().prepare()
+
+    async def transfer(self, *args: Any) -> None:
+        if time.monotonic() - self.asked[-1] > self.prepared_for_s:
+            raise ProviderUnavailableError("HTTP 401")
+        await super().transfer(*args)
+
+
+def test_an_expired_speed_server_is_asked_again() -> None:
+    """The standard profile measures latency for minutes before the speed test: by then M-Lab
+    answered 401 and the run ended without a speed (seen in a real run)."""
+    network = SimNetwork(SimConfig())
+    toolkit = network.toolkit()
+    speed = ExpiringSpeed(network)
+    toolkit.speed = speed
+    runner = Runner(toolkit, QUICK, make_scenario(), local_tz="America/Sao_Paulo")
+    bundle = asyncio.run(runner.run())
+    assert len(speed.asked) >= 2
+    assert [t.status for t in bundle.throughput] == [ResultStatus.OK, ResultStatus.OK]
+    assert bundle.run.status is RunStatus.OK
+
+
+def test_no_speed_means_no_bufferbloat_grade() -> None:
+    """Probes "under load" without a load measured an idle connection, and graded it A."""
+    bundle = measure(SimConfig(speed_available=False))
+    metrics = run_metrics(bundle)
+    assert metrics.download_mbps is None
+    assert metrics.bufferbloat_ms is None
+    assert metrics.bufferbloat_grade is None

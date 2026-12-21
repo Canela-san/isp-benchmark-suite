@@ -17,11 +17,12 @@ from enum import StrEnum
 
 from ispbench import textfmt
 from ispbench.analysis.metrics import RunMetrics
-from ispbench.domain import Medium, RunBundle, RunStatus
+from ispbench.domain import Medium, ResultStatus, RunBundle, RunStatus
 from ispbench.domain import flags as run_flags
 from ispbench.i18n import N_, tr
 
-VERSION = 1
+VERSION = 2
+"""2: a run whose speed test failed is no longer called good."""
 
 WIFI_WEAK_DBM = -70.0
 """Below this the signal is weak for most homes (between -67 and -70 dBm, by the usual guides)."""
@@ -52,6 +53,7 @@ class Culprit(StrEnum):
     BUFFERBLOAT = "bufferbloat"
     DNS = "dns"
     BELOW_PLAN = "below_plan"
+    NO_SPEED = "no_speed"
     NONE = "none"
 
 
@@ -312,6 +314,26 @@ def diagnose(
                 _ev(N_("Plano"), textfmt.mbps(plan_down_mbps)),
             ),
             sure=not wifi,
+        )
+
+    if any(t.status is ResultStatus.FAILED for t in bundle.throughput) and m.download_mbps is None:
+        return Diagnosis(
+            Culprit.NO_SPEED,
+            tr("O teste de velocidade falhou, então falta parte da resposta."),
+            tr(
+                "A resposta e a perda até a internet estão normais, mas o servidor do teste de "
+                "velocidade não respondeu ou recusou o teste. Isso costuma ser do servidor, não "
+                "da sua internet."
+            ),
+            (
+                tr("Teste de novo."),
+                tr("Se falhar outra vez, troque quem mede a velocidade em Configurações."),
+            ),
+            (
+                _ev(N_("Latência"), textfmt.ms(m.latency_ms)),
+                _ev(N_("Perda"), textfmt.pct(m.loss_pct)),
+            ),
+            sure=True,
         )
 
     return Diagnosis(

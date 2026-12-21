@@ -294,6 +294,7 @@ class SimSpeed:
     name = "simulated"
     kind = ThroughputKind.INTERNET
     max_streams: int | None = None
+    prepared_for_s: float | None = None
 
     def __init__(self, network: SimNetwork) -> None:
         self.network = network

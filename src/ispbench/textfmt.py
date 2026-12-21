@@ -6,7 +6,7 @@ Shared by the command line, the reports and the app. An absent value is a dash, 
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from ispbench.i18n import language, tr, trn
 
@@ -74,7 +74,7 @@ def when(moment: datetime, *, year: bool = False) -> str:
     return _strftime(moment, pattern)
 
 
-def day(moment: datetime) -> str:
+def day(moment: date) -> str:
     """``17/12`` or ``17 Dec``."""
     return _strftime(moment, tr("%d/%m"))
 
@@ -86,7 +86,7 @@ def clock(moment: datetime) -> str:
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
-def _strftime(moment: datetime, pattern: str) -> str:
+def _strftime(moment: date, pattern: str) -> str:
     # %b follows the C library's locale; the month names are written here instead, so the text
     # does not depend on how the system is set up.
     return moment.strftime(pattern.replace("%b", _MONTHS[moment.month - 1]))

@@ -144,6 +144,7 @@ class Runner:
         self._events: list[RunEvent] = []
         self._flags: set[str] = set()
         self._server: ServerInfo | None = None
+        self._server_at = 0.0
         self._idle_plans: list[SeriesPlan] = []
         self._load_plans: list[SeriesPlan] = []
         self._dns_plans: list[SeriesPlan] = []
@@ -392,8 +393,17 @@ class Runner:
         assert self.kit.speed is not None  # noqa: S101 - guarded by the caller
         try:
             self._server = await self.kit.speed.prepare()
+            self._server_at = time.monotonic()
         except ProviderUnavailableError as exc:
             self._warn("speed_provider", str(exc))
+
+    async def _refresh_server(self) -> None:
+        """Before each transfer: prepare again if the first answer expired, or never came."""
+        assert self.kit.speed is not None  # noqa: S101 - guarded by the caller
+        lasts = self.kit.speed.prepared_for_s
+        expired = lasts is not None and time.monotonic() - self._server_at > lasts
+        if self._server is None or expired:
+            await self._prepare_server()
 
     async def _resolve_targets(self) -> dict[tuple[str, int], list[str]]:
         targets = list(self.kit.catalog.enabled)
@@ -544,6 +554,7 @@ class Runner:
             return
         for direction in (Direction.DOWNLOAD, Direction.UPLOAD):
             self._emit("phase_started", phase=str(direction))
+            await self._refresh_server()
             if self._server is None:
                 self._tests.append(
                     ThroughputTest(

@@ -79,18 +79,42 @@ def nat_type(bundles: Sequence[RunBundle]) -> str | None:
 
 
 def summary_sentence(found: Sequence[Verdict]) -> str:
-    """``Sua conexão está boa para tudo.`` or ``... exceto jogos online.``"""
+    return " ".join(part for part in summary_parts(found) if part)
+
+
+def summary_parts(found: Sequence[Verdict]) -> tuple[str, str]:
+    """The headline (``Sua conexão está boa para tudo.``, ``... exceto jogos online.``) and, when
+    some use could not be rated, which."""
     rated = [v for v in found if v.level is not None]
     if not rated:
-        return tr("Não deu para avaliar esta conexão: faltaram dados.")
+        return tr("Não deu para avaliar esta conexão: faltaram dados."), ""
     weak = [v for v in rated if v.level is not None and v.level <= Level.FAIR]
-    if not weak:
-        return tr("Sua conexão está boa para tudo.")
+    unrated = [v for v in found if v.level is None]
     if len(weak) == len(rated):
-        return tr("Sua conexão está fraca para todos os usos.")
-    names = [tr(v.rule.label).lower() for v in weak]
-    joined = names[0] if len(names) == 1 else ", ".join(names[:-1]) + tr(" e ") + names[-1]
-    return tr("Sua conexão está boa para quase tudo, exceto {uses}.").format(uses=joined)
+        sentence = (
+            tr("Sua conexão está fraca para todos os usos.")
+            if not unrated
+            else tr("Sua conexão está fraca para o que deu para avaliar.")
+        )
+    elif weak:
+        sentence = tr("Sua conexão está boa para quase tudo, exceto {uses}.").format(
+            uses=_joined(weak)
+        )
+    elif unrated:
+        # "Good for everything" would vouch for uses nobody measured.
+        sentence = tr("Sua conexão está boa para {uses}.").format(uses=_joined(rated))
+    else:
+        sentence = tr("Sua conexão está boa para tudo.")
+    missing = ""
+    if unrated:
+        missing = tr("Faltaram dados para avaliar {uses}.").format(uses=_joined(unrated))
+    return sentence, missing
+
+
+def _joined(found: Sequence[Verdict]) -> str:
+    names = [tr(v.rule.label) for v in found]
+    names = [n[0].lower() + n[1:] for n in names]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + tr(" e ") + names[-1]
 
 
 def plan_share(value: float | None, plan: float | None) -> float | None:

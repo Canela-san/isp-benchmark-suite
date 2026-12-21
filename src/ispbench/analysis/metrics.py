@@ -167,8 +167,10 @@ def run_metrics(bundle: RunBundle) -> RunMetrics:
     edge = _pick(series, ISP_EDGE)
     games = next((found for target in GAMES if (found := _pick(series, target))), [])
     load_idle = _pick(series, LOAD_TARGET)
-    loaded_dl = _pick(series, LOAD_TARGET, phases=(Phase.DOWNLOAD,))
-    loaded_ul = _pick(series, LOAD_TARGET, phases=(Phase.UPLOAD,))
+    # Without a transfer there was no load: those probes measured an idle connection, and
+    # counting them would grade the bufferbloat "A" exactly when nothing is known about it.
+    loaded_dl = _pick(series, LOAD_TARGET, phases=(Phase.DOWNLOAD,)) if down is not None else []
+    loaded_ul = _pick(series, LOAD_TARGET, phases=(Phase.UPLOAD,)) if up is not None else []
     idle_ms = _median_of([_rtt(s) for s in load_idle])
     dl_ms = _median_of([_rtt(s) for s in loaded_dl])
     ul_ms = _median_of([_rtt(s) for s in loaded_ul])

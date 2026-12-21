@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 from typing import Any
 
 import httpx
@@ -27,12 +28,30 @@ SUBPROTOCOL = "net.measurementlab.ndt.v7"
 _MIN_MESSAGE = 1 << 13
 _MAX_MESSAGE = 1 << 24
 _MAX_SCALED = 1 << 20
+_MESSAGE_S = 0.025
+"""An upload message is counted when it leaves, so it may not last longer than a small part of a
+250 ms sample: a 1 MiB message at 25 Mbps takes 0.3 s and would read as 0, 33, 0, 33 Mbps."""
+TOKEN_S = 30.0
+"""The addresses M-Lab gives carry a short-lived token; past it the server answers 401."""
+
+
+class _CountingConnection(ClientConnection):
+    """Counts bytes as they arrive. A message only exists when its last byte does, and M-Lab's
+    grow to 1 MiB: counting messages turns a steady connection into steps."""
+
+    counter: ByteCounter | None = None
+
+    def data_received(self, data: bytes) -> None:
+        if self.counter is not None:
+            self.counter.add(len(data))
+        super().data_received(data)
 
 
 class Ndt7Speed:
     name = "ndt7"
     kind = ThroughputKind.INTERNET
     max_streams: int | None = 1
+    prepared_for_s: float | None = TOKEN_S
 
     def __init__(self, locate_url: str = LOCATE_URL) -> None:
         self._locate_url = locate_url
@@ -83,6 +102,8 @@ class Ndt7Speed:
             max_size=_MAX_MESSAGE,
             user_agent_header=f"ispbench/{__version__}",
             open_timeout=10,
+            compression=None,  # the data is random: compressing it only costs time
+            create_connection=_CountingConnection,
         ) as socket:
             if direction is Direction.DOWNLOAD:
                 await _download(socket, counter, stop)
@@ -91,10 +112,10 @@ class Ndt7Speed:
 
 
 async def _download(socket: ClientConnection, counter: ByteCounter, stop: asyncio.Event) -> None:
+    assert isinstance(socket, _CountingConnection)  # noqa: S101 - create_connection above
+    socket.counter = counter
     try:
-        async for message in socket:
-            if isinstance(message, bytes):
-                counter.add(len(message))
+        async for _ in socket:
             if stop.is_set():
                 return
     except websockets.ConnectionClosed:
@@ -105,13 +126,18 @@ async def _upload(socket: ClientConnection, counter: ByteCounter, stop: asyncio.
     size = _MIN_MESSAGE
     block = os.urandom(_MAX_SCALED)
     reader = asyncio.create_task(_drain(socket))
+    start = time.perf_counter()
     try:
         while not stop.is_set():
             await socket.send(block[:size])
             counter.add(size)
-            # The specification grows messages as the transfer goes, up to 1 MiB.
-            if size < _MAX_SCALED and counter.total >= 16 * size:
+            # The specification grows messages as the transfer goes, up to 1 MiB; here only
+            # while the connection is fast enough for the next size.
+            speed = counter.total / (time.perf_counter() - start)
+            if size < _MAX_SCALED and counter.total >= 16 * size and speed * _MESSAGE_S > 2 * size:
                 size *= 2
+            elif size > _MIN_MESSAGE and speed * _MESSAGE_S < size / 2:
+                size //= 2  # the first bytes only filled the system's buffers
     except websockets.ConnectionClosed:
         return
     finally:

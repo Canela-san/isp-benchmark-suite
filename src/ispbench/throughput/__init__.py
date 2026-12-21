@@ -51,6 +51,10 @@ class ThroughputProvider(Protocol):
     max_streams: int | None
     """How many connections the provider can use; ``None`` when it takes as many as asked."""
 
+    prepared_for_s: float | None
+    """For how long what ``prepare`` returned can be used; ``None`` when it does not expire. The
+    runner prepares again when the speed test comes later than that."""
+
     async def prepare(self) -> ServerInfo: ...
 
     async def transfer(
@@ -130,7 +134,8 @@ async def speed_test(
         except Exception as exc:
             counter.errors.append(_reason(exc))
     end_ns = last_ns
-    measured_bytes = counter.total - (warm_bytes or 0)
+    # Up to the last sample: closing the connection still brings bytes, and time stopped there.
+    measured_bytes = last_bytes - (warm_bytes or 0)
     measured_s = (end_ns - warm_ns) / 1e9 if warm_bytes is not None else 0.0
     summary = summarize_throughput(measured, measured_bytes=measured_bytes, measured_s=measured_s)
     ok = counter.total > 0 and summary.mbps_p50 is not None
