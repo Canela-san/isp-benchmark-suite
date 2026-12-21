@@ -10,8 +10,11 @@ blindness; every mark also has its own symbol and word, so color is never the on
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPalette
+from PySide6.QtWidgets import QApplication
 
 from ispbench.analysis.verdicts import Level
 
@@ -24,6 +27,8 @@ class Tokens:
     surface_alt: str
     """Inputs, table headers and quiet blocks inside a card."""
     border: str
+    outline: str
+    """Around what the person types in, picks or ticks: stronger than a card's border."""
     text: str
     text_muted: str
     accent: str
@@ -50,6 +55,7 @@ LIGHT = Tokens(
     surface="#FFFFFF",
     surface_alt="#EEF0F4",
     border="#E1E5EC",
+    outline="#A3ACBD",
     text="#18223A",
     text_muted="#4A5468",
     accent="#FFC21A",
@@ -75,6 +81,7 @@ DARK = Tokens(
     surface="#18223A",
     surface_alt="#1F2A45",
     border="#2C3854",
+    outline="#55618A",
     text="#F6F7F9",
     text_muted="#C9CFDB",
     accent="#FFC21A",
@@ -121,6 +128,9 @@ def scenario_color(color: str | None, index: int = 0) -> str:
     return color or SCENARIO_COLORS[index % len(SCENARIO_COLORS)]
 
 
+CHECK_ICON = (Path(__file__).parent / "resources" / "icons" / "check.svg").as_posix()
+
+
 def palette(t: Tokens) -> QPalette:
     """The colors Qt itself paints with (radio buttons, check boxes, scroll bars, tooltips,
     text selection): without it the dark theme would show light-theme controls."""
@@ -158,6 +168,35 @@ def palette(t: Tokens) -> QPalette:
     return colors
 
 
+_current: list[Tokens] = [LIGHT]
+
+
+def current() -> Tokens:
+    """The theme on screen, for what is not built with a context (the dialogs)."""
+    return _current[0]
+
+
+def system_is_dark(app: QApplication) -> bool:
+    """What the desktop uses, whatever this app was told to look like."""
+    hints = app.styleHints()
+    hints.unsetColorScheme()
+    return hints.colorScheme() is Qt.ColorScheme.Dark
+
+
+def apply(app: QApplication, t: Tokens, *, follow_system: bool = False) -> None:
+    """Everything that carries color, together: Qt's own scheme (window frame, native parts), the
+    palette and the style sheet. With ``follow_system`` Qt's scheme stays the desktop's, so a
+    change there is still announced."""
+    _current[0] = t
+    hints = app.styleHints()
+    if follow_system:
+        hints.unsetColorScheme()
+    else:
+        hints.setColorScheme(Qt.ColorScheme.Dark if t.dark else Qt.ColorScheme.Light)
+    app.setPalette(palette(t))
+    app.setStyleSheet(stylesheet(t))
+
+
 def stylesheet(t: Tokens) -> str:
     s = TYPE_SCALE
     return f"""
@@ -170,9 +209,8 @@ def stylesheet(t: Tokens) -> str:
     QToolTip {{
         background: {t.sidebar};
         color: {t.sidebar_text};
-        border: none;
+        border: 1px solid {t.sidebar_muted};
         padding: 6px 8px;
-        border-radius: 6px;
     }}
 
     /* text roles */
@@ -189,8 +227,8 @@ def stylesheet(t: Tokens) -> str:
     QLabel[role="error"] {{ color: {t.error}; }}
     QLabel[role="pill"] {{
         background: {t.surface_alt};
-        border-radius: 10px;
-        padding: 2px 10px;
+        border-radius: 9px;
+        padding: 3px 10px;
         font-size: {s["small"]}px;
         font-weight: 600;
         color: {t.text_muted};
@@ -198,8 +236,8 @@ def stylesheet(t: Tokens) -> str:
     QLabel[role="pill-accent"] {{
         background: {t.accent};
         color: {t.accent_text};
-        border-radius: 10px;
-        padding: 2px 10px;
+        border-radius: 9px;
+        padding: 3px 10px;
         font-size: {s["small"]}px;
         font-weight: 700;
     }}
@@ -232,9 +270,9 @@ def stylesheet(t: Tokens) -> str:
     QFrame[role="line"] {{ background: {t.border}; max-height: 1px; border: none; }}
 
     /* sidebar */
-    QFrame#sidebar {{ background: {t.sidebar}; border: none; }}
-    QFrame#sidebar QLabel {{ color: {t.sidebar_text}; }}
-    QFrame#sidebar QLabel[role="small"] {{ color: {t.sidebar_muted}; }}
+    QFrame#appSidebar {{ background: {t.sidebar}; border: none; }}
+    QFrame#appSidebar QLabel {{ color: {t.sidebar_text}; }}
+    QFrame#appSidebar QLabel[role="small"] {{ color: {t.sidebar_muted}; }}
     QToolButton[nav="true"] {{
         background: transparent;
         color: {t.sidebar_text};
@@ -252,20 +290,15 @@ def stylesheet(t: Tokens) -> str:
         color: {t.accent_text};
         font-weight: 700;
     }}
-    QComboBox#scenarioSwitch {{
+    QComboBox[onDark="true"] {{
         background: {t.sidebar_hover};
         color: {t.sidebar_text};
         border: 1px solid {t.sidebar_hover};
         border-radius: 10px;
         padding: 7px 10px;
     }}
-    QComboBox#scenarioSwitch:focus {{ border: 2px solid {t.accent}; }}
-    QComboBox#scenarioSwitch QAbstractItemView {{
-        background: {t.surface};
-        color: {t.text};
-        selection-background-color: {t.selection};
-        selection-color: {t.text};
-    }}
+    QComboBox[onDark="true"]:hover {{ border-color: {t.sidebar_muted}; }}
+    QComboBox[onDark="true"]:focus {{ border: 1px solid {t.accent}; }}
 
     /* buttons */
     QPushButton {{
@@ -338,7 +371,7 @@ def stylesheet(t: Tokens) -> str:
     QLineEdit, QPlainTextEdit, QComboBox, QDoubleSpinBox, QSpinBox {{
         background: {t.surface};
         color: {t.text};
-        border: 1px solid {t.border};
+        border: 1px solid {t.outline};
         border-radius: 8px;
         padding: 7px 10px;
         selection-background-color: {t.selection};
@@ -347,16 +380,32 @@ def stylesheet(t: Tokens) -> str:
     QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QDoubleSpinBox:focus,
     QSpinBox:focus {{
         border: 2px solid {t.text};
+        padding: 6px 9px;
     }}
+    QLineEdit:disabled, QPlainTextEdit:disabled, QComboBox:disabled, QDoubleSpinBox:disabled {{
+        color: {t.text_muted}; background: {t.surface_alt};
+    }}
+    /* The open list: Qt's menu-like popup ignores these colors, the list one follows them. */
+    QComboBox {{ combobox-popup: 0; }}
+    QComboBox::drop-down {{ border: none; width: 26px; }}
+    QComboBox::down-arrow {{ image: none; }}
     QComboBox QAbstractItemView {{
         background: {t.surface};
         color: {t.text};
-        border: 1px solid {t.border};
-        selection-background-color: {t.selection};
-        selection-color: {t.text};
+        border: 1px solid {t.outline};
+        border-radius: 0;
         padding: 4px;
+        outline: none;
     }}
-    QComboBox::drop-down {{ border: none; width: 22px; }}
+    QComboBox QAbstractItemView::item {{
+        color: {t.text};
+        padding: 7px 8px;
+        border-radius: 6px;
+    }}
+    QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selected {{
+        background: {t.selection};
+        color: {t.text};
+    }}
     QRadioButton, QCheckBox {{ spacing: 8px; }}
     QRadioButton::indicator {{
         width: 12px; height: 12px; border-radius: 8px;
@@ -366,6 +415,13 @@ def stylesheet(t: Tokens) -> str:
         width: 6px; height: 6px; border: 5px solid {t.accent}; background: {t.accent_text};
     }}
     QRadioButton::indicator:disabled {{ border-color: {t.border}; }}
+    QCheckBox::indicator {{
+        width: 14px; height: 14px; border-radius: 5px;
+        border: 2px solid {t.text_muted}; background: {t.surface};
+    }}
+    QCheckBox::indicator:checked {{
+        border-color: {t.accent}; background: {t.accent}; image: url("{CHECK_ICON}");
+    }}
     QRadioButton:focus, QCheckBox:focus {{ color: {t.text}; font-weight: 600; }}
 
     /* tables */

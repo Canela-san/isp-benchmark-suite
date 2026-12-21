@@ -34,15 +34,13 @@ def _parse(argv: list[str]) -> argparse.Namespace:
 
 
 def choose_tokens(app: QApplication, settings: Config) -> Tokens:
-    from PySide6.QtCore import Qt
-
-    from ispbench.gui.theme import DARK, LIGHT
+    from ispbench.gui.theme import DARK, LIGHT, system_is_dark
 
     if settings.theme == "dark":
         return DARK
     if settings.theme == "light":
         return LIGHT
-    return DARK if app.styleHints().colorScheme() == Qt.ColorScheme.Dark else LIGHT
+    return DARK if system_is_dark(app) else LIGHT
 
 
 def first_settings() -> Config:
@@ -68,16 +66,16 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtWidgets import QApplication
 
     from ispbench import i18n, paths
-    from ispbench.gui import fonts, icons
+    from ispbench.gui import desktop, dialogs, fonts, icons, theme
     from ispbench.gui.context import AppContext
     from ispbench.gui.main_window import MainWindow
     from ispbench.gui.measure import cli_command
     from ispbench.gui.single_instance import InstanceGuard
-    from ispbench.gui.theme import palette, stylesheet
 
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
+    desktop.use_the_portal()
     app = QApplication([sys.argv[0], *args_list])
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(__version__)
@@ -106,51 +104,67 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = first_settings()
     i18n.set_language(settings.language)
-    tokens = choose_tokens(app, settings)
-    app.setPalette(palette(tokens))
-    app.setStyleSheet(stylesheet(tokens))
-    ctx = AppContext(tokens, settings, paths.database_path())
+    translated_qt = desktop.translate_qt(app, settings.language)
+    ctx = AppContext(choose_tokens(app, settings), settings, paths.database_path())
+    theme.apply(app, ctx.tokens, follow_system=settings.theme == "system")
     state: dict[str, MainWindow] = {}
+    waiting: list[str] = []
 
     def build(geometry: bytes | None = None) -> MainWindow:
         window = MainWindow(ctx)
         window.rebuild_requested.connect(rebuild)
+        window.measurement_over.connect(apply_waiting)
         if geometry:
             window.restoreGeometry(geometry)
         else:
-            window.resize(1240, 820)
+            room = app.primaryScreen().availableGeometry()
+            window.resize(min(1240, room.width() - 40), min(820, room.height() - 60))
         window.show()
         state["window"] = window
         return window
 
     def rebuild(reason: str) -> None:
+        """The colors and texts are part of every widget: a new language or theme is a new
+        window, opened where the old one was."""
         old = state["window"]
         if old.measuring.running:
-            from ispbench.gui import dialogs
-
-            dialogs.inform(
-                old,
-                i18n.tr("A mudança fica para depois"),
-                i18n.tr("Ela aparece quando a medição em andamento terminar."),
-            )
+            waiting[:] = [reason]
+            if reason != "system":
+                dialogs.inform(
+                    old,
+                    i18n.tr("A mudança fica para depois"),
+                    i18n.tr("Ela aparece quando a medição em andamento terminar."),
+                )
             return
         i18n.set_language(ctx.config.language)
+        desktop.translate_qt(app, ctx.config.language)
         ctx.tokens = choose_tokens(app, ctx.config)
-        app.setPalette(palette(ctx.tokens))
-        app.setStyleSheet(stylesheet(ctx.tokens))
         geometry = bytes(old.saveGeometry().data())
-        wizard_step = old.wizard.step if old.wizard is not None else None
         old.hide()
+        theme.apply(app, ctx.tokens, follow_system=ctx.config.theme == "system")
+        build(geometry).take_over(old)
         old.deleteLater()
-        window = build(geometry)
-        if reason == "wizard-language" and wizard_step is not None:
-            window.show_wizard(wizard_step)
-        elif reason in ("language", "theme"):
-            window.show_screen("settings")
+
+    def apply_waiting() -> None:
+        if waiting:
+            rebuild(waiting.pop())
+
+    def system_changed() -> None:
+        """The desktop went from light to dark, or back, and the theme is "Igual ao sistema"."""
+        if ctx.config.theme == "system" and choose_tokens(app, ctx.config) is not ctx.tokens:
+            rebuild("system")
+
+    schemes = QTimer(app)  # after the signal, not inside it: the window is replaced
+    schemes.setSingleShot(True)
+    schemes.timeout.connect(system_changed)
+    app.styleHints().colorSchemeChanged.connect(lambda _: schemes.start(100))
 
     window = build()
 
-    def bring_to_front() -> None:
+    def bring_to_front(activation: str) -> None:
+        # Wayland only lets a window come forward with the token of the click that asked for it.
+        if activation:
+            os.environ["XDG_ACTIVATION_TOKEN"] = activation
         current = state["window"]
         current.setWindowState(
             (current.windowState() & ~Qt.WindowState.WindowMinimized) | Qt.WindowState.WindowActive
@@ -170,7 +184,8 @@ def main(argv: list[str] | None = None) -> int:
             # grab() renders the window: a broken Qt setup fails here, not on a user's screen.
             # A null icon means the SVG plugin did not make it into the package; no family, the
             # font files; Portuguese where English was asked, the translations.
-            # The window measures through the command line beside it in the package.
+            # The window measures through the command line beside it in the package. Qt's own
+            # texts come from a file of its own.
             with i18n.using("en"):
                 translated = i18n.tr("Início") == "Home"
             ok = (
@@ -180,6 +195,7 @@ def main(argv: list[str] | None = None) -> int:
                 and family is not None
                 and translated
                 and Path(cli_command()[0]).is_file()
+                and translated_qt
             )
             result["code"] = 0 if ok else 1
             app.quit()

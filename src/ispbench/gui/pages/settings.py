@@ -8,16 +8,16 @@ import shutil
 from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtWidgets import QButtonGroup, QComboBox, QFileDialog, QRadioButton, QWidget
+from PySide6.QtCore import QStandardPaths, Qt, Signal
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QButtonGroup, QFileDialog, QRadioButton, QWidget
 
 from ispbench import METHOD_VERSION, __version__, paths
 from ispbench.analysis.diagnosis import VERSION as DIAGNOSIS_VERSION
 from ispbench.doctor import Level, Report, run_checks
-from ispbench.gui import dialogs
+from ispbench.gui import desktop, dialogs
 from ispbench.gui.context import AppContext
-from ispbench.gui.widgets import Card, Page, button, column, header, label, row
+from ispbench.gui.widgets import Card, Combo, Page, button, column, header, label, row
 from ispbench.i18n import LANGUAGES, N_, tr
 
 THEMES = (("system", N_("Igual ao sistema")), ("light", N_("Claro")), ("dark", N_("Escuro")))
@@ -74,7 +74,7 @@ class SettingsPage(Page):
     def _general(self) -> Card:
         ctx = self.ctx
         card = self._section(tr("Geral"))
-        language = QComboBox()
+        language = Combo()
         language.setAccessibleName(tr("Idioma"))
         for code, name in LANGUAGES.items():
             language.addItem(name, code)
@@ -85,7 +85,7 @@ class SettingsPage(Page):
             self.language_changed.emit()
 
         language.currentIndexChanged.connect(set_language)
-        theme = QComboBox()
+        theme = Combo()
         theme.setAccessibleName(tr("Tema"))
         for code, name in THEMES:
             theme.addItem(tr(name), code)
@@ -114,7 +114,7 @@ class SettingsPage(Page):
                 None,
                 button(
                     tr("Abrir pasta"),
-                    on_click=lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))),
+                    on_click=lambda: desktop.open_path(folder),
                 ),
             )
         )
@@ -328,6 +328,8 @@ class SettingsPage(Page):
     def _import(self) -> None:
         from ispbench.exchange.ispbench_file import InvalidExportError, import_file
 
+        if self._busy():
+            return
         chosen, _ = QFileDialog.getOpenFileName(
             self, tr("Importar arquivo"), self._documents(), tr("Arquivo do ISP Bench (*.ispbench)")
         )
@@ -359,6 +361,8 @@ class SettingsPage(Page):
     def _import_legacy(self) -> None:
         from ispbench.legacy import import_files
 
+        if self._busy():
+            return
         chosen, _ = QFileDialog.getOpenFileNames(
             self,
             tr("Importar da ferramenta antiga"),
@@ -382,7 +386,20 @@ class SettingsPage(Page):
             text += " " + tr("{n} linhas com erro foram puladas.").format(n=errors)
         dialogs.inform(self, tr("Importado"), text)
 
+    def _busy(self) -> bool:
+        """What replaces or erases data waits for a run that is about to write its own."""
+        if self.ctx.measuring():
+            dialogs.inform(
+                self,
+                tr("Uma medição está em andamento"),
+                tr("Espere ela terminar, ou cancele, e tente de novo."),
+            )
+            return True
+        return False
+
     def _erase(self) -> None:
+        if self._busy():
+            return
         if not dialogs.confirm_typed(
             self,
             tr("Apagar todos os seus dados?"),

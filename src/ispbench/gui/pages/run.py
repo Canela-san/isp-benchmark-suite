@@ -8,7 +8,9 @@ from functools import partial
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
+    QGridLayout,
     QHBoxLayout,
+    QHeaderView,
     QLineEdit,
     QPlainTextEdit,
     QTableWidget,
@@ -20,7 +22,16 @@ from PySide6.QtWidgets import (
 from ispbench import targets, textfmt
 from ispbench.analysis.diagnosis import Culprit, Diagnosis, diagnose
 from ispbench.analysis.metrics import REFERENCES, RunMetrics, run_metrics
-from ispbench.domain import Direction, Medium, Phase, ProbeKind, RunBundle, RunStatus, Scenario
+from ispbench.domain import (
+    Direction,
+    Medium,
+    Phase,
+    ProbeKind,
+    ResultStatus,
+    RunBundle,
+    RunStatus,
+    Scenario,
+)
 from ispbench.domain import flags as run_flags
 from ispbench.gui import charts, dialogs
 from ispbench.gui.context import AppContext
@@ -29,6 +40,7 @@ from ispbench.gui.widgets import (
     MetricTile,
     Page,
     button,
+    column,
     grid,
     header,
     label,
@@ -38,7 +50,7 @@ from ispbench.gui.widgets import (
 )
 from ispbench.i18n import N_, tr
 from ispbench.labels import medium_text
-from ispbench.services import band_text, plan_share, run_verdicts, signal_word, summary_sentence
+from ispbench.services import band_text, plan_share, run_verdicts, signal_word, summary_parts
 
 STATUS_PILLS = {
     RunStatus.PARTIAL: N_("Concluída em parte"),
@@ -52,6 +64,7 @@ PROFILE_NAMES = {
     "legacy": N_("Ferramenta antiga"),
     "lan": N_("Rede local"),
 }
+PROVIDER_NAMES = {"cloudflare": "Cloudflare", "ndt7": "M-Lab"}
 SEGMENT_OF = {
     Culprit.WIFI: 0,
     Culprit.LOCAL_LINK: 0,
@@ -69,6 +82,7 @@ class RunPage(Page):
         super().__init__()
         self.ctx = ctx
         self.run_id: str | None = None
+        self.scenario: Scenario | None = None
         self.mode = "result"
 
     def show_run(self, run_id: str, mode: str = "result") -> bool:
@@ -85,7 +99,7 @@ class RunPage(Page):
         bundle = db.runs.bundle(self.run_id, samples=True)
         if bundle is None:
             return False
-        scenario = db.scenarios.get(bundle.run.scenario_id)
+        scenario = self.scenario = db.scenarios.get(bundle.run.scenario_id)
         metrics = run_metrics(bundle)
         plan = scenario.plan_down_mbps if scenario else None
         found = diagnose(bundle, metrics, plan_down_mbps=plan)
@@ -95,10 +109,12 @@ class RunPage(Page):
             self.add(self._diagnosis(found))
         else:
             verdicts = run_verdicts([metrics], [bundle])
-            summary = label(summary_sentence(verdicts), "h2")
-            summary.setAccessibleName(summary.text())
-            self.add(summary)
-        self.add(self._tiles(metrics, scenario))
+            headline, missing = summary_parts(verdicts)
+            texts = [label(headline, "h2")]
+            if missing:
+                texts.append(label(missing, "lead"))
+            self.add(column(*texts))
+        self.add(self._tiles(metrics, scenario, bundle))
         if self.mode != "diagnosis":
             self.add(self._uses(metrics, bundle))
         self.add(self._path(metrics, found))
@@ -153,15 +169,16 @@ class RunPage(Page):
         layout = header(title, subtitle, *actions)
         if run.status in STATUS_PILLS:
             pill = label(tr(STATUS_PILLS[run.status]), "pill-accent", wrap=False)
-            layout.insertWidget(1, pill, 0, Qt.AlignmentFlag.AlignBottom)
+            layout.insertWidget(1, pill, 0, Qt.AlignmentFlag.AlignVCenter)
         return layout
 
     def _diagnosis(self, found: Diagnosis) -> QWidget:
         t = self.ctx.tokens
         card = Card(margins=(24, 22, 24, 22))
         card.body.setSpacing(10)
-        color = t.ok if found.good else (t.warning if not found.sure else t.error)
-        symbol = "●" if found.good else ("◐" if not found.sure else "○")
+        doubt = not found.sure or found.culprit is Culprit.NO_SPEED
+        color = t.ok if found.good else (t.warning if doubt else t.error)
+        symbol = "●" if found.good else ("◐" if doubt else "○")
         mark = label(f"<span style='color:{color}; font-size:22px'>{symbol}</span>", rich=True)
         headline = label(found.title, "h2")
         headline.setAccessibleName(found.title)
@@ -197,7 +214,7 @@ class RunPage(Page):
             )
         return card
 
-    def _tiles(self, m: RunMetrics, scenario: Scenario | None) -> QWidget:
+    def _tiles(self, m: RunMetrics, scenario: Scenario | None, bundle: RunBundle) -> QWidget:
         t = self.ctx.tokens
         holder = QWidget()
         layout = grid(3, 12)
@@ -205,18 +222,28 @@ class RunPage(Page):
         down_share = plan_share(m.download_mbps, scenario.plan_down_mbps if scenario else None)
         up_share = plan_share(m.upload_mbps, scenario.plan_up_mbps if scenario else None)
         bloat = m.bufferbloat_grade or textfmt.DASH
+
+        def speed_note(direction: Direction, share: float | None) -> str:
+            """The share of the plan, or why there is no number."""
+            if share:
+                return tr("{pct} do plano").format(pct=textfmt.pct(share, 0))
+            tests = [x for x in bundle.throughput if x.direction is direction]
+            if any(x.status is ResultStatus.OK for x in tests):
+                return ""
+            return tr("o teste falhou") if tests else tr("não medido")
+
         tiles = [
             MetricTile(
                 tr("Download"),
                 textfmt.mbps(m.download_mbps),
-                tr("{pct} do plano").format(pct=textfmt.pct(down_share, 0)) if down_share else "",
+                speed_note(Direction.DOWNLOAD, down_share),
                 tokens=t,
                 help_key="download",
             ),
             MetricTile(
                 tr("Upload"),
                 textfmt.mbps(m.upload_mbps),
-                tr("{pct} do plano").format(pct=textfmt.pct(up_share, 0)) if up_share else "",
+                speed_note(Direction.UPLOAD, up_share),
                 tokens=t,
                 help_key="upload",
             ),
@@ -242,7 +269,7 @@ class RunPage(Page):
                 bloat,
                 tr("+{value} com a rede ocupada").format(value=textfmt.ms(m.bufferbloat_ms))
                 if m.bufferbloat_ms is not None
-                else "",
+                else tr("precisa do teste de velocidade"),
                 tokens=t,
                 help_key="bufferbloat",
             ),
@@ -254,20 +281,17 @@ class RunPage(Page):
     def _uses(self, m: RunMetrics, bundle: RunBundle) -> Card:
         card = Card()
         card.add(label(tr("Para que esta conexão serve"), "h3"))
-        for verdict in run_verdicts([m], [bundle]):
-            line = QHBoxLayout()
-            line.setSpacing(14)
+        table = QGridLayout()
+        table.setHorizontalSpacing(20)
+        table.setVerticalSpacing(12)
+        table.setColumnStretch(2, 1)
+        for index, verdict in enumerate(run_verdicts([m], [bundle])):
             name = label(tr(verdict.rule.label), wrap=False)
-            name.setMinimumWidth(170)
-            line.addWidget(name)
-            badge = level_badge(verdict.level, self.ctx.tokens)
-            badge.setMinimumWidth(96)
-            line.addWidget(badge)
-            line.addWidget(label(verdict.reason, "muted"), 1)
-            holder = QWidget()
-            holder.setLayout(line)
-            holder.setAccessibleName(verdict.sentence)
-            card.add(holder)
+            name.setAccessibleDescription(verdict.sentence)
+            table.addWidget(name, index, 0)
+            table.addWidget(level_badge(verdict.level, self.ctx.tokens), index, 1)
+            table.addWidget(label(verdict.reason, "muted"), index, 2)
+        card.add(table)
         card.add(
             label(
                 tr(
@@ -345,7 +369,12 @@ class RunPage(Page):
         card = Card(role="quiet")
         card.add(label(tr("Avisos desta medição"), "label"))
         for note in dict.fromkeys(notes):
-            card.add(label(f"!  {note}"))
+            card.add(label(f"•  {note}"))
+        technical = dict.fromkeys(x.error for x in bundle.throughput if x.error)
+        for error in technical:
+            card.add(
+                label(tr("Detalhe técnico: {error}").format(error=error), "small", selectable=True)
+            )
         return card
 
     def _charts(self, bundle: RunBundle) -> QWidget:
@@ -389,6 +418,9 @@ class RunPage(Page):
                     )
                 )
         latency.set_series(series)
+        ends = [points[-1][0] for s in series if (points := s.points)]
+        if ends:
+            latency.x_range = (0.0, max(ends))
 
         speed = charts.LineChart(
             t,
@@ -418,16 +450,9 @@ class RunPage(Page):
 
         for chart, title in ((latency, tr("Latência")), (speed, tr("Velocidade"))):
             card = Card()
-            card.add(
-                row(
-                    label(title, "h3"),
-                    None,
-                    link(
-                        tr("Ver como tabela"),
-                        partial(dialogs.show_table, self, title, chart),
-                    ),
-                )
-            )
+            table = link(tr("Ver como tabela"), partial(dialogs.show_table, self, title, chart))
+            table.setVisible(bool(chart.series))
+            card.add(row(label(title, "h3"), None, table))
             card.add(chart, 1)
             layout.addWidget(card, 1)
         return holder
@@ -462,8 +487,10 @@ class RunPage(Page):
             ]
             for c, value in enumerate(values):
                 table.setItem(r, c, QTableWidgetItem(value))
-        table.horizontalHeader().setStretchLastSection(True)
-        table.resizeColumnsToContents()
+        columns = table.horizontalHeader()
+        columns.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        columns.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        columns.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         table.setMinimumHeight(min(360, 44 + 34 * len(trace.hops)))
         card.add(table)
         card.add(
@@ -500,15 +527,20 @@ class RunPage(Page):
             parts.append(
                 tr("{speed} negociados com o roteador").format(speed=textfmt.mbps(run.link_mbps))
             )
-        server = next((x.server_name for x in bundle.throughput if x.server_name), None)
-        if server:
-            parts.append(tr("servidor {name}").format(name=server))
-        if run.os:
-            parts.append(run.os)
+        used = next((x for x in bundle.throughput if x.server_name), None)
+        if used is not None:
+            provider = PROVIDER_NAMES.get(used.provider, used.provider)
+            place = f" ({used.server_location})" if used.server_location else ""
+            parts.append(tr("velocidade medida por {name}").format(name=provider + place))
         if run.context.get("simulated"):
             parts.append(tr("rede simulada"))
         card.add(label(" · ".join(p for p in parts if p), selectable=True))
-        card.add(label(tr("ID da medição: {id}").format(id=run.id), "small", selectable=True))
+        technical = [tr("ID da medição: {id}").format(id=run.id)]
+        if used is not None and used.server_id and used.server_id != used.server_location:
+            technical.append(tr("servidor {name}").format(name=used.server_id))
+        if run.os:
+            technical.append(run.os)
+        card.add(label(" · ".join(technical), "small", selectable=True))
         return card
 
     def _notes(self, bundle: RunBundle) -> Card:

@@ -89,6 +89,9 @@ def test_store_identity_needs_all_three_values(monkeypatch: pytest.MonkeyPatch) 
         ("PySide6/Qt/plugins/platformthemes/libqgtk3.so", True),
         ("PySide6/Qt/plugins/imageformats/libqsvg.so", False),
         ("PySide6/Qt/plugins/imageformats/libqjpeg.so", True),
+        ("PySide6/Qt/translations/qtbase_pt_BR.qm", False),
+        ("PySide6/Qt/translations/qtbase_de.qm", True),
+        ("PySide6/Qt/translations/qt_pt_BR.qm", True),
         ("libQt6Network.so.6", True),
         ("libgtk-3.so.0", True),
         ("libQt6Gui.so.6", False),
@@ -122,8 +125,8 @@ def test_windows_installer_script_matches_the_bundle() -> None:
     assert "releases/latest/download/ispbench-windows-x64-setup.exe" in readme
 
 
+@pytest.mark.usefixtures("qapp")  # the drawing code would start a Qt of its own, without widgets
 def test_windows_installer_pictures(tmp_path: Path) -> None:
-    pytest.importorskip("PySide6")
     setup = _windows_setup()
     large, small, ico = setup.pictures(tmp_path)
     sizes = [*setup.LARGE, *setup.SMALL]

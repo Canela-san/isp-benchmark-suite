@@ -1,0 +1,249 @@
+"""How the app behaves under a real pair of hands: scrolling over a field, typing in it, pressing
+Enter, changing the theme halfway through a run, reading something else when a run ends."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtCore import QPoint, QPointF, Qt, QTimer
+from PySide6.QtGui import QWheelEvent
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QDoubleSpinBox,
+    QMenu,
+    QPlainTextEdit,
+    QPushButton,
+    QWidget,
+)
+from pytestqt.qtbot import QtBot
+
+from ispbench.domain import Scenario
+from ispbench.gui import desktop, dialogs
+from ispbench.gui.context import AppContext
+from ispbench.gui.main_window import MainWindow
+from ispbench.gui.widgets import Combo, SpeedBox
+
+pytestmark = pytest.mark.gui
+
+
+def scroll(widget: QWidget, steps: int = -3) -> None:
+    middle = QPointF(widget.rect().center())
+    event = QWheelEvent(
+        middle,
+        QPointF(widget.mapToGlobal(widget.rect().center())),
+        QPoint(0, 0),
+        QPoint(0, 120 * steps),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+    QApplication.sendEvent(widget, event)
+
+
+def test_scrolling_the_page_never_changes_a_value(
+    window: MainWindow, two_scenarios: tuple[Scenario, Scenario]
+) -> None:
+    """The mouse passes over the language, the theme and the test length on the way down."""
+    window.home.refresh()
+    window.show_wizard(3)
+    fields = window.findChildren(QComboBox) + window.findChildren(QDoubleSpinBox)
+    assert len(fields) > 8
+    before = [f.currentIndex() if isinstance(f, QComboBox) else f.value() for f in fields]
+    for field in fields:
+        scroll(field)
+    after = [f.currentIndex() if isinstance(f, QComboBox) else f.value() for f in fields]
+    assert after == before
+
+
+def test_every_field_is_the_apps_own(window: MainWindow) -> None:
+    """Plain Qt combo and spin boxes bring back the unreadable list and the wheel."""
+    window.show_wizard(0)
+    for combo in window.findChildren(QComboBox):
+        assert isinstance(combo, Combo), combo.accessibleName()
+    for box in window.findChildren(QDoubleSpinBox):
+        assert isinstance(box, SpeedBox), box.accessibleName()
+
+
+def test_typing_a_speed_replaces_what_is_there(qtbot: QtBot) -> None:
+    box = SpeedBox("Download do plano")
+    qtbot.addWidget(box)
+    box.show()
+    qtbot.waitExposed(box)
+    assert box.text() == "não sei"
+    field = box.lineEdit()
+    qtbot.mouseClick(field, Qt.MouseButton.LeftButton, pos=field.rect().center())
+    qtbot.waitUntil(lambda: field.hasSelectedText(), timeout=1000)
+    qtbot.keyClicks(field, "500")
+    assert box.value() == 500
+
+
+def test_enter_never_deletes(qtbot: QtBot) -> None:
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    parent.show()
+
+    def press_enter() -> None:
+        dialog = QApplication.activeModalWidget()
+        assert dialog is not None
+        focused = dialog.focusWidget()
+        assert isinstance(focused, QPushButton)
+        assert focused.text() == "Cancelar"
+        qtbot.keyClick(focused, Qt.Key.Key_Return)
+
+    QTimer.singleShot(50, press_enter)
+    assert not dialogs.confirm(parent, "Apagar?", "Não volta.", "Apagar", destructive=True)
+
+
+def run_ends(window: MainWindow, run_id: str) -> None:
+    window.measuring.done.emit(run_id, "ok", "test")
+
+
+def test_a_run_that_ends_does_not_interrupt(
+    window: MainWindow, ctx: AppContext, two_scenarios: tuple[Scenario, Scenario]
+) -> None:
+    """Someone writing a note on another run keeps the screen, and the text."""
+    done, open_now = ctx.db.runs.select(limit=2)
+    window.open_run(open_now.id, "detail")
+    notes = window.run_page.findChildren(QPlainTextEdit)[0]
+    notes.setPlainText("Chovendo muito")
+    run_ends(window, done.id)
+    assert window.run_page.run_id == open_now.id
+    assert window.run_page.findChildren(QPlainTextEdit)[0].toPlainText() == "Chovendo muito"
+    assert "Resultado pronto" in window.live.text()
+    assert window.live.isVisible()
+    window.live.click()
+    assert window.run_page.run_id == done.id
+    assert not window.live.isVisible()
+
+
+def test_waiting_for_the_run_shows_its_result(
+    window: MainWindow, ctx: AppContext, two_scenarios: tuple[Scenario, Scenario]
+) -> None:
+    done = ctx.db.runs.select(limit=1)[0]
+    window.show_screen("measuring")
+    run_ends(window, done.id)
+    assert window.pages.currentWidget() is window.run_page
+    assert window.run_page.run_id == done.id
+
+
+def test_test_again_measures_the_same_scenario(
+    window: MainWindow,
+    ctx: AppContext,
+    two_scenarios: tuple[Scenario, Scenario],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cable, wifi = two_scenarios
+    measured: list[str] = []
+    monkeypatch.setattr(window.measuring, "start", lambda s, *_: measured.append(s.id))
+    window.open_run(ctx.db.runs.select(scenario_id=wifi.id, limit=1)[0].id, "detail")
+    assert ctx.active_scenario() == cable
+    window.run_page.test_again.emit("test")
+    assert measured == [wifi.id]
+
+
+def test_a_run_from_the_command_line_shows_up(
+    window: MainWindow, ctx: AppContext, two_scenarios: tuple[Scenario, Scenario]
+) -> None:
+    from ispbench.storage import Database
+
+    window.show_screen("history")
+    window.history.period_filter.setCurrentIndex(window.history.period_filter.count() - 1)
+    assert window.history.model.rowCount() == 10
+    with Database.open(ctx.db_path) as other:
+        other.runs.delete(other.runs.select(limit=1)[0].id)
+    ctx._look_outside()
+    assert window.history.model.rowCount() == 9
+
+
+def test_the_place_survives_a_new_window(
+    window: MainWindow, ctx: AppContext, two_scenarios: tuple[Scenario, Scenario], qtbot: QtBot
+) -> None:
+    run, just_done = ctx.db.runs.select(limit=2)
+    window.open_run(run.id, "detail")
+    other = MainWindow(ctx)
+    qtbot.addWidget(other)
+    window.ready = (just_done.id, "result")
+    other.take_over(window)
+    assert other.pages.currentWidget() is other.run_page
+    assert other.run_page.run_id == run.id
+    assert "Resultado pronto" in other.live.text()
+
+
+def test_the_archived_scenario_has_a_report(
+    window: MainWindow,
+    ctx: AppContext,
+    two_scenarios: tuple[Scenario, Scenario],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from ispbench.gui import reports
+
+    cable, _ = two_scenarios
+    window.scenarios.set_archived(cable, True)
+    window.show_screen("history")
+    picker = window.history.scenario_filter
+    picker.setCurrentIndex(picker.findData(cable.id))
+    asked: list[list[str]] = []
+    monkeypatch.setattr(reports, "save_report", lambda p, db, s: asked.append([x.id for x in s]))
+    window.history._report()
+    assert asked == [[cable.id]]
+
+
+def test_qts_own_texts_follow_the_language(qtbot: QtBot, qapp: QApplication) -> None:
+    """The copy and paste menu of every text field comes from Qt, in English by default."""
+    from PySide6.QtWidgets import QLineEdit
+
+    assert desktop.translate_qt(qapp, "pt_BR")
+    field = QLineEdit("texto")
+    qtbot.addWidget(field)
+    menu = field.createStandardContextMenu()
+    assert isinstance(menu, QMenu)
+    names = " ".join(action.text().replace("&", "") for action in menu.actions())
+    menu.deleteLater()
+    assert "Copiar" in names and "Copy" not in names
+    assert desktop.translate_qt(qapp, "en")
+
+
+def test_the_portal_answers_for_unknown_desktops(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On COSMIC Qt cannot tell light from dark by itself: "Igual ao sistema" was always light."""
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nowhere")
+    for name, expected in (("COSMIC", "xdgdesktopportal"), ("KDE", None)):
+        monkeypatch.delenv(desktop.PLATFORM_THEME, raising=False)
+        monkeypatch.setenv("XDG_CURRENT_DESKTOP", name)
+        desktop.use_the_portal("linux")
+        assert os.environ.get(desktop.PLATFORM_THEME) == expected
+        monkeypatch.delenv(desktop.PLATFORM_THEME, raising=False)
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "COSMIC")
+    for asked, expected in (
+        ("gnome", "gnome"),  # the person's own choice stays
+        ("qt5ct", "xdgdesktopportal"),  # unless this Qt does not have it
+        ("qt6ct:generic", "qt6ct:generic"),
+    ):
+        monkeypatch.setenv(desktop.PLATFORM_THEME, asked)
+        desktop.use_the_portal("linux")
+        assert os.environ[desktop.PLATFORM_THEME] == expected
+
+
+def test_other_programs_get_the_systems_libraries(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: list[str | None] = []
+    monkeypatch.setattr(
+        desktop.QDesktopServices,
+        "openUrl",
+        lambda _: seen.append(os.environ.get("LD_LIBRARY_PATH")) or True,
+    )
+    monkeypatch.setattr("sys.frozen", True, raising=False)
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/ispbench/_internal")
+    monkeypatch.delenv("LD_LIBRARY_PATH_ORIG", raising=False)
+    assert desktop.open_path(tmp_path)
+    monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "/usr/local/lib")
+    assert desktop.open_path(tmp_path)
+    assert seen == [None, "/usr/local/lib"]
+    assert os.environ["LD_LIBRARY_PATH"] == "/opt/ispbench/_internal"

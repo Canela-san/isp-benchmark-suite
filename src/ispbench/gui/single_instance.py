@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import secrets
 import socket
 import threading
@@ -22,7 +23,8 @@ from ispbench import paths
 
 
 class InstanceGuard(QObject):
-    activate = Signal()
+    activate = Signal(str)
+    """Someone opened the app again. Carries the desktop's activation token, empty without one."""
 
     def __init__(self, path: Path | None = None) -> None:
         super().__init__()
@@ -39,7 +41,8 @@ class InstanceGuard(QObject):
             return False
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.5) as knock:
-                knock.sendall(token.encode() + b"\n")
+                activation = os.environ.get("XDG_ACTIVATION_TOKEN", "")
+                knock.sendall(f"{token} {activation}\n".encode())
                 knock.settimeout(0.5)
                 return knock.recv(8).startswith(b"ok")
         except OSError:
@@ -66,13 +69,13 @@ class InstanceGuard(QObject):
             with connection:
                 connection.settimeout(1.0)
                 try:
-                    line = connection.recv(64).strip()
+                    line, _, activation = connection.recv(1024).strip().partition(b" ")
                 except OSError:
                     continue
                 if secrets.compare_digest(line, self._token.encode()):
                     with contextlib.suppress(OSError):
                         connection.sendall(b"ok\n")
-                    self.activate.emit()
+                    self.activate.emit(activation.decode("utf-8", "replace"))
 
     def close(self) -> None:
         server, self._server = self._server, None

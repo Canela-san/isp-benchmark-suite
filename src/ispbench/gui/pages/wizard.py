@@ -10,8 +10,6 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
     QCheckBox,
-    QComboBox,
-    QDoubleSpinBox,
     QFormLayout,
     QFrame,
     QHBoxLayout,
@@ -27,7 +25,7 @@ from ispbench.domain.clock import utc_now
 from ispbench.gui import charts, icons
 from ispbench.gui.context import AppContext
 from ispbench.gui.theme import SCENARIO_COLORS
-from ispbench.gui.widgets import button, label, row
+from ispbench.gui.widgets import Combo, SpeedBox, button, label, row
 from ispbench.i18n import LANGUAGES, N_, tr
 from ispbench.labels import ACCESS_LABELS
 from ispbench.netinfo import NetContext
@@ -56,7 +54,7 @@ class _Detector(QObject):
 class _Side(QFrame):
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
-        self.setObjectName("sidebar")
+        self.setObjectName("appSidebar")
         self.field = charts.DotField(ctx.tokens, self)
         self.field.lower()
 
@@ -148,7 +146,7 @@ class Wizard(QWidget):
         ):
             layout.addWidget(label(text, "lead"))
         layout.addSpacing(10)
-        language = QComboBox()
+        language = Combo()
         language.setAccessibleName(tr("Idioma"))
         for code, name in LANGUAGES.items():
             language.addItem(name, code)
@@ -240,20 +238,12 @@ class Wizard(QWidget):
         self.isp.setAccessibleName(tr("Operadora"))
         self.isp.textChanged.connect(self._suggest)
         form.addRow(tr("Operadora"), self.isp)
-        self.down = QDoubleSpinBox()
-        self.up = QDoubleSpinBox()
-        for box, name in ((self.down, tr("Download do plano")), (self.up, tr("Upload do plano"))):
-            box.setRange(0, 100_000)
-            box.setDecimals(0)
-            box.setSingleStep(50)
-            box.setSuffix(" Mbps")
-            box.setSpecialValueText(tr("não sei"))
-            box.setAccessibleName(name)
-            box.setMinimumWidth(140)
+        self.down = SpeedBox(tr("Download do plano"))
+        self.up = SpeedBox(tr("Upload do plano"))
         self.down.valueChanged.connect(self._suggest)
         form.addRow(tr("Download"), self.down)
         form.addRow(tr("Upload"), self.up)
-        self.tech = QComboBox()
+        self.tech = Combo()
         self.tech.setAccessibleName(tr("Tecnologia"))
         self.tech.addItem(tr("Não sei"), None)
         for tech, text in ACCESS_LABELS.items():

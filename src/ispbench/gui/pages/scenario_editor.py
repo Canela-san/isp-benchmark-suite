@@ -3,6 +3,7 @@ standard, the band) and only asks what it cannot know (plan, room)."""
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from dataclasses import replace
 from typing import Any
@@ -11,10 +12,7 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
-    QComboBox,
     QDialog,
-    QDialogButtonBox,
-    QDoubleSpinBox,
     QFormLayout,
     QHBoxLayout,
     QLineEdit,
@@ -28,7 +26,7 @@ from PySide6.QtWidgets import (
 from ispbench.domain import AccessTech, Medium, Scenario, WifiStandard, new_id
 from ispbench.domain.clock import utc_now
 from ispbench.gui.theme import SCENARIO_COLORS, Tokens
-from ispbench.gui.widgets import HelpButton, button, label
+from ispbench.gui.widgets import Combo, HelpButton, SpeedBox, button, label
 from ispbench.i18n import N_, tr
 from ispbench.labels import ACCESS_LABELS, STANDARD_LABELS
 from ispbench.netinfo import NetContext
@@ -55,7 +53,8 @@ class _Detector(QObject):
                 context: NetContext | None = netinfo.collect()
             except Exception:  # what the system refuses to tell must not break the editor
                 context = None
-            self.found.emit(context)
+            with contextlib.suppress(RuntimeError):  # the editor closed before the answer
+                self.found.emit(context)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -81,7 +80,7 @@ class ScenarioEditor(QDialog):
         self.result_scenario: Scenario | None = None
         self._title_edited = scenario is not None
         self.setWindowTitle(tr("Editar cenário") if scenario else tr("Novo cenário"))
-        self.resize(620, 720)
+        self.resize(640, min(720, parent.screen().availableGeometry().height() - 80))
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -124,8 +123,8 @@ class ScenarioEditor(QDialog):
         self.isp.textChanged.connect(self._suggest)
         form.addRow(tr("Operadora"), self.isp)
 
-        self.down = self._speed_box(tr("Download do plano, em Mbps"))
-        self.up = self._speed_box(tr("Upload do plano, em Mbps"))
+        self.down = SpeedBox(tr("Download do plano, em Mbps"))
+        self.up = SpeedBox(tr("Upload do plano, em Mbps"))
         self.down.valueChanged.connect(self._suggest)
         plan = QHBoxLayout()
         plan.setSpacing(8)
@@ -141,7 +140,7 @@ class ScenarioEditor(QDialog):
         plan.addStretch(1)
         form.addRow(tr("Plano"), plan)
 
-        self.tech = QComboBox()
+        self.tech = Combo()
         self.tech.setAccessibleName(tr("Tecnologia da operadora"))
         self.tech.addItem(tr("Não sei"), None)
         for tech, text in ACCESS_LABELS.items():
@@ -156,33 +155,36 @@ class ScenarioEditor(QDialog):
             radio.setProperty("medium", str(medium))
             self.medium_group.addButton(radio, index)
             media.addWidget(radio)
+        self.detect = button(tr("Detectar agora"), on_click=self._detect)
         media.addStretch(1)
+        media.addWidget(self.detect)
         self.medium_group.buttonToggled.connect(self._medium_changed)
         form.addRow(tr("Conexão"), media)
+        self.detected = label("", "small")
+        form.addRow("", self.detected)
+        self.form = form
+        form.setRowVisible(self.detected, False)
 
-        self.standard = QComboBox()
+        self.standard = Combo()
         self.standard.setAccessibleName(tr("Padrão do Wi-Fi"))
         self.standard.addItem(tr("Não sei"), None)
         for standard, text in STANDARD_LABELS.items():
             self.standard.addItem(text, str(standard))
         self.standard.currentIndexChanged.connect(self._suggest)
-        self.band = QComboBox()
+        self.band = Combo()
         self.band.setAccessibleName(tr("Banda do Wi-Fi"))
         for value, text in BANDS:
             self.band.addItem(tr(text), value)
         self.band.currentIndexChanged.connect(self._suggest)
-        self.detect = button(tr("Detectar agora"), on_click=self._detect)
         wifi = QHBoxLayout()
         wifi.setSpacing(8)
+        wifi.setContentsMargins(0, 0, 0, 0)
         wifi.addWidget(self.standard)
         wifi.addWidget(self.band)
-        wifi.addWidget(self.detect)
         wifi.addStretch(1)
         self.wifi_row = QWidget()
         self.wifi_row.setLayout(wifi)
         form.addRow(tr("Wi-Fi"), self.wifi_row)
-        self.detected = label("", "small")
-        form.addRow("", self.detected)
 
         self.router = QLineEdit()
         self.router.setPlaceholderText(tr("Ex.: TP-Link Archer AX55"))
@@ -220,17 +222,15 @@ class ScenarioEditor(QDialog):
         layout.addLayout(form)
         layout.addStretch(1)
 
-        buttons = QDialogButtonBox()
-        save = buttons.addButton(tr("Salvar"), QDialogButtonBox.ButtonRole.AcceptRole)
-        save.setProperty("kind", "primary")
-        buttons.addButton(tr("Cancelar"), QDialogButtonBox.ButtonRole.RejectRole)
-        buttons.accepted.connect(self._accept)
-        buttons.rejected.connect(self.reject)
+        save = button(tr("Salvar"), "primary", on_click=self._accept)
+        save.setDefault(True)
+        cancel = button(tr("Cancelar"), on_click=self.reject)
         footer = QHBoxLayout()
         footer.setContentsMargins(24, 10, 24, 18)
         self.error = label("", "error")
         footer.addWidget(self.error, 1)
-        footer.addWidget(buttons)
+        footer.addWidget(cancel)
+        footer.addWidget(save)
         outer.addLayout(footer)
 
         self._detector = _Detector()
@@ -238,17 +238,6 @@ class ScenarioEditor(QDialog):
         self._load(scenario, color_index)
 
     # --- fields ---------------------------------------------------------------------------------
-
-    def _speed_box(self, name: str) -> QDoubleSpinBox:
-        box = QDoubleSpinBox()
-        box.setRange(0, 100_000)
-        box.setDecimals(0)
-        box.setSingleStep(50)
-        box.setSuffix(" Mbps")
-        box.setSpecialValueText(tr("não sei"))
-        box.setAccessibleName(name)
-        box.setMinimumWidth(120)
-        return box
 
     def _load(self, scenario: Scenario | None, color_index: int) -> None:
         s = scenario
@@ -284,7 +273,9 @@ class ScenarioEditor(QDialog):
         return Medium(checked.property("medium")) if checked else Medium.OTHER
 
     def _medium_changed(self, *_: object) -> None:
-        self.wifi_row.setEnabled(self._medium() is Medium.WIFI)
+        wifi = self._medium() is Medium.WIFI
+        self.wifi_row.setEnabled(wifi)
+        self.form.setRowVisible(self.wifi_row, wifi)
         self._suggest()
 
     def _title_touched(self, text: str) -> None:
@@ -307,6 +298,7 @@ class ScenarioEditor(QDialog):
 
     def _detect(self) -> None:
         self.detect.setEnabled(False)
+        self.form.setRowVisible(self.detected, True)
         self.detected.setText(tr("Lendo a conexão deste computador…"))
         self._detector.run()
 

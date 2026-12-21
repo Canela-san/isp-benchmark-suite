@@ -31,13 +31,15 @@ def nice_step(span: float, ticks: int = 4) -> float:
     return 10 * magnitude
 
 
-SECOND_STEPS = (0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800)
+SECOND_STEPS = (0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 30, 60, 90, 120, 180, 300, 600, 900, 1800)
+LABEL_PX = 64
+"""Room for one label under a chart."""
 
 
 def seconds_axis(x0: float, x1: float, count: int) -> list[tuple[float, str]]:
     """Labels for an axis in seconds since the run started, at round steps ("0 s", "15 s",
     "30 s"...), with a decimal only when the run is shorter than a few seconds."""
-    raw = (x1 - x0) / max(1, count - 1)
+    raw = (x1 - x0) / max(1, count)
     step = next((s for s in SECOND_STEPS if s >= raw), 3600.0)
     value = math.ceil(x0 / step - 1e-9) * step
     ticks = []
@@ -189,7 +191,7 @@ class LineChart(QWidget):
         painter.drawText(QRectF(0, 2, left + 80, 16), Qt.AlignmentFlag.AlignLeft, self.unit)
 
         # x labels: at round steps when the chart knows its axis, else a few evenly spread
-        count = max(2, min(6, int(plot.width() // 110)))
+        count = max(2, min(8, int(plot.width() // LABEL_PX)))
         if self.x_axis is not None:
             for x, text in self.x_axis(x0, x1, count):
                 center = min(max(px(x), plot.left() + 20), plot.right() - 20)

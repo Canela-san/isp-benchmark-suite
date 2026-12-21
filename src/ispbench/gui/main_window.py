@@ -4,14 +4,14 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
+from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut, QShowEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
     QMainWindow,
-    QMessageBox,
     QStackedWidget,
     QToolButton,
     QVBoxLayout,
@@ -44,6 +44,8 @@ NAV = (
 class MainWindow(QMainWindow):
     rebuild_requested = Signal(str)
     """``language`` or ``theme``: the app rebuilds the window with the new choice."""
+    measurement_over = Signal()
+    """The run ended and its result is on screen or one click away."""
 
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
@@ -58,6 +60,8 @@ class MainWindow(QMainWindow):
         self.measuring = MeasuringPage(ctx)
         self.measuring.done.connect(self._measured)
         self.measuring.failed.connect(self._measure_failed)
+        ctx.measuring = lambda: self.measuring.running
+        self.ready: tuple[str, str] | None = None
         self.shell = self._build_shell()
         self.top.addWidget(self.shell)
         ctx.data_changed.connect(self._data_changed)
@@ -78,7 +82,7 @@ class MainWindow(QMainWindow):
         layout.setSpacing(0)
 
         sidebar = QFrame()
-        sidebar.setObjectName("sidebar")
+        sidebar.setObjectName("appSidebar")  # "sidebar" is the name of a part of QFileDialog
         sidebar.setFixedWidth(248)
         side = QVBoxLayout(sidebar)
         side.setContentsMargins(18, 22, 18, 18)
@@ -91,8 +95,7 @@ class MainWindow(QMainWindow):
         side.addLayout(row(logo, brand, None, spacing=10))
         side.addSpacing(22)
         side.addWidget(label(tr("Cenário ativo"), "small"))
-        self.switch = NameCombo()
-        self.switch.setObjectName("scenarioSwitch")
+        self.switch = NameCombo(on_dark=True)
         self.switch.setAccessibleName(tr("Cenário ativo"))
         self.switch.activated.connect(self._switch_scenario)
         side.addWidget(self.switch)
@@ -112,7 +115,7 @@ class MainWindow(QMainWindow):
         self.settings.language_changed.connect(lambda: self.rebuild_requested.emit("language"))
         self.settings.theme_changed.connect(lambda: self.rebuild_requested.emit("theme"))
         self.run_page = RunPage(self.ctx)
-        self.run_page.test_again.connect(self.start_measurement)
+        self.run_page.test_again.connect(self._test_again)
         self.run_page.back.connect(self._back_from_run)
         self.run_page.deleted.connect(self._back_from_run)
         self.screens: dict[str, QWidget] = {
@@ -140,10 +143,9 @@ class MainWindow(QMainWindow):
         self.live.setProperty("nav", True)
         self.live.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.live.setIcon(icons.icon("activity", t.accent, 18))
-        self.live.setText(tr("Medindo… ver"))
         self.live.setCursor(Qt.CursorShape.PointingHandCursor)
         self.live.setMinimumWidth(212)
-        self.live.clicked.connect(lambda: self.show_screen("measuring"))
+        self.live.clicked.connect(self._live_clicked)
         self.live.hide()
         side.addWidget(self.live)
         side.addWidget(self._nav_button("settings", "settings", tr("Configurações"), 5))
@@ -160,7 +162,7 @@ class MainWindow(QMainWindow):
         nav = QToolButton()
         nav.setProperty("nav", True)
         nav.setCheckable(True)
-        nav.setText(text)
+        nav.setText(f"  {text}")
         nav.setIcon(icons.icon(icon_name, t.sidebar_text, 18, active=t.accent_text))
         nav.setIconSize(icons.size(18))
         nav.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -213,13 +215,55 @@ class MainWindow(QMainWindow):
         button = self.nav_buttons.get(parent)
         if button is not None:
             button.setChecked(True)
-        self.live.setVisible(self.measuring.running and key != "measuring")
+        self._show_live(key)
         widget.setFocus()
+
+    def _show_live(self, key: str) -> None:
+        """The sidebar's way back to a run that is going, or to a result that just came out."""
+        running = self.measuring.running
+        if running:
+            self.live.setText("  " + tr("Medindo… ver"))
+        elif self.ready is not None:
+            self.live.setText("  " + tr("Resultado pronto: ver"))
+        self.live.setAccessibleName(self.live.text().strip())
+        self.live.setVisible((running and key != "measuring") or self.ready is not None)
+
+    def _live_clicked(self) -> None:
+        if self.ready is None:
+            self.show_screen("measuring")
+            return
+        run_id, mode = self.ready
+        self.open_run(run_id, mode)
+
+    def place(self) -> tuple[str, ...]:
+        """Where the person is, for the window that replaces this one."""
+        if self.wizard is not None:
+            return ("wizard", str(self.wizard.step))
+        current = self.pages.currentWidget()
+        key = next((k for k, w in self.screens.items() if w is current), "home")
+        if key == "run" and self.run_page.run_id is not None:
+            return ("run", self.run_page.run_id, self.run_page.mode)
+        return ("home",) if key in ("run", "measuring") else (key,)
+
+    def take_over(self, old: MainWindow) -> None:
+        """Continue from the window this one replaces."""
+        self.ready = old.ready
+        self.go_to(old.place())
+
+    def go_to(self, place: tuple[str, ...]) -> None:
+        if place[0] == "wizard":
+            self.show_wizard(int(place[1]))
+        elif place[0] == "run":
+            self.open_run(place[1], place[2])
+        else:
+            self.show_screen(place[0])
 
     def open_run(self, run_id: str, mode: str = "detail") -> None:
         current = self.pages.currentWidget()
         origin = next((k for k, w in self.screens.items() if w is current), "home")
         self._run_origin = origin if origin in ("home", "history") else "home"
+        if self.ready is not None and self.ready[0] == run_id:
+            self.ready = None
         if self.run_page.show_run(run_id, mode):
             self.show_screen("run")
 
@@ -241,10 +285,18 @@ class MainWindow(QMainWindow):
 
     # --- measuring ------------------------------------------------------------------------------
 
+    def _test_again(self, purpose: str) -> None:
+        """Again means the same scenario, not whichever is active now."""
+        scenario = self.run_page.scenario
+        if scenario is not None and not scenario.archived and not self.measuring.running:
+            self.ctx.set_active(scenario.id)
+        self.start_measurement(purpose)
+
     def start_measurement(self, purpose: str = "test") -> None:
         if self.measuring.running:
             self.show_screen("measuring")
             return
+        self.ready = None
         scenario = self.ctx.active_scenario()
         if scenario is None:
             saved = edit_scenario(self.ctx, self)
@@ -262,23 +314,29 @@ class MainWindow(QMainWindow):
         self.show_screen("measuring")
 
     def _measured(self, run_id: str, status: str, purpose: str) -> None:
-        self.live.hide()
         self.ctx.data_changed.emit()
+        waiting_here = self.pages.currentWidget() in (self.measuring, self.home)
         if status == "cancelled" and not self.ctx.db.runs.exists(run_id):
-            self.show_screen("home")
-            return
-        self._run_origin = "home"
-        mode = "diagnosis" if purpose == "diagnosis" else "result"
-        if self.run_page.show_run(run_id, mode):
-            self.show_screen("run")
+            if waiting_here:
+                self.show_screen("home")
         else:
-            self.show_screen("home")
+            mode = "diagnosis" if purpose == "diagnosis" else "result"
+            if waiting_here and QApplication.activeModalWidget() is None:
+                self._run_origin = "home"
+                self.show_screen("run" if self.run_page.show_run(run_id, mode) else "home")
+            else:
+                # Busy elsewhere, perhaps writing: say it is ready instead of changing the screen.
+                self.ready = (run_id, mode)
+        self._show_live(self.place()[0])
+        self.measurement_over.emit()
 
     def _measure_failed(self, message: str) -> None:
-        self.live.hide()
-        self.show_screen("home")
         self.home.refresh()
+        if self.pages.currentWidget() is self.measuring:
+            self.show_screen("home")
+        self._show_live(self.place()[0])
         dialogs.inform(self, tr("A medição não aconteceu"), message, error=True)
+        self.measurement_over.emit()
 
     # --- assistant ------------------------------------------------------------------------------
 
@@ -304,31 +362,38 @@ class MainWindow(QMainWindow):
         if test_now:
             self.start_measurement("test")
 
-    # --- closing --------------------------------------------------------------------------------
+    # --- opening and closing --------------------------------------------------------------------
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 - Qt
+        super().showEvent(event)
+        page = self.pages.currentWidget()
+        if page is not None and self.focusWidget() is None and self.wizard is None:
+            # Else Qt picks the first field, and the app opens with a ring around the scenario.
+            page.setFocus()
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt
         if self.measuring.running:
-            box = QMessageBox(self)
-            box.setWindowTitle(tr("Uma medição está em andamento"))
-            box.setText(f"<b>{tr('Uma medição está em andamento')}</b>")
-            box.setInformativeText(
+            choice = dialogs.ask(
+                self,
+                tr("Uma medição está em andamento"),
                 tr(
                     "Ela pode continuar sem a janela e fica guardada no histórico. Ou você pode "
                     "interromper agora; o que já foi medido também fica guardado."
-                )
+                ),
+                [
+                    (tr("Interromper e fechar"), "danger"),
+                    (tr("Voltar"), None),
+                    (tr("Fechar e continuar medindo"), "primary"),
+                ],
+                icon_name="timer",
+                tone="info",
             )
-            box.addButton(tr("Fechar e continuar medindo"), QMessageBox.ButtonRole.AcceptRole)
-            stop = box.addButton(tr("Interromper e fechar"), QMessageBox.ButtonRole.DestructiveRole)
-            stay = box.addButton(tr("Voltar"), QMessageBox.ButtonRole.RejectRole)
-            box.setEscapeButton(stay)
-            box.exec()
-            clicked = box.clickedButton()
-            if clicked is stay:
+            if choice == 0:
+                self.measuring.process.cancel()
+            elif choice == 2:
+                self.measuring.process.detach()
+            else:
                 event.ignore()
                 return
-            if clicked is stop:
-                self.measuring.process.cancel()
-            else:
-                self.measuring.process.detach()
         self.ctx.close()
         event.accept()

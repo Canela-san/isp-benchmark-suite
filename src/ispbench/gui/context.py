@@ -4,15 +4,18 @@ tell the screens to refresh."""
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 
 from ispbench import config as config_module
 from ispbench import paths
 from ispbench.domain import Scenario
 from ispbench.gui.theme import Tokens
 from ispbench.storage import Database
+
+WATCH_MS = 5000
 
 
 class AppContext(QObject):
@@ -31,10 +34,34 @@ class AppContext(QObject):
         self.simulate = os.environ.get("ISPBENCH_SIMULATE", "") not in ("", "0")
         self.sim_preset = os.environ.get("ISPBENCH_SIM_PRESET") or None
         self.sim_scale = os.environ.get("ISPBENCH_SIM_SCALE") or None
+        self.measuring: Callable[[], bool] = lambda: False
+        """Whether this window is measuring; the main window says."""
+        self._seen = self._data_version()
+        self._watch = QTimer(self)
+        self._watch.setInterval(WATCH_MS)
+        self._watch.timeout.connect(self._look_outside)
+        self._watch.start()
+        self.data_changed.connect(self._noted)
 
     @classmethod
     def create(cls, tokens: Tokens) -> AppContext:
         return cls(tokens, config_module.load(), paths.database_path())
+
+    # --- changes made by others -----------------------------------------------------------------
+
+    def _data_version(self) -> int:
+        """Changes when another connection writes: the command line, a run left going without the
+        window. Our own writes do not count."""
+        return int(self.db.conn.execute("PRAGMA data_version").fetchone()[0])
+
+    def _noted(self) -> None:
+        self._seen = self._data_version()
+
+    def _look_outside(self) -> None:
+        if self.measuring():
+            return  # our own run writes at the end, and the window refreshes then
+        if self._data_version() != self._seen:
+            self.data_changed.emit()
 
     def save_config(self, settings: config_module.Config) -> None:
         self.config = settings
@@ -59,4 +86,5 @@ class AppContext(QObject):
         self.active_changed.emit()
 
     def close(self) -> None:
+        self._watch.stop()
         self.db.close()

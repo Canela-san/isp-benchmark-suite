@@ -181,6 +181,13 @@ class ScenariosPage(Page):
         self.refresh()
 
     def delete(self, scenario: Scenario, runs: int) -> None:
+        if self.ctx.measuring():
+            dialogs.inform(
+                self,
+                tr("Uma medição está em andamento"),
+                tr("Espere ela terminar, ou cancele, e tente de novo."),
+            )
+            return
         text = trn(
             "O cenário e a sua {n} medição saem do app. Não dá para desfazer.",
             "O cenário e as suas {n} medições saem do app. Não dá para desfazer.",

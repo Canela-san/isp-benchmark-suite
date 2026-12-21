@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from functools import partial
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QStandardItem, QStandardItemModel
@@ -10,15 +11,17 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
     QDialogButtonBox,
+    QHBoxLayout,
     QHeaderView,
+    QLabel,
     QLineEdit,
-    QMessageBox,
     QTableView,
     QVBoxLayout,
     QWidget,
 )
 
-from ispbench.gui.widgets import label
+from ispbench.gui import icons, theme
+from ispbench.gui.widgets import button, label, row
 from ispbench.i18n import tr
 
 
@@ -30,7 +33,6 @@ class TableDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.resize(640, 460)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 16)
         layout.addWidget(label(title, "h3"))
@@ -46,13 +48,16 @@ class TableDialog(QDialog):
         table.setAlternatingRowColors(True)
         table.verticalHeader().hide()
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        columns = table.horizontalHeader()
+        columns.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        columns.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        columns.setStretchLastSection(True)
+        # As tall as the rows ask for, up to a comfortable height; as wide as the headers.
+        wide = sum(columns.sectionSizeHint(c) for c in range(len(head)))
+        self.resize(max(480, min(900, wide + 80)), min(560, 190 + 34 * max(1, len(rows))))
         table.setAccessibleName(title)
         layout.addWidget(table, 1)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        buttons.button(QDialogButtonBox.StandardButton.Close).setText(tr("Fechar"))
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        layout.addLayout(row(None, button(tr("Fechar"), on_click=self.reject)))
 
 
 def show_table(parent: QWidget, title: str, chart: object) -> None:
@@ -63,20 +68,70 @@ def show_table(parent: QWidget, title: str, chart: object) -> None:
     TableDialog(title, head, body, parent).exec()
 
 
+def ask(
+    parent: QWidget,
+    title: str,
+    text: str,
+    choices: Sequence[tuple[str, str | None]],
+    *,
+    icon_name: str = "info",
+    tone: str = "text_muted",
+) -> int | None:
+    """A question or a notice in the app's own look: the index of the button clicked, or ``None``
+    if the person closed it. ``choices`` are ``(text, kind)``; the last one has the focus, so
+    Enter never does something destructive."""
+    tokens = theme.current()
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(title)
+    dialog.setAccessibleDescription(text)
+    layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(24, 22, 24, 18)
+    layout.setSpacing(18)
+    picture = QLabel()
+    picture.setPixmap(icons.pixmap(icon_name, getattr(tokens, tone), 26))
+    texts = QVBoxLayout()
+    texts.setSpacing(6)
+    texts.addWidget(label(title, "h3"))
+    if text:
+        texts.addWidget(label(text, selectable=True))
+    texts.addStretch(1)
+    top = QHBoxLayout()
+    top.setSpacing(16)
+    top.addWidget(picture, 0, Qt.AlignmentFlag.AlignTop)
+    top.addLayout(texts, 1)
+    layout.addLayout(top)
+    clicked: list[int] = []
+
+    def choose(index: int) -> None:
+        clicked.append(index)
+        dialog.accept()
+
+    line = QHBoxLayout()
+    line.setSpacing(10)
+    line.addStretch(1)
+    for index, (name, kind) in enumerate(choices):
+        choice = button(name, kind, on_click=partial(choose, index), tokens=tokens)
+        choice.setAutoDefault(True)
+        line.addWidget(choice)
+    layout.addLayout(line)
+    # Only now the buttons belong to the dialog: focus given before would not stick.
+    choice.setDefault(True)
+    choice.setFocus()
+    dialog.setMinimumWidth(460)
+    dialog.exec()
+    dialog.deleteLater()
+    return clicked[0] if clicked else None
+
+
 def confirm(
     parent: QWidget, title: str, text: str, action: str, *, destructive: bool = False
 ) -> bool:
-    box = QMessageBox(parent)
-    box.setWindowTitle(title)
-    box.setText(f"<b>{title}</b>")
-    box.setInformativeText(text)
-    box.setIcon(QMessageBox.Icon.Warning if destructive else QMessageBox.Icon.Question)
-    yes = box.addButton(action, QMessageBox.ButtonRole.AcceptRole)
-    cancel = box.addButton(tr("Cancelar"), QMessageBox.ButtonRole.RejectRole)
-    box.setDefaultButton(cancel)
-    box.setEscapeButton(cancel)
-    box.exec()
-    return box.clickedButton() is yes
+    kind = "danger" if destructive else "primary"
+    icon_name, tone = (
+        ("circle-exclamation-point", "error") if destructive else ("circle-question-mark", "info")
+    )
+    choices = [(action, kind), (tr("Cancelar"), None)]
+    return ask(parent, title, text, choices, icon_name=icon_name, tone=tone) == 0
 
 
 def confirm_typed(parent: QWidget, title: str, text: str, word: str, action: str) -> bool:
@@ -106,11 +161,5 @@ def confirm_typed(parent: QWidget, title: str, text: str, word: str, action: str
 
 
 def inform(parent: QWidget, title: str, text: str, *, error: bool = False) -> None:
-    box = QMessageBox(parent)
-    box.setWindowTitle(title)
-    box.setText(f"<b>{title}</b>")
-    box.setInformativeText(text)
-    box.setTextFormat(Qt.TextFormat.RichText)
-    box.setIcon(QMessageBox.Icon.Critical if error else QMessageBox.Icon.Information)
-    box.addButton(tr("OK"), QMessageBox.ButtonRole.AcceptRole)
-    box.exec()
+    icon_name, tone = ("circle-x", "error") if error else ("circle-check", "ok")
+    ask(parent, title, text, [(tr("OK"), None)], icon_name=icon_name, tone=tone)

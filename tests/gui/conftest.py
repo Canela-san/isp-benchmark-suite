@@ -14,7 +14,7 @@ from pytestqt.qtbot import QtBot
 
 from ispbench import config as config_module
 from ispbench import i18n, paths
-from ispbench.domain import Medium, Profile, Scenario
+from ispbench.domain import Medium, Profile, RunBundle, Scenario
 from ispbench.domain.clock import format_utc
 from ispbench.gui.context import AppContext
 from ispbench.gui.main_window import MainWindow
@@ -22,6 +22,7 @@ from ispbench.gui.theme import LIGHT
 from ispbench.runner.core import Runner
 from ispbench.runner.profiles import PROFILES
 from ispbench.simnet import SimConfig, SimNetwork
+from ispbench.storage import Database
 from tests.factories import make_scenario
 
 QUICK = PROFILES[Profile.QUICK].scaled(0.006)
@@ -43,28 +44,52 @@ def ctx(isolated_data_dir: Path) -> Iterator[AppContext]:
     context.close()
 
 
-def add_runs(
-    ctx: AppContext, scenario: Scenario, count: int, config: SimConfig | None = None
-) -> None:
+async def _runs(scenario: Scenario, count: int, config: SimConfig) -> list[RunBundle]:
+    """``count`` runs over the last days. They mostly wait, so they go together."""
+    runners = [
+        Runner(
+            SimNetwork(replace(config, seed=index)).toolkit(),
+            QUICK,
+            scenario,
+            local_tz="America/Sao_Paulo",
+        )
+        for index in range(count)
+    ]
+    bundles = await asyncio.gather(*(runner.run() for runner in runners))
     start = datetime.now(UTC) - timedelta(days=5)
-    for index in range(count):
-        network = SimNetwork(replace(config or SimConfig(), seed=index))
-        runner = Runner(network.toolkit(), QUICK, scenario, local_tz="America/Sao_Paulo")
-        bundle = asyncio.run(runner.run())
-        moment = format_utc(start + timedelta(hours=7 * index))
-        ctx.db.runs.add(replace(bundle, run=replace(bundle.run, started_at=moment)))
+    return [
+        replace(b, run=replace(b.run, started_at=format_utc(start + timedelta(hours=7 * i))))
+        for i, b in enumerate(bundles)
+    ]
 
 
-@pytest.fixture
-def two_scenarios(ctx: AppContext) -> tuple[Scenario, Scenario]:
+@pytest.fixture(scope="session")
+def seeds(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Scenario, Scenario]:
+    """A database with two measured scenarios, made once; each test gets its own copy."""
+    path = tmp_path_factory.mktemp("seeds") / "seeds.db"
     cable = make_scenario(
         title="Cabo", medium=Medium.ETHERNET, plan_down_mbps=500.0, plan_up_mbps=50.0
     )
     wifi = make_scenario(title="Wi-Fi da sala", medium=Medium.WIFI, wifi_band_ghz=5.0)
-    ctx.db.scenarios.add(cable)
-    ctx.db.scenarios.add(wifi)
-    add_runs(ctx, cable, 5, SimConfig(medium=Medium.ETHERNET, bufferbloat_ms=4.0))
-    add_runs(ctx, wifi, 5, SimConfig(bufferbloat_ms=45.0, download_mbps=180.0))
+    with Database.open(path) as db:
+        db.scenarios.add(cable)
+        db.scenarios.add(wifi)
+        for scenario, config in (
+            (cable, SimConfig(medium=Medium.ETHERNET, bufferbloat_ms=4.0)),
+            (wifi, SimConfig(bufferbloat_ms=45.0, download_mbps=180.0)),
+        ):
+            for bundle in asyncio.run(_runs(scenario, 5, config)):
+                db.runs.add(bundle)
+    return path, cable, wifi
+
+
+@pytest.fixture
+def two_scenarios(
+    ctx: AppContext, seeds: tuple[Path, Scenario, Scenario]
+) -> tuple[Scenario, Scenario]:
+    path, cable, wifi = seeds
+    with Database.open(path) as source:
+        source.conn.backup(ctx.db.conn)
     ctx.set_active(cable.id)
     return cable, wifi
 

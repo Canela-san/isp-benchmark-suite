@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QModelIndex, QSortFilterProxyModel, Qt, Signal
 from PySide6.QtGui import QKeyEvent, QStandardItem, QStandardItemModel
-from PySide6.QtWidgets import QAbstractItemView, QComboBox, QHeaderView, QTableView
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableView
 
 from ispbench import textfmt
 from ispbench.domain import RunStatus
@@ -12,7 +12,7 @@ from ispbench.domain import flags as run_flags
 from ispbench.gui import reports
 from ispbench.gui.context import AppContext
 from ispbench.gui.pages.run import PROFILE_NAMES
-from ispbench.gui.widgets import NameCombo, Page, button, empty_state, header, label, row
+from ispbench.gui.widgets import Combo, NameCombo, Page, button, empty_state, header, label, row
 from ispbench.i18n import N_, tr, trn
 from ispbench.services import measured
 
@@ -26,6 +26,8 @@ STATUS = {
 }
 SORT_ROLE = Qt.ItemDataRole.UserRole + 1
 RUN_ROLE = Qt.ItemDataRole.UserRole + 2
+NUMBERS = (3, 4, 5, 6)
+"""Columns of numbers: aligned to the right, header included."""
 
 
 class _Table(QTableView):
@@ -48,7 +50,7 @@ class HistoryPage(Page):
         self.ctx = ctx
         self.scenario_filter = NameCombo()
         self.scenario_filter.setAccessibleName(tr("Filtrar por cenário"))
-        self.period_filter = QComboBox()
+        self.period_filter = Combo()
         self.period_filter.setAccessibleName(tr("Filtrar por período"))
         for days, text in PERIODS:
             self.period_filter.addItem(tr(text), days)
@@ -127,6 +129,10 @@ class HistoryPage(Page):
             scenario_id=self.scenario_filter.currentData(),
             days=self.period_filter.currentData(),
         )
+        header_view = self.table.horizontalHeader()
+        order = (header_view.sortIndicatorSection(), header_view.sortIndicatorOrder())
+        if not 0 <= order[0] < 8 or self.model.columnCount() == 0:
+            order = (0, Qt.SortOrder.DescendingOrder)
         self.model.clear()
         self.model.setHorizontalHeaderLabels(
             [
@@ -157,11 +163,11 @@ class HistoryPage(Page):
                 (state, state),
             ]
             row_items = []
-            for text, key in cells:
+            for column, (text, key) in enumerate(cells):
                 cell = QStandardItem(text)
                 cell.setData(key, SORT_ROLE)
                 cell.setData(run.id, RUN_ROLE)
-                if isinstance(key, float) and text != textfmt.DASH:
+                if column in NUMBERS:
                     cell.setTextAlignment(
                         Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
                     )
@@ -172,7 +178,16 @@ class HistoryPage(Page):
         header_view = self.table.horizontalHeader()
         header_view.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header_view.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.table.sortByColumn(0, Qt.SortOrder.DescendingOrder)
+        header_view.setMinimumSectionSize(56)
+        for column in range(self.model.columnCount()):
+            side = Qt.AlignmentFlag.AlignRight if column in NUMBERS else Qt.AlignmentFlag.AlignLeft
+            self.model.setHeaderData(
+                column,
+                Qt.Orientation.Horizontal,
+                side | Qt.AlignmentFlag.AlignVCenter,
+                Qt.ItemDataRole.TextAlignmentRole,
+            )
+        self.table.sortByColumn(*order)
         self.count.setText(trn("{n} medição", "{n} medições", len(items)).format(n=len(items)))
 
     def _open(self, index: QModelIndex) -> None:
@@ -180,7 +195,7 @@ class HistoryPage(Page):
 
     def _report(self) -> None:
         chosen = self.scenario_filter.currentData()
-        scenarios = self.ctx.db.scenarios.list()
+        scenarios = self.ctx.db.scenarios.list(include_archived=bool(chosen))
         if chosen:
             scenarios = [s for s in scenarios if s.id == chosen]
         reports.save_report(self, self.ctx.db, scenarios[:4])

@@ -4,10 +4,21 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QFont, QPaintEvent, QResizeEvent
+from PySide6.QtCore import QPoint, QPointF, QSize, Qt, QTimer
+from PySide6.QtGui import (
+    QFocusEvent,
+    QFont,
+    QPainter,
+    QPaintEvent,
+    QPalette,
+    QPen,
+    QResizeEvent,
+    QWheelEvent,
+)
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QComboBox,
+    QDoubleSpinBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -17,6 +28,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QStyle,
+    QStyledItemDelegate,
     QStyleOptionComboBox,
     QStylePainter,
     QToolButton,
@@ -85,19 +97,34 @@ HELP: dict[str, tuple[str, str]] = {
 }
 
 
-class NameCombo(QComboBox):
-    """A combo box for scenario names: a long name ends in "…" instead of being cut mid-letter,
-    the list opens wide enough to read every name, and the tooltip carries the whole name."""
+class Combo(QComboBox):
+    """The app's only combo box. It fixes what Qt's does badly with a style sheet:
 
-    def __init__(self, popup_width: int = 360) -> None:
+    - the open list uses the list's colors. Qt paints it with the closed box's text color, which
+      on the ink sidebar is white: white text on a white list;
+    - there is an arrow, so it looks like something that opens;
+    - a long text ends in "…", and the list opens wide enough to read every item;
+    - scrolling the page with the mouse over it scrolls the page, not the value.
+
+    ``on_dark``: it sits on the ink sidebar or on a hero card."""
+
+    def __init__(self, *, on_dark: bool = False) -> None:
         super().__init__()
-        self.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.setMinimumContentsLength(12)
-        view = self.view()
-        if view is not None:
-            view.setMinimumWidth(popup_width)
-            view.setTextElideMode(Qt.TextElideMode.ElideRight)
-        self.currentIndexChanged.connect(lambda _: self.setToolTip(self.currentText()))
+        self.setProperty("onDark", on_dark)
+        self.setItemDelegate(QStyledItemDelegate(self))
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt
+        return super().sizeHint() + QSize(16, 0)  # Qt leaves no room for the arrow
+
+    def showPopup(self) -> None:  # noqa: N802 - Qt
+        metrics = self.fontMetrics()
+        texts = (metrics.horizontalAdvance(self.itemText(i)) for i in range(self.count()))
+        self.view().setMinimumWidth(min(520, max([self.width(), *(w + 44 for w in texts)])))
+        super().showPopup()
+
+    def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802 - Qt
+        event.ignore()
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 - Qt
         del event
@@ -115,6 +142,46 @@ class NameCombo(QComboBox):
             option.currentText, Qt.TextElideMode.ElideRight, field.width() - 4
         )
         painter.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option)
+        pen = QPen(option.palette.color(QPalette.ColorRole.ButtonText), 1.6)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(pen)
+        x, y = self.width() - 17.0, self.height() / 2
+        painter.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
+
+
+class NameCombo(Combo):
+    """For scenario names: keeps its width whatever the names, and the tooltip has the whole one."""
+
+    def __init__(self, *, on_dark: bool = False) -> None:
+        super().__init__(on_dark=on_dark)
+        self.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(12)
+        self.currentIndexChanged.connect(lambda _: self.setToolTip(self.currentText()))
+
+
+class SpeedBox(QDoubleSpinBox):
+    """A plan speed in Mbps; 0 reads "não sei". A click selects the text, so typing replaces it
+    (inside "não sei" Qt would refuse every digit)."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__()
+        self.setRange(0, 100_000)
+        self.setDecimals(0)
+        self.setSingleStep(50)
+        self.setSuffix(" Mbps")
+        self.setSpecialValueText(tr("não sei"))
+        self.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.setAccessibleName(name)
+        self.setMinimumWidth(130)
+
+    def focusInEvent(self, event: QFocusEvent) -> None:  # noqa: N802 - Qt
+        super().focusInEvent(event)
+        QTimer.singleShot(0, self, self.selectAll)
+
+    def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802 - Qt
+        event.ignore()
 
 
 def label(
@@ -161,6 +228,7 @@ def button(
     tokens: Tokens | None = None,
 ) -> QPushButton:
     widget = QPushButton(text)
+    widget.setAccessibleName(text)
     widget.setCursor(Qt.CursorShape.PointingHandCursor)
     if kind:
         widget.setProperty("kind", kind)
@@ -169,6 +237,7 @@ def button(
         if kind == "danger":
             color = tokens.error
         widget.setIcon(icons.icon(icon_name, color, 16))
+        widget.setText(f" {text}")  # Qt glues the icon to the text
     if on_click is not None:
         widget.clicked.connect(lambda: on_click())
     return widget
@@ -432,10 +501,13 @@ def clear_layout(layout: QLayout) -> None:
 __all__ = [
     "HELP",
     "Card",
+    "Combo",
     "HelpButton",
     "HeroFrame",
     "MetricTile",
+    "NameCombo",
     "Page",
+    "SpeedBox",
     "button",
     "clear_layout",
     "column",

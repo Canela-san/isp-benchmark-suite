@@ -4,10 +4,10 @@ for, and the last days (docs/plano/06-aplicativo.md, 6.4)."""
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from ispbench import labels, textfmt
 from ispbench.analysis.verdicts import Verdict
@@ -16,6 +16,7 @@ from ispbench.gui import charts, dialogs
 from ispbench.gui.context import AppContext
 from ispbench.gui.widgets import (
     Card,
+    Combo,
     HeroFrame,
     Page,
     button,
@@ -34,6 +35,18 @@ PROFILE_TEXT = {
     Profile.QUICK: (Profile.QUICK, N_("Rápido"), N_("cerca de 1 minuto")),
     Profile.STANDARD: (Profile.STANDARD, N_("Padrão"), N_("cerca de 4 minutos, com rota")),
 }
+
+
+def _midnight(day: date) -> float:
+    return datetime.combine(day, datetime.min.time()).astimezone().timestamp()
+
+
+def _days_axis(x0: float, x1: float, count: int) -> list[tuple[float, str]]:
+    """One label per day, at noon; every other day when they would not fit."""
+    first = datetime.fromtimestamp(x0).astimezone().date()
+    days = [first + timedelta(days=n) for n in range(round((x1 - x0) / 86400))]
+    every = 1 if count >= len(days) - 1 else 2
+    return [(_midnight(d) + 12 * 3600, textfmt.day(d)) for d in days[::every]]
 
 
 class HomePage(Page):
@@ -135,32 +148,46 @@ class HomePage(Page):
             right.addWidget(
                 label(tr("Última medição, {when}").format(when=textfmt.ago(m.local_time)), "small")
             )
-            value = tabular(label(textfmt.mbps(m.download_mbps), "h1", wrap=False))
-            value.setAccessibleName(
-                tr("Download: {value}").format(value=textfmt.mbps(m.download_mbps))
-            )
+            if m.download_mbps is not None:
+                big = textfmt.mbps(m.download_mbps)
+                spoken = tr("Download: {value}").format(value=big)
+                caption = tr("de download")
+                share = plan_share(m.download_mbps, scenario.plan_down_mbps)
+                if share is not None:
+                    caption = tr("de download, {pct} do plano").format(pct=textfmt.pct(share, 0))
+                pairs = [
+                    (tr("Upload"), textfmt.mbps(m.upload_mbps)),
+                    (tr("Ping"), textfmt.ms(m.latency_ms)),
+                    (tr("Perda"), textfmt.pct(m.loss_pct)),
+                ]
+            else:
+                # No speed this time: lead with what there is, and say why.
+                big = textfmt.ms(m.latency_ms)
+                spoken = tr("Ping: {value}").format(value=big)
+                caption = (
+                    tr("de ping; o teste de velocidade falhou")
+                    if last.bundle.throughput
+                    else tr("de ping; a velocidade não foi medida")
+                )
+                pairs = [
+                    (tr("Jitter"), textfmt.ms(m.jitter_ms)),
+                    (tr("Perda"), textfmt.pct(m.loss_pct)),
+                ]
+            value = tabular(label(big, "h1", wrap=False))
+            value.setAccessibleName(spoken)
             right.addWidget(value)
-            share = plan_share(m.download_mbps, scenario.plan_down_mbps)
-            caption = tr("de download")
-            if share is not None:
-                caption = tr("de download, {pct} do plano").format(pct=textfmt.pct(share, 0))
             right.addWidget(label(caption, "muted"))
             right.addSpacing(10)
             facts = QGridLayout()
             facts.setHorizontalSpacing(22)
             facts.setVerticalSpacing(2)
-            pairs = [
-                (tr("Upload"), textfmt.mbps(m.upload_mbps)),
-                (tr("Ping"), textfmt.ms(m.latency_ms)),
-                (tr("Perda"), textfmt.pct(m.loss_pct)),
-            ]
             for index, (name, text) in enumerate(pairs):
                 facts.addWidget(label(name, "small"), 0, index)
                 facts.addWidget(tabular(label(text, "value-small", wrap=False)), 1, index)
             right.addLayout(facts)
             right.addSpacing(8)
             details = link(tr("Ver o resultado completo"), lambda: self.open_run.emit(m.run_id))
-            details.setStyleSheet(f"color: {t.accent};")
+            details.setStyleSheet(f"color: {t.accent}; padding: 0; margin-left: -4px;")
             right.addWidget(details, 0, Qt.AlignmentFlag.AlignLeft)
         else:
             right.addWidget(label(tr("Ainda sem medições"), "h3"))
@@ -179,13 +206,12 @@ class HomePage(Page):
 
     def _profile_line(self) -> QHBoxLayout:
         ctx = self.ctx
-        combo = QComboBox()
+        combo = Combo(on_dark=True)
         combo.setAccessibleName(tr("Duração do teste"))
         for profile, name, detail in PROFILE_TEXT.values():
             combo.addItem(f"{tr(name)}: {tr(detail)}", str(profile))
         current = combo.findData(ctx.config.profile)
         combo.setCurrentIndex(max(0, current))
-        combo.setObjectName("scenarioSwitch")
 
         def changed(index: int) -> None:
             ctx.save_config(ctx.config.with_(profile=str(combo.itemData(index))))
@@ -246,17 +272,22 @@ class HomePage(Page):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(16)
 
-        week = [m for m in items if (datetime.now().astimezone() - m.local_time).days < 7]
+        first = datetime.now().astimezone().date() - timedelta(days=6)
+        week = [m for m in items if m.local_time.date() >= first]
         chart = charts.LineChart(
             t,
             "Mbps",
-            x_format=lambda x: textfmt.day(datetime.fromtimestamp(x).astimezone()),
+            x_format=lambda x: textfmt.when(datetime.fromtimestamp(x).astimezone()),
+            x_axis=_days_axis,
             gap=12 * 3600,
             title=tr("Download nos últimos 7 dias"),
             empty_text=tr("Sem medições nos últimos 7 dias."),
         )
-        points = sorted((m.local_time.timestamp(), m.download_mbps) for m in week)
+        points: list[tuple[float, float | None]] = sorted(
+            (m.local_time.timestamp(), m.download_mbps) for m in week if m.download_mbps is not None
+        )
         days = daily(week)
+        chart.x_range = (_midnight(days[0].day), _midnight(days[-1].day + timedelta(days=1)))
         series = [
             charts.Series(
                 tr("Download"),
@@ -264,8 +295,7 @@ class HomePage(Page):
                 t.chart_main,
                 band=[
                     (
-                        datetime.combine(d.day, datetime.min.time()).astimezone().timestamp()
-                        + 12 * 3600,
+                        _midnight(d.day) + 12 * 3600,
                         d.download_low,
                         d.download_high,
                     )
@@ -278,7 +308,7 @@ class HomePage(Page):
             series.append(
                 charts.Series(
                     tr("Plano"),
-                    [(points[0][0], plan), (points[-1][0], plan)],
+                    [(chart.x_range[0], plan), (chart.x_range[1], plan)],
                     t.chart_second,
                     dashed=True,
                     dots=False,
