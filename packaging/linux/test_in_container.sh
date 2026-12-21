@@ -52,6 +52,7 @@ check_files() {
     test -f /usr/share/metainfo/io.github.canela_san.ISPBench.metainfo.xml
     test -f /usr/share/keyrings/ispbench.gpg
     test -f /etc/apt/sources.list.d/ispbench.sources
+    test -f /usr/lib/sysctl.d/60-ispbench-ping.conf
     echo "menu entry, icon, AppStream page and apt source in place"
 }
 

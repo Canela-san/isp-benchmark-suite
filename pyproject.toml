@@ -67,6 +67,7 @@ dev = [
     "typos>=1.53",
     "types-psutil",
     "jsonschema>=4.25",
+    "pytest-xdist>=3.8",
 ]
 site = [
     "markdown>=3.10",
@@ -139,7 +140,7 @@ disallow_untyped_calls = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = ["-ra", "--strict-markers", "--strict-config"]
+addopts = ["-ra", "--strict-markers", "--strict-config", "--dist=worksteal"]
 markers = ["gui: needs Qt (PySide6)"]
 xfail_strict = true
 filterwarnings = ["error"]

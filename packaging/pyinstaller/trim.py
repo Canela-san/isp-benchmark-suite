@@ -8,7 +8,8 @@ loading silently):
 - Qt's network stack (the app's network is Python's), its TLS plugins, Kerberos and OpenSSL.
 - The GTK 3 platform theme, which drags the build machine's GTK, Pango and Cairo into the
   package; mixed with the user's own GTK they break themes. The app draws its own style (Fusion).
-- Image formats the app never reads (it only uses SVG and PNG) and Qt's own translations.
+- Image formats the app never reads (it only uses SVG and PNG), and Qt's own translations but the
+  Portuguese one of its base texts (the copy and paste menus, its file window).
 
 **From the system**, on Linux (:data:`FROM_THE_SYSTEM`). The package is built on the oldest
 distribution it serves, so every target has these libraries at the same version or newer. They
@@ -36,7 +37,7 @@ LEAVE_OUT = tuple(
         r"platforms[/\\](lib)?q(eglfs|linuxfb|vnc|vkkhrdisplay|minimalegl)\.[^/\\]*$",
         r"(^|[/\\])egldeviceintegrations[/\\]",
         r"(^|[/\\])(lib)?qt6eglfs[^/\\]*$",
-        r"(^|[/\\])pyside6[/\\](qt[/\\])?translations[/\\]",
+        r"(^|[/\\])pyside6[/\\](qt[/\\])?translations[/\\](?!qtbase_pt_BR\.qm$)",
         r"(^|[/\\])(lib)?qt6network[^/\\]*$",
         r"(^|[/\\])qtnetwork\.[^/\\]*$",
         r"[/\\]plugins[/\\](tls|networkinformation)[/\\]",

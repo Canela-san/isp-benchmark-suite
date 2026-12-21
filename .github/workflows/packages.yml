@@ -2,14 +2,15 @@
 # inside (packaging/build.sh), then installed for real:
 #
 # - Linux: the .deb (packaging/linux/deb.py), built on Ubuntu 22.04 (the oldest glibc we want to
-#   serve), installed, run, opened under X and removed in clean Debian and Ubuntu containers; the
-#   upgrade is checked through two local signed repositories (packaging/linux/apt_repo.py with a
-#   throwaway key);
-# - Windows: the Microsoft Store MSIX (packaging/windows/msix.py), signed with a throwaway
-#   certificate, installed, run through its aliases, run by the Task Scheduler and removed; and
-#   the installer people download from the release page (packaging/windows/setup.py, Inno Setup),
-#   installed for the user, run, installed again over itself and uninstalled. The PyInstaller
-#   bootloader is compiled here: the prebuilt one is what antivirus programs flag most.
+#   serve) and checked in the same job, everything at once (packaging/linux/check.sh);
+# - Windows: the installer people download from the release page (packaging/windows/setup.py, Inno
+#   Setup), installed for the user, run, installed again over itself and uninstalled. For a release,
+#   also the Microsoft Store MSIX (packaging/windows/msix.py), signed with a throwaway certificate,
+#   installed, run and removed. The PyInstaller bootloader is compiled here (once: it is cached):
+#   the prebuilt one is what antivirus programs flag most.
+#
+# It runs when the packaging changes, for a release and by hand. A change in the app alone is
+# covered by the test suite (ci.yml), and a release always builds and installs everything.
 #
 # On a v* tag the .deb and the Windows installer go into a draft release, with SHA256SUMS, which
 # someone reviews and publishes; the MSIX stays in the "store" artifact, for the Store submission.
@@ -21,9 +22,7 @@ on:
     branches: [main]
     tags: ["v*"]
     paths:
-      - "src/**"
       - "packaging/**"
-      - "tests/fixtures/**"
       - "pyproject.toml"
       - "uv.lock"
       - ".github/workflows/packages.yml"
@@ -41,11 +40,9 @@ env:
 
 jobs:
   linux:
-    name: Linux (construir)
+    name: Linux
     runs-on: ubuntu-22.04
     timeout-minutes: 30
-    outputs:
-      version: ${{ steps.version.outputs.version }}
     steps:
       # The whole history: the package version between tags comes from git describe.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -66,10 +63,8 @@ jobs:
         run: packaging/build.sh "$RUNNER_TEMP/build"
 
       - name: Versão
-        id: version
         run: |
           version=$(python3 -c 'import sys; sys.path.insert(0, "packaging/linux"); import deb; print(deb.version_from_source())')
-          echo "version=$version" >> "$GITHUB_OUTPUT"
           if [[ $GITHUB_REF == refs/tags/v* ]]; then
             # The tag is the whole version with a v, always three numbers: v0.1.0 (CONTRIBUTING.md).
             [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $GITHUB_REF_NAME == "v$version" ]] || {
@@ -77,12 +72,22 @@ jobs:
           fi
 
       - name: Os .deb
+        env:
+          # Full compression only for what is published: it takes longer than all the rest.
+          FAST: ${{ startsWith(github.ref, 'refs/tags/v') && ' ' || '--fast' }}
         run: |
-          python3 packaging/linux/deb.py "$RUNNER_TEMP/build/dist/ispbench" "$RUNNER_TEMP/deb"
+          # shellcheck disable=SC2086 # empty means no option
+          python3 packaging/linux/deb.py "$RUNNER_TEMP/build/dist/ispbench" "$RUNNER_TEMP/deb" $FAST &
           # An older version of the same build, for the upgrade test only.
           python3 packaging/linux/deb.py "$RUNNER_TEMP/build/dist/ispbench" "$RUNNER_TEMP/deb-older" \
-            --version "0.0.0~ci${GITHUB_RUN_NUMBER}"
+            --version "0.0.0~ci${GITHUB_RUN_NUMBER}" --fast
+          wait %1
           ls -l "$RUNNER_TEMP/deb" "$RUNNER_TEMP/deb-older"
+
+      - name: Instalar, rodar, abrir, atualizar e remover
+        run: |
+          sudo apt-get install -y -qq apt-utils
+          packaging/linux/check.sh "$RUNNER_TEMP"/deb/*.deb "$RUNNER_TEMP"/deb-older/*.deb
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
@@ -91,105 +96,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: linux-older
-          path: ${{ runner.temp }}/deb-older/*.deb
-          if-no-files-found: error
-          retention-days: 3
-
-  linux-install:
-    name: Linux (instalar no ${{ matrix.image }})
-    needs: linux
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    # The oldest and the newest supported systems are enough: the bundle carries its own Python
-    # and Qt, and what can break is the system libraries, oldest glibc on one end (Ubuntu 22.04,
-    # where the package is built) and renamed libraries on the other (Debian 13). The systems in
-    # between add nothing.
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ["ubuntu:22.04", "debian:13"]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          name: linux
-          path: ${{ runner.temp }}/deb
-
-      - name: Instalar, rodar, abrir e remover
-        run: |
-          deb=$(basename "$(ls "$RUNNER_TEMP"/deb/ispbench_*_amd64.deb)")
-          docker run --rm -v "$PWD/packaging/linux:/p:ro" -v "$RUNNER_TEMP/deb:/deb:ro" \
-            "${{ matrix.image }}" /p/test_in_container.sh deb "/deb/$deb"
-
-  # The runner itself, not a container: it has a systemd user manager once lingering is on.
-  linux-scheduler:
-    name: Linux (agendador do systemd)
-    needs: linux
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          name: linux
-          path: ${{ runner.temp }}/deb
-
-      - name: Instalar o .deb
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq "$RUNNER_TEMP"/deb/ispbench_*_amd64.deb
-          # The package's own source points at the published repository, not part of this test.
-          sudo rm -f /etc/apt/sources.list.d/ispbench.sources
-
-      - name: Um timer do usuário roda o ispbench
-        run: |
-          sudo loginctl enable-linger "$USER"
-          XDG_RUNTIME_DIR="/run/user/$(id -u)"
-          export XDG_RUNTIME_DIR
-          for _ in $(seq 30); do systemctl --user is-system-running --quiet 2>/dev/null && break; sleep 1; done
-          systemctl --user is-system-running || true
-          packaging/linux/test_scheduler.sh /usr/bin/ispbench deb
-
-  linux-upgrade:
-    name: Linux (atualização pelo apt)
-    needs: linux
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          name: linux
-          path: ${{ runner.temp }}/new
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          name: linux-older
-          path: ${{ runner.temp }}/old
-
-      - name: Dois repositórios assinados com uma chave de teste
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils
-          export GNUPGHOME="$RUNNER_TEMP/gnupg"
-          mkdir -m 700 "$GNUPGHOME"
-          gpg --batch --quiet --passphrase '' --quick-gen-key "ISP Bench (teste da CI)" ed25519 sign 1d
-          python3 packaging/linux/apt_repo.py --test-key "$RUNNER_TEMP/old" "$RUNNER_TEMP/repo-old"
-          python3 packaging/linux/apt_repo.py --test-key "$RUNNER_TEMP/new" "$RUNNER_TEMP/repo-new"
-
-      - name: Instalar a versão antiga e atualizar
-        run: |
-          docker run --rm -v "$PWD/packaging/linux:/p:ro" -v "$RUNNER_TEMP/repo-old:/r1:ro" \
-            -v "$RUNNER_TEMP/repo-new:/r2:ro" ubuntu:24.04 /p/test_in_container.sh upgrade /r1 /r2
-
   windows:
-    name: Windows (construir, MSIX e instalador)
+    name: Windows
     runs-on: windows-2025
     timeout-minutes: 60
     defaults:
@@ -203,6 +111,12 @@ jobs:
       - name: Instalar o uv
         run: pipx install uv
 
+      # The bootloader compiled from source, kept by uv; packaging/build.sh pins its version.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/AppData/Local/uv/cache
+          key: uv-windows-${{ hashFiles('packaging/build.sh', 'uv.lock') }}
+
       - name: Construir e conferir
         timeout-minutes: 40
         env:
@@ -213,6 +127,7 @@ jobs:
       # repository variables it is ready to submit; without them, the test identity
       # (packaging/windows/STORE.md).
       - name: MSIX
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         timeout-minutes: 20
         env:
           ISPBENCH_STORE_NAME: ${{ vars.ISPBENCH_STORE_NAME }}
@@ -233,6 +148,7 @@ jobs:
             "$out\\ispbench-$version-windows-x64.msix" "$(cygpath -w "$sdk")"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         with:
           name: store
           path: ${{ runner.temp }}/store/*.msix
@@ -272,7 +188,7 @@ jobs:
   release:
     name: rascunho da release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, linux-install, linux-scheduler, linux-upgrade, windows]
+    needs: [linux, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

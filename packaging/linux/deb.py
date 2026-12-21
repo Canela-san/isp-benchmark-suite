@@ -48,6 +48,9 @@ PUBLIC_KEY = ROOT / "packaging" / "linux" / "apt" / "ispbench.asc"
 KEYRING_FILE = PurePosixPath("/usr/share/keyrings/ispbench.gpg")
 SOURCES_FILE = PurePosixPath("/etc/apt/sources.list.d/ispbench.sources")
 
+SYSCTL_FILE = PurePosixPath("/usr/lib/sysctl.d/60-ispbench-ping.conf")
+"""A name in ``/etc/sysctl.d`` equal to this one, or any later one, wins over it."""
+
 DEPENDS = (
     "libc6 (>= 2.35)",
     # what the package takes from the system on purpose (packaging/pyinstaller/trim.py)
@@ -161,6 +164,28 @@ def apt_source() -> str:
             "",
         ]
     )
+
+
+def ping_setting() -> str:
+    """Debian and Fedora ship this setting; Ubuntu and what is based on it do not, and there the
+    app could not ping nor trace the route (docs/adr/0010-icmp-proprio.md)."""
+    return (
+        "# ISP Bench: lets programs without administrator rights send ping (ICMP echo and nothing\n"
+        "# else). The same line is the default on Debian 13 and Fedora. To keep it closed, create\n"
+        f"# /etc/sysctl.d/{SYSCTL_FILE.name} with your own value.\n"
+        "net.ipv4.ping_group_range = 0 2147483647\n"
+    )
+
+
+def postinst() -> str:
+    """Applies the setting now, not only at the next boot. ``systemd-sysctl`` reads every folder
+    in order, so a choice of the administrator still wins."""
+    return """#!/bin/sh
+set -e
+if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
+    /usr/lib/systemd/systemd-sysctl --prefix=/net/ipv4/ping_group_range || true
+fi
+"""
 
 
 def desktop_entry() -> str:
@@ -287,16 +312,22 @@ def assemble(app_folder: Path, root: Path, version: str, key: bytes | None) -> N
     _write(root / "DEBIAN" / "control", control(version, size))
     if conffiles:
         _write(root / "DEBIAN" / "conffiles", "\n".join(conffiles) + "\n")
+    _write(root / SYSCTL_FILE.relative_to("/"), ping_setting())
+    _write(root / "DEBIAN" / "postinst", postinst())
     # Owned by root, nobody else writes. Only folders and the programs run directly are
     # executable: the libraries come from the wheels with the bit set, and need none.
     programs = {root / INSTALL_DIR.relative_to("/") / e for e in EXECUTABLES}
     programs |= {root / "usr/bin" / e for e in EXECUTABLES}
+    programs.add(root / "DEBIAN" / "postinst")
     for path in [root, *root.rglob("*")]:
         if not path.is_symlink():
             path.chmod(0o755 if path.is_dir() or path in programs else 0o644)
 
 
-def build(app_folder: Path, outdir: Path, version: str | None = None) -> Path:
+def build(
+    app_folder: Path, outdir: Path, version: str | None = None, *, fast: bool = False
+) -> Path:
+    """``fast``: light compression, for a package that is only installed in a test."""
     if not (app_folder / EXECUTABLES[0]).is_file():
         raise SystemExit(f"{app_folder} is not the PyInstaller folder (no {EXECUTABLES[0]})")
     version = version or version_from_source()
@@ -307,7 +338,14 @@ def build(app_folder: Path, outdir: Path, version: str | None = None) -> Path:
         root.mkdir()
         assemble(app_folder, root, version, keyring())
         subprocess.run(
-            ["dpkg-deb", "--root-owner-group", "-Zxz", "-z6", "--build", str(root), str(deb)],
+            [
+                "dpkg-deb",
+                "--root-owner-group",
+                *(["-Zgzip", "-z1"] if fast else ["-Zxz", "-z6"]),
+                "--build",
+                str(root),
+                str(deb),
+            ],
             check=True,
             env={**os.environ, "SOURCE_DATE_EPOCH": _commit_time()},
         )
@@ -340,8 +378,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--version", help="package version (default: the source one + git describe)"
     )
+    parser.add_argument("--fast", action="store_true", help="light compression, only for tests")
     args = parser.parse_args(argv)
-    sys.stdout.write(f"{build(args.app_folder.resolve(), args.outdir.resolve(), args.version)}\n")
+    deb = build(args.app_folder.resolve(), args.outdir.resolve(), args.version, fast=args.fast)
+    sys.stdout.write(f"{deb}\n")
     return 0
 
 

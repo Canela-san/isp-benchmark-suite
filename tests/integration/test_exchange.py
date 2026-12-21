@@ -16,7 +16,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 
-from ispbench.domain import Profile, RunBundle
+from ispbench.domain import Profile, RunBundle, Scenario
 from ispbench.exchange.ispbench_file import (
     ExportOptions,
     InvalidExportError,
@@ -36,6 +36,15 @@ from tests.factories import make_scenario
 EXACT = ExportOptions(trim_route_hops=0)
 
 
+async def _two_runs(scenario: Scenario) -> list[RunBundle]:
+    spec = PROFILES[Profile.STANDARD].scaled(0.006)
+    runners = [
+        Runner(SimNetwork().toolkit(), spec, scenario, local_tz="America/Sao_Paulo")
+        for _ in range(2)
+    ]
+    return await asyncio.gather(*(runner.run() for runner in runners))
+
+
 @pytest.fixture(scope="module")
 def source_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Old-tool runs and two simulated runs, built once for the whole module."""
@@ -44,10 +53,8 @@ def source_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
         import_files(sorted(LEGACY.glob("Dataset_*.jsonl")), db)
         scenario = make_scenario(title="Simulado · Wi-Fi 6E")
         db.scenarios.add(scenario)
-        spec = PROFILES[Profile.STANDARD].scaled(0.01)
-        for _ in range(2):
-            runner = Runner(SimNetwork().toolkit(), spec, scenario, local_tz="America/Sao_Paulo")
-            db.runs.add(asyncio.run(runner.run()))
+        for bundle in asyncio.run(_two_runs(scenario)):
+            db.runs.add(bundle)
     return path
 
 
