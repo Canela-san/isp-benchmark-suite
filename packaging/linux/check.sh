@@ -16,6 +16,7 @@ new=$(realpath "$1")
 older=$(realpath "$2")
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 work=$(mktemp -d)
+chmod 755 "$work"   # apt reads the test repositories as a user of its own
 trap 'rm -rf "$work"' EXIT
 
 container() {   # container IMAGE ARGUMENTS OF test_in_container.sh...
