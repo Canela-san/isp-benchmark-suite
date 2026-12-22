@@ -94,6 +94,7 @@ class LanPage(Page):
         self.results: dict[str, list[RunMetrics]] = {}
         self._mbps: float | None = None
         self._searched = False
+        self.closed = False
         self._check = QTimer(self)
         self._check.setInterval(CHECK_MS)
         self._check.timeout.connect(self.background.look)
@@ -240,6 +241,8 @@ class LanPage(Page):
         self.background.search()
 
     def _partners_found(self, found: list[Partner]) -> None:
+        if self.closed:
+            return
         self.search.setEnabled(True)
         self.partner.blockSignals(True)
         self.partner.clear()
@@ -314,6 +317,8 @@ class LanPage(Page):
     _stop_reason: object = None
 
     def _server_ended(self, code: int, errors: str) -> None:
+        if self.closed:
+            return
         self._show_server(None)
         if self._stop_reason == "wrong_codes":
             self.server_note.setText(tr("Desligado: muitos códigos errados. Ligue de novo."))
@@ -381,7 +386,7 @@ class LanPage(Page):
         self._check.start()
 
     def _connection_seen(self, context: NetContext | None) -> None:
-        if not self.running or self.process.running:
+        if self.closed or not self.running or self.process.running:
             return
         scenario = self.plan[self.position]
         problem = None if context is None else guide.mismatch(scenario, context)
@@ -441,7 +446,7 @@ class LanPage(Page):
         self.round_note.setText(text.format(speed=speed))
 
     def _run_ended(self, code: int, errors: str) -> None:
-        if not self.plan:
+        if self.closed or not self.plan:
             return  # stopped by the person
         run_id = self.process.run_id
         bundle = self.ctx.db.runs.bundle(run_id, samples=False) if run_id else None
@@ -527,10 +532,8 @@ class LanPage(Page):
     def shut_down(self) -> None:
         """The window is closing: neither the server nor a round outlives it, and an answer still
         on its way finds nobody."""
+        self.closed = True  # what is already in Qt's queue still gets here
         self._check.stop()
-        self.background.blockSignals(True)
-        for process in (self.server, self.process):
-            process.blockSignals(True)
         self.plan = []
         self.process.cancel()
         self.server.cancel()

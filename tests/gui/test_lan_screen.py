@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import replace
 
 import pytest
@@ -220,10 +221,21 @@ def test_what_the_computer_can_tell() -> None:
 
 
 def test_a_late_answer_finds_a_closed_window(
-    window: MainWindow, pair: tuple[Scenario, Scenario]
+    window: MainWindow, qtbot: QtBot, pair: tuple[Scenario, Scenario]
 ) -> None:
-    window.show_screen("lan")
+    """Both ways to be late: still in Qt's queue when the window closes, and sent after it."""
     page = window.lan
+    page._searched = True
+    window.show_screen("lan")
+
+    def answer() -> None:
+        page.background.partners.emit([Partner("192.168.0.10", name="sala")])
+        page.background.connection.emit(WIFI5)
+
+    sender = threading.Thread(target=answer)  # from another thread: queued, not called
+    sender.start()
+    sender.join()
     window.close()
-    page.background.partners.emit([Partner("192.168.0.10", name="sala")])  # no database anymore
-    page.background.connection.emit(WIFI5)
+    answer()
+    qtbot.wait(20)
+    assert page.partner.count() == 0
