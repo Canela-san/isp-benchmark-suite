@@ -87,19 +87,17 @@ Write-Output "finished: $status (exit $($run.ExitCode))"
 if ($status -ne "cancelled" -or $run.ExitCode -ne 130) { throw "cancel did not work" }
 
 # A scenario on the Wi-Fi: this machine is on the cable, so the scheduled run ends at once, noting
-# that it was skipped. Everything else is the real thing: the task, its program and arguments.
+# that it was skipped. Everything else is the real thing: the task, its program and arguments. With
+# a time still to come (23:59) the campaign starts today, and a run now stands for the 00:00 one.
 Write-Output "==> a campaign in the Task Scheduler, and what its task runs"
 Invoke-Installed $cli @("scenario", "add", "Casa", "--medium", "wifi") 120 | Out-Null
-Invoke-Installed $cli @("campaign", "add", "Teste", "--at", "00:00", "--days", "30") 120
+Invoke-Installed $cli @("campaign", "add", "Teste", "--at", "00:00,23:59", "--days", "30") 120
 $tasks = @(Get-ScheduledTask | Where-Object { $_.TaskName -like "ISPBench-campaign-*" })
 if ($tasks.Count -ne 1) { throw "expected one task, found $($tasks.Count)" }
 $settings = $tasks[0].Settings
 if (-not $settings.StartWhenAvailable) { throw "a missed time would not be made up for" }
 $action = $tasks[0].Actions[0]
 Write-Output "task: $($action.Execute) $($action.Arguments)"
-$database = Join-Path $env:LOCALAPPDATA "ispbench\ispbench.db"
-python -c "import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute(\"UPDATE campaign SET starts_on = date('now', '-1 day')\"); c.commit()" $database
-if ($LASTEXITCODE -ne 0) { throw "could not move the start of the campaign" }
 Invoke-Installed $action.Execute.Trim('"') @($action.Arguments) 180 | Out-Null
 $list = Invoke-Installed $cli @("campaign", "list", "--json") 120 | ConvertFrom-Json
 Write-Output "skipped: $($list[0].skipped); done: $($list[0].done)"
