@@ -16,7 +16,7 @@ from ispbench import textfmt
 from ispbench.analysis.metrics import RunMetrics, run_metrics
 from ispbench.analysis.stats import percentile
 from ispbench.analysis.verdicts import Level, Verdict, builtin_thresholds, verdicts
-from ispbench.domain import Medium, Run, RunBundle, Scenario, WifiStandard
+from ispbench.domain import Medium, Profile, Run, RunBundle, Scenario, WifiStandard
 from ispbench.domain.clock import format_utc, parse_utc
 from ispbench.i18n import N_, tr
 from ispbench.labels import STANDARD_LABELS
@@ -55,10 +55,13 @@ def measured(
     scenario_id: str | None = None,
     days: float | None = None,
     limit: int | None = None,
+    lan: bool = False,
 ) -> list[Measured]:
-    """Runs newest first, with their metrics. Without samples: summaries are enough here."""
+    """Runs newest first, with their metrics. Without samples: summaries are enough here.
+    ``lan`` includes the tests against a partner computer, which say nothing about the internet."""
     since = format_utc(datetime.now(UTC) - timedelta(days=days)) if days else None
-    runs = db.runs.select(scenario_id=scenario_id, since=since, limit=limit)
+    skip = () if lan else (Profile.LAN,)
+    runs = db.runs.select(scenario_id=scenario_id, since=since, limit=limit, skip=skip)
     # What was measured never changes once saved (only the title and the notes do), so each run is
     # read and summarized once, however many times the screens refresh.
     known = db.summaries

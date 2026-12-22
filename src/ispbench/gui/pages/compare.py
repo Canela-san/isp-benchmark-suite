@@ -106,6 +106,10 @@ class ComparePage(Page):
         self.body.addStretch(1)
         self._render()
 
+    def choose(self, first: str, second: str) -> None:
+        for combo, scenario_id in ((self.a, first), (self.b, second)):
+            combo.setCurrentIndex(max(0, combo.findData(scenario_id)))
+
     def _render(self) -> None:
         if not self.a.count():
             return
@@ -129,8 +133,8 @@ class ComparePage(Page):
         if scenario_a.id == scenario_b.id:
             inner.addWidget(label(tr("Escolha dois cenários diferentes."), "muted"))
             return
-        runs_a = measured(db, scenario_id=scenario_a.id)
-        runs_b = measured(db, scenario_id=scenario_b.id)
+        runs_a = measured(db, scenario_id=scenario_a.id, lan=True)
+        runs_b = measured(db, scenario_id=scenario_b.id, lan=True)
         result = compare(
             [m.metrics for m in runs_a],
             [m.metrics for m in runs_b],

@@ -124,6 +124,7 @@ class HistoryPage(Page):
             self.ctx.db,
             scenario_id=self.scenario_filter.currentData(),
             days=self.period_filter.currentData(),
+            lan=True,
         )
         header_view = self.table.horizontalHeader()
         order = (header_view.sortIndicatorSection(), header_view.sortIndicatorOrder())

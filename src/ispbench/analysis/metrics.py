@@ -22,11 +22,20 @@ from ispbench.domain import (
     ProbeKind,
     ResultStatus,
     RunBundle,
+    ThroughputKind,
 )
 from ispbench.domain import flags as run_flags
 from ispbench.domain.clock import parse_utc
 from ispbench.i18n import N_
-from ispbench.targets import DNS_PUBLIC, DNS_SYSTEM, GATEWAY, ISP_EDGE, Category, builtin_catalog
+from ispbench.targets import (
+    DNS_PUBLIC,
+    DNS_SYSTEM,
+    GATEWAY,
+    ISP_EDGE,
+    PARTNER,
+    Category,
+    builtin_catalog,
+)
 
 REFERENCES = ("cloudflare", "google", "quad9")
 LOAD_TARGET = "cloudflare"
@@ -84,6 +93,13 @@ class RunMetrics:
     international_ms: float | None = None
     ipv4_ms: float | None = None
     ipv6_ms: float | None = None
+    lan_download_mbps: float | None = None
+    """From the partner computer of the same home; never mixed with the internet's."""
+    lan_upload_mbps: float | None = None
+    partner_ms: float | None = None
+    partner_p95_ms: float | None = None
+    partner_jitter_ms: float | None = None
+    partner_loss_pct: float | None = None
     outages: int = 0
     outage_s: float = 0.0
     approximate: bool = False
@@ -153,9 +169,13 @@ def run_metrics(bundle: RunBundle) -> RunMetrics:
     series = list(bundle.latency)
     approximate = run.method_version == 0
 
-    def speed(direction: Direction) -> tuple[float | None, float | None]:
+    def speed(
+        direction: Direction, kind: ThroughputKind = ThroughputKind.INTERNET
+    ) -> tuple[float | None, float | None]:
         ok = [
-            t for t in bundle.throughput if t.direction is direction and t.status is ResultStatus.OK
+            t
+            for t in bundle.throughput
+            if t.direction is direction and t.kind is kind and t.status is ResultStatus.OK
         ]
         values = [t.mbps_p50 if t.mbps_p50 is not None else t.mbps_mean for t in ok]
         return _median_of(values), _median_of([t.mbps_p90 for t in ok])
@@ -177,6 +197,7 @@ def run_metrics(bundle: RunBundle) -> RunMetrics:
     added = [v - idle_ms for v in (dl_ms, ul_ms) if v is not None and idle_ms is not None]
     bloat = round(max(0.0, max(added)), 3) if added else None
     outages = [e for e in bundle.events if e.kind is EventKind.OUTAGE]
+    partner = [s for s in series if s.target_id == PARTNER and s.phase in _IDLE]
     web_ids = tuple(t.id for t in builtin_catalog().targets if t.category is Category.WEB)
     web = [s for s in series if s.target_id in web_ids and s.probe is ProbeKind.HTTPS]
     return RunMetrics(
@@ -212,6 +233,12 @@ def run_metrics(bundle: RunBundle) -> RunMetrics:
         international_ms=_median_of([_rtt(s) for s in _pick(series, INTERNATIONAL)]),
         ipv4_ms=_median_of([_rtt(s) for s in _pick(series, REFERENCES, version=4)]),
         ipv6_ms=_median_of([_rtt(s) for s in _pick(series, REFERENCES, version=6)]),
+        lan_download_mbps=speed(Direction.DOWNLOAD, ThroughputKind.LAN)[0],
+        lan_upload_mbps=speed(Direction.UPLOAD, ThroughputKind.LAN)[0],
+        partner_ms=_median_of([_rtt(s) for s in partner]),
+        partner_p95_ms=_median_of([s.rtt_p95_ms for s in partner]),
+        partner_jitter_ms=_median_of([s.jitter_ms for s in partner]),
+        partner_loss_pct=_loss(partner),
         outages=len(outages),
         outage_s=round(sum((e.duration_ms or 0) for e in outages) / 1000, 3),
         approximate=approximate,
@@ -237,10 +264,21 @@ LABELS: dict[str, tuple[str, str]] = {
     "games_ms": (N_("Jogos (São Paulo)"), "ms"),
     "games_p95_ms": (N_("Jogos p95"), "ms"),
     "international_ms": (N_("EUA"), "ms"),
+    "lan_download_mbps": (N_("Rede local, recebendo"), "Mbps"),
+    "lan_upload_mbps": (N_("Rede local, enviando"), "Mbps"),
+    "partner_ms": (N_("Latência na rede local"), "ms"),
+    "partner_jitter_ms": (N_("Jitter na rede local"), "ms"),
     "outage_s": (N_("Tempo em queda"), "s"),
 }
 """Name and unit of each metric in the interface."""
 
 HIGHER_IS_BETTER = frozenset(
-    {"download_mbps", "upload_mbps", "download_p90_mbps", "upload_p90_mbps"}
+    {
+        "download_mbps",
+        "upload_mbps",
+        "download_p90_mbps",
+        "upload_p90_mbps",
+        "lan_download_mbps",
+        "lan_upload_mbps",
+    }
 )

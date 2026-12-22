@@ -519,8 +519,10 @@ class RunRepository:
         limit: int | None = None,
         newest_first: bool = True,
         since: str | None = None,
+        skip: Sequence[Profile] = (),
     ) -> list[Run]:
-        """Runs, newest first; ``since`` is a UTC time in the stored format."""
+        """Runs, newest first; ``since`` is a UTC time in the stored format, ``skip`` the profiles
+        to leave out."""
         query = "SELECT * FROM run"
         params: list[Any] = []
         where = []
@@ -530,6 +532,9 @@ class RunRepository:
         if since is not None:
             where.append("started_at >= ?")
             params.append(since)
+        for profile in skip:
+            where.append("profile <> ?")
+            params.append(str(profile))
         if where:
             query += " WHERE " + " AND ".join(where)
         query += (

@@ -19,6 +19,8 @@ from ispbench.i18n import N_, tr
 
 GATEWAY = "gateway"
 ISP_EDGE = "isp-edge"
+PARTNER = "partner"
+"""The other computer of a test of the home network (``ispbench.lan``)."""
 DNS_SYSTEM = "dns-system"
 DNS_PUBLIC = "dns-cloudflare"
 
@@ -81,6 +83,7 @@ class Catalog:
 LABELS: dict[str, str] = {
     GATEWAY: N_("Seu roteador"),
     ISP_EDGE: N_("Rede da operadora"),
+    PARTNER: N_("Computador parceiro"),
     DNS_SYSTEM: N_("DNS do sistema"),
     DNS_PUBLIC: N_("DNS público (Cloudflare)"),
 }
@@ -107,7 +110,7 @@ def parse_catalog(text: str) -> Catalog:
     ids = [t.id for t in targets]
     if len(ids) != len(set(ids)):
         raise ValueError("duplicate target ids in the catalog")
-    if {GATEWAY, ISP_EDGE} & set(ids):
+    if {GATEWAY, ISP_EDGE, PARTNER} & set(ids):
         raise ValueError("gateway and isp-edge are discovered, not listed")
     return Catalog(version=int(data["catalog_version"]), targets=targets)
 

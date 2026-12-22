@@ -32,6 +32,7 @@ from ispbench.cli.base import CliError, DbOption, app, console
 from ispbench.cli.scenarios import resolve_scenario
 from ispbench.domain import Profile, RunBundle, RunStatus, Scenario, Trigger
 from ispbench.domain import flags as run_flags
+from ispbench.lan.protocol import LanError
 from ispbench.runner.lock import RunInProgressError, RunLock
 from ispbench.runner.profiles import PROFILES, ProfileSpec
 from ispbench.runner.toolkit import Toolkit
@@ -51,6 +52,7 @@ PROFILE_LABELS = {
     Profile.QUICK: "Rápido",
     Profile.STANDARD: "Padrão",
     Profile.STABILITY: "Estabilidade",
+    Profile.LAN: "Rede local",
 }
 STATUS_LABELS = {
     "ok": "[green]concluída[/]",
@@ -64,6 +66,7 @@ class RunProfile(StrEnum):
     QUICK = "quick"
     STANDARD = "standard"
     STABILITY = "stability"
+    LAN = "lan"
 
 
 class ProgressMode(StrEnum):
@@ -134,6 +137,9 @@ def print_summary(bundle: RunBundle, metrics: RunMetrics, elapsed_s: float) -> N
     table = Table(show_header=False, box=None, pad_edge=False, padding=(0, 3, 0, 0))
     for _ in range(4):
         table.add_column()
+    if run.profile is Profile.LAN:
+        _print_lan(metrics)
+        return
     bloat = metrics.bufferbloat_grade or "—"
     if metrics.bufferbloat_ms is not None:
         bloat += f" (+{textfmt.ms(metrics.bufferbloat_ms)} com a rede ocupada)"
@@ -155,6 +161,19 @@ def print_summary(bundle: RunBundle, metrics: RunMetrics, elapsed_s: float) -> N
     notes = [run_flags.describe(f) for f in run.flags if f != run_flags.OUTAGE]
     for note in notes:
         console.print(f"[yellow]![/] {note}")
+
+
+def _print_lan(m: RunMetrics) -> None:
+    table = Table(show_header=False, box=None, pad_edge=False, padding=(0, 3, 0, 0))
+    for name, value in (
+        ("Recebendo do parceiro", textfmt.mbps(m.lan_download_mbps)),
+        ("Enviando ao parceiro", textfmt.mbps(m.lan_upload_mbps)),
+        ("Latência até o parceiro", textfmt.ms(m.partner_ms)),
+        ("Jitter", textfmt.ms(m.partner_jitter_ms)),
+        ("Até o roteador", textfmt.ms(m.gateway_ms)),
+    ):
+        table.add_row(f"[dim]{name}[/]", value)
+    console.print(table)
 
 
 def _spec(profile: RunProfile, minutes: float | None, scale: float | None) -> ProfileSpec:
@@ -180,7 +199,12 @@ def run(
     ] = None,
     profile: Annotated[
         RunProfile,
-        typer.Option("--profile", "-p", help="quick (~1 min), standard (~4 min) ou stability."),
+        typer.Option(
+            "--profile",
+            "-p",
+            help="quick (~1 min), standard (~4 min), stability ou lan (contra outro computador da "
+            "casa; veja ispbench serve).",
+        ),
     ] = RunProfile.STANDARD,
     minutes: Annotated[
         float | None, typer.Option("--minutes", help="Duração do perfil stability, em minutos.")
@@ -206,6 +230,13 @@ def run(
     wait: Annotated[
         float, typer.Option("--wait", help="Segundos para esperar outra medição terminar.", min=0)
     ] = 0.0,
+    partner: Annotated[
+        str | None,
+        typer.Option("--partner", help="Perfil lan: endereço do parceiro (sem ele, procura)."),
+    ] = None,
+    code: Annotated[
+        str, typer.Option("--code", help="Perfil lan: código mostrado no parceiro.")
+    ] = "",
     campaign: Annotated[
         str | None,
         typer.Option(
@@ -256,7 +287,8 @@ def run(
         return
     spec = _spec(profile, minutes, time_scale if time_scale else (0.05 if simulate else None))
 
-    toolkit = make_toolkit(chosen, simulate=simulate, sim_preset=sim_preset)
+    against = (partner, code) if profile is RunProfile.LAN else None
+    toolkit = make_toolkit("none" if against else chosen, simulate=simulate, sim_preset=sim_preset)
     try:
         lock = RunLock(lock_path(db_path), wait_s=wait)
         lock.acquire()
@@ -277,7 +309,10 @@ def run(
                 progress=progress,
                 simulate=simulate,
                 control=control,
+                against=against,
             )
+    except LanError as exc:
+        raise CliError(str(exc), code=5) from exc
     finally:
         lock.release()
     if bundle.run.status is RunStatus.FAILED:
@@ -316,9 +351,15 @@ def measure(
     campaign_id: str | None = None,
     simulate: bool = False,
     control: bool = False,
+    against: tuple[str | None, str] | None = None,
 ) -> RunBundle:
-    """Run, save and show one measurement. Interrupted, it saves what it has and exits 130."""
+    """Run, save and show one measurement. Interrupted, it saves what it has and exits 130.
+    ``against`` is the partner computer of a test of the home network: its address, or ``None`` to
+    look for it, and its code."""
+    from ispbench.cli.lan import partner_session
+    from ispbench.lan.measure import LanRunner
     from ispbench.runner.core import Runner
+    from ispbench.targets import Catalog
 
     view: _LiveView | None = None
     if progress is ProgressMode.JSON:
@@ -347,16 +388,13 @@ def measure(
         def sink(event: dict[str, Any]) -> None:
             return None
 
-    runner = Runner(
-        toolkit,
-        spec,
-        scenario,
-        trigger=Trigger.SCHEDULED if campaign_id else Trigger.MANUAL,
-        campaign_id=campaign_id,
-        title=title,
-        notes=notes,
-        sink=sink,
-    )
+    options: dict[str, Any] = {
+        "trigger": Trigger.SCHEDULED if campaign_id else Trigger.MANUAL,
+        "campaign_id": campaign_id,
+        "title": title,
+        "notes": notes,
+        "sink": sink,
+    }
     saved: list[RunBundle] = []
 
     def save(bundle: RunBundle) -> None:
@@ -375,7 +413,12 @@ def measure(
             # Signing out or shutting down ends a scheduled run: keep what it measured.
             with contextlib.suppress(NotImplementedError, RuntimeError, ValueError):
                 loop.add_signal_handler(signal.SIGTERM, task.cancel)
-        return await runner.run(save)
+        if against is None:
+            return await Runner(toolkit, spec, scenario, **options).run(save)
+        async with partner_session(*against) as (speed, echo):
+            toolkit.speed = speed
+            toolkit.catalog = Catalog(version=toolkit.catalog.version, targets=())
+            return await LanRunner(toolkit, spec, scenario, echo=echo, **options).run(save)
 
     start = time.monotonic()
     try:

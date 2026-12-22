@@ -494,6 +494,10 @@ class CoverageGrid(QWidget):
     def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt
         return QSize(260, self.sizeHint().height())
 
+    def natural_width(self) -> int:
+        """With the dots as far apart as they get."""
+        return round(self.LEFT + (self.CELL + 8) * max(6, len(self.found.days)) + 4)
+
     def rows(self) -> tuple[list[str], list[list[str]]]:
         slots = [s for s in self.found.slots.values() if s.state is not SlotState.FUTURE]
         ordered = sorted(slots, key=lambda s: (s.day, s.time))

@@ -27,6 +27,7 @@ from ispbench.domain import (
     Medium,
     Phase,
     ProbeKind,
+    Profile,
     ResultStatus,
     RunBundle,
     RunStatus,
@@ -35,6 +36,7 @@ from ispbench.domain import (
 from ispbench.domain import flags as run_flags
 from ispbench.gui import charts, dialogs
 from ispbench.gui.context import AppContext
+from ispbench.gui.pages.lan import lan_sentence
 from ispbench.gui.widgets import (
     Card,
     MetricTile,
@@ -64,7 +66,11 @@ PROFILE_NAMES = {
     "legacy": N_("Ferramenta antiga"),
     "lan": N_("Rede local"),
 }
-PROVIDER_NAMES = {"cloudflare": "Cloudflare", "ndt7": "M-Lab"}
+PROVIDER_NAMES = {
+    "cloudflare": "Cloudflare",
+    "ndt7": "M-Lab",
+    "lan": N_("outro computador da casa"),
+}
 SEGMENT_OF = {
     Culprit.WIFI: 0,
     Culprit.LOCAL_LINK: 0,
@@ -106,19 +112,23 @@ class RunPage(Page):
         found = diagnose(bundle, metrics, plan_down_mbps=plan)
 
         self.add(self._top(bundle, scenario, metrics))
-        if self.mode == "diagnosis":
-            self.add(self._diagnosis(found))
+        if bundle.run.profile is Profile.LAN:
+            self.add(label(lan_sentence(metrics), "h2"))
+            self.add(self._lan_tiles(metrics))
         else:
-            verdicts = run_verdicts([metrics], [bundle])
-            headline, missing = summary_parts(verdicts)
-            texts = [label(headline, "h2")]
-            if missing:
-                texts.append(label(missing, "lead"))
-            self.add(column(*texts))
-        self.add(self._tiles(metrics, scenario, bundle))
-        if self.mode != "diagnosis":
-            self.add(self._uses(metrics, bundle))
-        self.add(self._path(metrics, found))
+            if self.mode == "diagnosis":
+                self.add(self._diagnosis(found))
+            else:
+                verdicts = run_verdicts([metrics], [bundle])
+                headline, missing = summary_parts(verdicts)
+                texts = [label(headline, "h2")]
+                if missing:
+                    texts.append(label(missing, "lead"))
+                self.add(column(*texts))
+            self.add(self._tiles(metrics, scenario, bundle))
+            if self.mode != "diagnosis":
+                self.add(self._uses(metrics, bundle))
+            self.add(self._path(metrics, found))
         warnings = self._warnings(bundle)
         if warnings is not None:
             self.add(warnings)
@@ -279,6 +289,26 @@ class RunPage(Page):
             layout.addWidget(tile, index // 3, index % 3)
         return holder
 
+    def _lan_tiles(self, m: RunMetrics) -> QWidget:
+        """Between this computer and the partner, nothing of the internet."""
+        t = self.ctx.tokens
+        holder = QWidget()
+        layout = grid(3, 12)
+        holder.setLayout(layout)
+        p95 = tr("p95 de {value}").format(value=textfmt.ms(m.partner_p95_ms))
+        tiles = (
+            (tr("Recebendo"), textfmt.mbps(m.lan_download_mbps), "", "mbps"),
+            (tr("Enviando"), textfmt.mbps(m.lan_upload_mbps), "", "mbps"),
+            (tr("Latência"), textfmt.ms(m.partner_ms), p95, "latency"),
+            (tr("Jitter"), textfmt.ms(m.partner_jitter_ms), "", "jitter"),
+            (tr("Perda"), textfmt.pct(m.partner_loss_pct), tr("das sondas sem resposta"), "loss"),
+            (tr("Até o roteador"), textfmt.ms(m.gateway_ms), "", "gateway"),
+        )
+        for index, (name, value, detail, key) in enumerate(tiles):
+            tile = MetricTile(name, value, detail, tokens=t, help_key=key)
+            layout.addWidget(tile, index // 3, index % 3)
+        return holder
+
     def _uses(self, m: RunMetrics, bundle: RunBundle) -> Card:
         card = Card()
         card.add(label(tr("Para que esta conexão serve"), "h3"))
@@ -395,6 +425,7 @@ class RunPage(Page):
             empty_text=tr("Esta medição não guardou as sondas."),
         )
         wanted = {"gateway": (tr("Roteador"), t.chart_second, True)}
+        wanted[targets.PARTNER] = (tr("Parceiro"), t.chart_main, False)
         reference = next(
             (s.target_id for s in bundle.latency if s.target_id in REFERENCES and s.samples),
             None,
@@ -530,7 +561,7 @@ class RunPage(Page):
             )
         used = next((x for x in bundle.throughput if x.server_name), None)
         if used is not None:
-            provider = PROVIDER_NAMES.get(used.provider, used.provider)
+            provider = tr(PROVIDER_NAMES.get(used.provider, used.provider))
             place = f" ({used.server_location})" if used.server_location else ""
             parts.append(tr("velocidade medida por {name}").format(name=provider + place))
         if run.context.get("simulated"):

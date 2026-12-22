@@ -51,7 +51,7 @@ def test_scrolling_the_page_never_changes_a_value(
     window: MainWindow, two_scenarios: tuple[Scenario, Scenario]
 ) -> None:
     """The mouse passes over the language, the theme and the test length on the way down."""
-    for key in ("home", "scenarios", "history", "compare", "settings"):
+    for key in ("home", "campaigns", "scenarios", "history", "compare", "lan", "settings"):
         window.show_screen(key)
     window.show_wizard(3)
     fields = window.findChildren(QComboBox) + window.findChildren(QDoubleSpinBox)

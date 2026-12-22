@@ -44,7 +44,12 @@ DEFAULT_METRICS = (
     "dns_system_ms",
 )
 
+LAN_METRICS = ("lan_download_mbps", "lan_upload_mbps", "partner_ms", "partner_jitter_ms")
+"""Compared only when both sides were measured against a partner computer."""
+
 ABSOLUTE_THRESHOLDS = {
+    "partner_ms": 1.0,
+    "partner_jitter_ms": 1.0,
     "latency_ms": 5.0,
     "latency_p95_ms": 10.0,
     "jitter_ms": 2.0,
@@ -279,6 +284,10 @@ def _join(items: list[str]) -> str:
     return ", ".join(items[:-1]) + tr(" e ") + items[-1]
 
 
+def _any(runs: Sequence[RunMetrics], name: str) -> bool:
+    return any(m.get(name) is not None for m in runs)
+
+
 def compare(
     a_runs: Sequence[RunMetrics],
     b_runs: Sequence[RunMetrics],
@@ -287,6 +296,8 @@ def compare(
     name_a: str = "A",
     name_b: str = "B",
 ) -> Comparison:
+    lan = [n for n in LAN_METRICS if _any(a_runs, n) and _any(b_runs, n)]
+    metrics = (*lan, *(m for m in metrics if m not in lan))
     results = tuple(compare_metric(name, a_runs, b_runs) for name in metrics)
     share_a = shares(m.local_time for m in a_runs)
     share_b = shares(m.local_time for m in b_runs)

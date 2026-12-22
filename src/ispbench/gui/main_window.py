@@ -26,6 +26,7 @@ from ispbench.gui.pages.campaigns import CampaignsPage
 from ispbench.gui.pages.compare import ComparePage
 from ispbench.gui.pages.history import HistoryPage
 from ispbench.gui.pages.home import HomePage
+from ispbench.gui.pages.lan import LanPage
 from ispbench.gui.pages.measuring import MeasuringPage
 from ispbench.gui.pages.run import RunPage
 from ispbench.gui.pages.scenarios import ScenariosPage, edit_scenario
@@ -40,6 +41,7 @@ NAV = (
     ("scenarios", "layers", N_("Cenários")),
     ("history", "rotate-ccw-clock", N_("Histórico")),
     ("compare", "git-compare-arrows", N_("Comparar")),
+    ("lan", "router", N_("Rede local")),
 )
 
 
@@ -62,7 +64,7 @@ class MainWindow(QMainWindow):
         self.measuring = MeasuringPage(ctx)
         self.measuring.done.connect(self._measured)
         self.measuring.failed.connect(self._measure_failed)
-        ctx.measuring = lambda: self.measuring.running
+        ctx.measuring = lambda: self.measuring.running or self.lan.running
         self.ready: tuple[str, str] | None = None
         self.shell = self._build_shell()
         self.top.addWidget(self.shell)
@@ -117,6 +119,9 @@ class MainWindow(QMainWindow):
         self.history = HistoryPage(self.ctx)
         self.history.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
         self.compare = ComparePage(self.ctx)
+        self.lan = LanPage(self.ctx)
+        self.lan.compare_requested.connect(self._compare_pair)
+        self.lan.over.connect(self.measurement_over.emit)
         self.settings = SettingsPage(self.ctx)
         self.settings.language_changed.connect(lambda: self.rebuild_requested.emit("language"))
         self.settings.theme_changed.connect(lambda: self.rebuild_requested.emit("theme"))
@@ -130,6 +135,7 @@ class MainWindow(QMainWindow):
             "scenarios": self.scenarios,
             "history": self.history,
             "compare": self.compare,
+            "lan": self.lan,
             "settings": self.settings,
             "measuring": self.measuring,
             "run": self.run_page,
@@ -137,7 +143,7 @@ class MainWindow(QMainWindow):
         for widget in self.screens.values():
             self.pages.addWidget(widget)
         # Each one is filled when first shown: opening the app only pays for the home screen.
-        self._dirty = {"campaigns", "scenarios", "history", "compare", "settings"}
+        self._dirty = {"campaigns", "scenarios", "history", "compare", "lan", "settings"}
         self._run_origin = "home"
 
         self.nav = QButtonGroup(self)
@@ -276,6 +282,10 @@ class MainWindow(QMainWindow):
         if self.run_page.show_run(run_id, mode):
             self.show_screen("run")
 
+    def _compare_pair(self, first: str, second: str) -> None:
+        self.show_screen("compare")
+        self.compare.choose(first, second)
+
     def _back_from_run(self) -> None:
         self.show_screen(self._run_origin)
 
@@ -304,6 +314,9 @@ class MainWindow(QMainWindow):
     def start_measurement(self, purpose: str = "test") -> None:
         if self.measuring.running:
             self.show_screen("measuring")
+            return
+        if self.lan.running:
+            self.show_screen("lan")
             return
         self.ready = None
         scenario = self.ctx.active_scenario()
@@ -404,5 +417,6 @@ class MainWindow(QMainWindow):
             else:
                 event.ignore()
                 return
+        self.lan.shut_down()
         self.ctx.close()
         event.accept()

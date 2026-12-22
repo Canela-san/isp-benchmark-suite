@@ -154,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
         """The colors and texts are part of every widget: a new language or theme is a new
         window, opened where the old one was."""
         old = state["window"]
-        if old.measuring.running:
+        if ctx.measuring():
             waiting[:] = [reason]
             if reason != "system":
                 dialogs.inform(
@@ -167,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
         desktop.translate_qt(app, ctx.config.language)
         ctx.tokens = choose_tokens(app, ctx.config)
         geometry = bytes(old.saveGeometry().data())
+        old.lan.shut_down()
         old.hide()
         theme.apply(app, ctx.tokens, follow_system=ctx.config.theme == "system")
         build(geometry).take_over(old)

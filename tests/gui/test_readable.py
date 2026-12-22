@@ -119,7 +119,7 @@ def test_every_text_can_be_read(
     window.resize(window.minimumSize())  # where texts wrap the most
     window.show()
     problems = [f"sidebar: {p}" for p in unreadable_lists(window)]
-    for key in ("home", "scenarios", "history", "compare", "settings"):
+    for key in ("home", "campaigns", "scenarios", "history", "compare", "lan", "settings"):
         window.show_screen(key)
         page = window.screens[key]
         assert isinstance(page, QScrollArea)

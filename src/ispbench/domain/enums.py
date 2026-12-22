@@ -91,6 +91,8 @@ class ProbeKind(StrEnum):
     TCP = "tcp"
     DNS = "dns"
     HTTPS = "https"
+    ECHO = "echo"
+    """One byte to the partner computer and back (``ispbench.lan``)."""
 
 
 class ThroughputKind(StrEnum):

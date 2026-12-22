@@ -428,7 +428,8 @@
             "icmp",
             "tcp",
             "dns",
-            "https"
+            "https",
+            "echo"
           ]
         },
         "ip_version": {
@@ -1018,6 +1019,42 @@
           ]
         },
         "ipv6_ms": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lan_download_mbps": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lan_upload_mbps": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "partner_ms": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "partner_p95_ms": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "partner_jitter_ms": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "partner_loss_pct": {
           "type": [
             "number",
             "null"

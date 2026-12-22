@@ -86,8 +86,19 @@ PROFILES: dict[Profile, ProfileSpec] = {
     ),
 }
 
+PROFILES[Profile.LAN] = ProfileSpec(
+    Profile.LAN,
+    idle_s=15,
+    speed_s=10,
+    dns=False,
+    route=False,
+    probe_interval_s=0.25,  # our own two computers: nobody to bother
+    streams=4,
+)
+
 DESCRIPTIONS: dict[Profile, str] = {
     Profile.QUICK: N_("Rápido: cerca de 1 minuto, latência, velocidade e DNS."),
     Profile.STANDARD: N_("Padrão: cerca de 4 minutos, com DNS e rota. A unidade das campanhas."),
+    Profile.LAN: N_("Rede local: menos de 1 minuto, contra outro computador da casa."),
     Profile.STABILITY: N_("Estabilidade: de 15 a 60 minutos, para achar quedas e picos."),
 }

@@ -26,7 +26,7 @@ from ispbench.analysis.periods import HOURS as PERIOD_HOURS
 from ispbench.analysis.periods import LABELS as PERIOD_LABELS
 from ispbench.analysis.stats import percentile
 from ispbench.analysis.verdicts import NAT_LABELS, Verdict, builtin_thresholds, verdicts
-from ispbench.domain import RunBundle, Scenario
+from ispbench.domain import Profile, RunBundle, Scenario
 from ispbench.domain import flags as run_flags
 from ispbench.labels import describe
 from ispbench.reports import charts
@@ -274,15 +274,21 @@ def build(
     generated_at: datetime | None = None,
 ) -> str:
     sections = []
+    everything: dict[str, list[RunMetrics]] = {}
     for scenario in scenarios:
         run_ids = [r.id for r in db.runs.select(scenario_id=scenario.id, newest_first=False)]
-        sections.append(section(scenario, db.runs.bundles(run_ids, routes=False)))
+        bundles = db.runs.bundles(run_ids, routes=False)
+        # Tests against a partner computer say nothing about the internet: only the comparison
+        # between scenarios takes them.
+        internet = [b for b in bundles if b.run.profile is not Profile.LAN]
+        sections.append(section(scenario, internet))
+        everything[scenario.id] = [run_metrics(b) for b in bundles]
     comparisons = []
     if len(sections) >= 2:
         first = sections[0]
         for other in sections[1:]:
             names = {"name_a": first.scenario.title, "name_b": other.scenario.title}
-            result = compare(first.runs, other.runs, **names)
+            result = compare(everything[first.scenario.id], everything[other.scenario.id], **names)
             comparisons.append(ComparisonView(first.scenario, other.scenario, result))
     moment = generated_at or datetime.now().astimezone()
     return render(sections, comparisons, title=title, generated_at=moment)

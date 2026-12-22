@@ -131,7 +131,8 @@ class CampaignsPage(Page):
             card.add(chart)
             card.add(legend)
         else:
-            card.add(row(chart, legend, spacing=24))
+            chart.setMaximumWidth(chart.natural_width())
+            card.add(row(chart, legend, None, spacing=24))
         note = self._note(item)
         if note:
             card.add(label(note, "small"))

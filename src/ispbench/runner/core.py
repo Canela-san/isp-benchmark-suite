@@ -89,7 +89,7 @@ class _Series:
         plan = self.plan
         return LatencySeries(
             target_id=plan.target_id,
-            address=plan.address,
+            address=plan.address or None,
             probe=plan.probe,
             ip_version=plan.ip_version,
             phase=self.phase,
@@ -189,6 +189,8 @@ class Runner:
                 case ProbeKind.HTTPS:
                     host = plan.host or plan.address
                     return await self.kit.https(host, plan.address, plan.path, timeout * 2)
+                case ProbeKind.ECHO:
+                    return ProbeResult(ReplyKind.ERROR, error="sem parceiro")  # see ispbench.lan
         except Exception as exc:
             return ProbeResult(ReplyKind.ERROR, error=f"{type(exc).__name__}: {exc}")
 

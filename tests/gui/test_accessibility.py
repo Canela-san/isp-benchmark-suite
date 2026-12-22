@@ -90,7 +90,7 @@ def test_the_assistant_names_its_controls(qtbot: QtBot, window: MainWindow) -> N
 def test_screens_have_keyboard_shortcuts(
     qtbot: QtBot, window: MainWindow, two_scenarios: tuple[Scenario, Scenario]
 ) -> None:
-    keys = ("home", "campaigns", "scenarios", "history", "compare", "settings")
+    keys = ("home", "campaigns", "scenarios", "history", "compare", "lan", "settings")
     for number, key in enumerate(keys, 1):
         qtbot.keySequence(window, QKeySequence(f"Ctrl+{number}"))
         assert window.pages.currentWidget() is window.screens[key], key

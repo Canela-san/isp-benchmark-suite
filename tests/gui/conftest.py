@@ -19,6 +19,7 @@ from ispbench.domain.clock import format_utc
 from ispbench.gui.context import AppContext
 from ispbench.gui.main_window import MainWindow
 from ispbench.gui.theme import LIGHT
+from ispbench.lan.client import Partner
 from ispbench.runner.core import Runner
 from ispbench.runner.profiles import PROFILES
 from ispbench.simnet import SimConfig, SimNetwork
@@ -34,6 +35,16 @@ def portuguese() -> Iterator[None]:
     i18n.set_language("pt_BR")
     yield
     i18n.set_language("pt_BR")
+
+
+@pytest.fixture(autouse=True)
+def quiet_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test asks the real network for partners."""
+
+    async def nobody(*_: object) -> list[Partner]:
+        return []
+
+    monkeypatch.setattr("ispbench.gui.pages.lan.discover", nobody)
 
 
 @pytest.fixture
