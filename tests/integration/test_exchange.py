@@ -16,7 +16,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 
-from ispbench.domain import Profile, RunBundle, Scenario
+from ispbench.domain import Campaign, Profile, RunBundle, Scenario, new_id
 from ispbench.exchange.ispbench_file import (
     ExportOptions,
     InvalidExportError,
@@ -29,9 +29,11 @@ from ispbench.legacy import import_files
 from ispbench.runner.core import Runner
 from ispbench.runner.profiles import PROFILES
 from ispbench.simnet import SimNetwork
-from ispbench.storage import Database
+from ispbench.storage import Database, migrations
+from ispbench.storage.database import connect
+from ispbench.storage.repositories import RunRepository, ScenarioRepository
 from tests.conftest import LEGACY
-from tests.factories import make_scenario
+from tests.factories import make_run, make_scenario
 
 EXACT = ExportOptions(trim_route_hops=0)
 
@@ -106,7 +108,7 @@ def test_export_leaves_out_private_data(filled: Database, tmp_path: Path) -> Non
     assert b"Rede simulada" not in raw
     assert b"02:00:00:00:00:01" not in raw
     # By default the first public hops of the routes lose their address.
-    _meta, _scenarios, bundles = read_file(target)
+    bundles = read_file(target).bundles
     edge_hidden = [
         hop
         for bundle in bundles
@@ -220,3 +222,73 @@ def test_csv_in_both_styles(filled: Database) -> None:
     write_csv(international, _rows(filled), style=CsvStyle.INTERNATIONAL)  # type: ignore[arg-type]
     header = next(csv.reader(io.StringIO(international.getvalue())))
     assert "download_mbps" in header
+
+
+# --- campaigns and older files -----------------------------------------------------------------
+
+
+def _with_campaign(db: Database) -> Campaign:
+    scenario = db.scenarios.list()[-1]
+    campaign = Campaign(
+        id=new_id(),
+        scenario_id=scenario.id,
+        title="Semana",
+        times=("08:00", "21:00"),
+        speed_tests_per_day=1,
+        starts_on="2026-12-01",
+        days=7,
+        created_at=scenario.created_at,
+        updated_at=scenario.created_at,
+    )
+    db.campaigns.add(campaign)
+    db.conn.execute(
+        "UPDATE run SET campaign_id = ? WHERE scenario_id = ?", (campaign.id, scenario.id)
+    )
+    return campaign
+
+
+def test_campaigns_travel_but_do_not_start_elsewhere(filled: Database, tmp_path: Path) -> None:
+    campaign = _with_campaign(filled)
+    target = tmp_path / "dados.ispbench"
+    export_file(filled, target)
+    with Database.open(tmp_path / "other.db") as other:
+        report = import_file(other, target)
+        assert report.runs_added == filled.runs.count()
+        found = other.campaigns.get(campaign.id)
+        assert found is not None and not found.active
+        assert len(other.campaigns.runs(campaign.id)) == len(filled.campaigns.runs(campaign.id)) > 0
+        assert import_file(other, target).runs_added == 0
+
+
+def test_a_run_whose_campaign_did_not_come_is_kept(filled: Database, tmp_path: Path) -> None:
+    _with_campaign(filled)
+    changed = _tampered(filled, tmp_path, "DELETE FROM campaign")
+    with Database.open(tmp_path / "other.db") as other:
+        assert import_file(other, changed).runs_added == filled.runs.count()
+        assert all(r.campaign_id is None for r in other.runs.select())
+
+
+def test_backups_of_the_first_versions_are_still_read(tmp_path: Path) -> None:
+    """A .ispbench made by the 0.2 series, whose database had no campaigns."""
+    old = tmp_path / "antigo.ispbench"
+    scenario = make_scenario(title="De antes")
+    conn = connect(old)
+    try:
+        migrations.migrate(conn, backup_dir=None, up_to=1)
+        conn.execute("PRAGMA journal_mode = DELETE")
+        ScenarioRepository(conn).add(scenario)
+        run = make_run(scenario.id)
+        RunRepository(conn).add(RunBundle(run=run))
+        conn.execute(
+            "CREATE TABLE export_meta (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL) STRICT"
+        )
+        meta = {"format_version": "1", "schema_version": "1", "app_version": "0.2.1"}
+        conn.executemany("INSERT INTO export_meta VALUES (?, ?)", meta.items())
+    finally:
+        conn.close()
+    before = old.read_bytes()
+    with Database.open(tmp_path / "new.db") as db:
+        assert import_file(db, old).runs_added == 1
+        assert db.scenarios.get(scenario.id) == scenario
+        assert db.runs.get(run.id) == run
+    assert old.read_bytes() == before  # the person's file is never touched

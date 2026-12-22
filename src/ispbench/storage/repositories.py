@@ -5,7 +5,9 @@ from __future__ import annotations
 import builtins
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
+from dataclasses import replace
 from enum import StrEnum
 from typing import Any
 
@@ -20,11 +22,14 @@ from ispbench.domain.enums import (
     Profile,
     ResultStatus,
     RunStatus,
+    SkipReason,
     ThroughputKind,
     Trigger,
     WifiStandard,
 )
 from ispbench.domain.models import (
+    Campaign,
+    CampaignSkip,
     LatencySeries,
     RouteHop,
     RouteTrace,
@@ -36,6 +41,19 @@ from ispbench.domain.models import (
     ThroughputTest,
 )
 from ispbench.storage.transactions import transaction
+
+BATCH = 400
+"""Rows asked for at once: SQLite takes at least 999 parameters in one query."""
+
+
+def _ids(rows: Iterable[sqlite3.Row]) -> list[int]:
+    return [row["id"] for row in rows]
+
+
+def _ends(identifier: str, query: str) -> bool:
+    """Whether ``query`` is the short form shown to people: the last characters, the random part."""
+    compact = query.replace("-", "").lower()
+    return len(compact) >= 4 and identifier.replace("-", "").endswith(compact)
 
 
 def _json_list(values: Iterable[str]) -> str:
@@ -135,7 +153,11 @@ class ScenarioRepository:
         exact = self.get(query)
         if exact is not None:
             return [exact]
-        found = [s for s in self.list(include_archived=True) if s.id.startswith(query)]
+        found = [
+            s
+            for s in self.list(include_archived=True)
+            if s.id.startswith(query) or _ends(s.id, query)
+        ]
         if found:
             return found
         lowered = query.casefold()
@@ -155,6 +177,117 @@ class ScenarioRepository:
             if cursor.rowcount != 1:
                 raise KeyError(scenario_id)
         return int(runs)
+
+
+class CampaignRepository:
+    _COLUMNS = (
+        "id", "scenario_id", "title", "profile", "runs_per_day", "speed_tests_per_day",
+        "starts_on", "days", "active", "created_at", "updated_at", "times",
+    )  # fmt: skip
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    @staticmethod
+    def _to_row(c: Campaign) -> tuple[Any, ...]:
+        return (
+            c.id, c.scenario_id, c.title, str(c.profile), len(c.times), c.speed_tests_per_day,
+            c.starts_on, c.days, int(c.active), c.created_at, c.updated_at, _json_list(c.times),
+        )  # fmt: skip
+
+    @staticmethod
+    def _from_row(row: sqlite3.Row) -> Campaign:
+        return Campaign(
+            id=row["id"],
+            scenario_id=row["scenario_id"],
+            title=row["title"],
+            profile=Profile(row["profile"]),
+            times=tuple(json.loads(row["times"])),
+            speed_tests_per_day=row["speed_tests_per_day"],
+            starts_on=row["starts_on"],
+            days=row["days"],
+            active=bool(row["active"]),
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
+
+    def add(self, campaign: Campaign) -> None:
+        with transaction(self._conn):
+            self.insert(campaign)
+
+    def insert(self, campaign: Campaign) -> None:
+        """Insert inside a transaction the caller already opened."""
+        placeholders = ", ".join("?" * len(self._COLUMNS))
+        self._conn.execute(
+            f"INSERT INTO campaign ({', '.join(self._COLUMNS)}) VALUES ({placeholders})",  # noqa: S608
+            self._to_row(campaign),
+        )
+
+    def update(self, campaign: Campaign) -> None:
+        assignments = ", ".join(f"{c} = ?" for c in self._COLUMNS[1:])
+        row = self._to_row(campaign)
+        with transaction(self._conn):
+            cursor = self._conn.execute(
+                f"UPDATE campaign SET {assignments} WHERE id = ?",  # noqa: S608
+                (*row[1:], row[0]),
+            )
+            if cursor.rowcount != 1:
+                raise KeyError(campaign.id)
+
+    def get(self, campaign_id: str) -> Campaign | None:
+        row = self._conn.execute("SELECT * FROM campaign WHERE id = ?", (campaign_id,)).fetchone()
+        return None if row is None else self._from_row(row)
+
+    def list(self, *, scenario_id: str | None = None) -> list[Campaign]:
+        """Newest first."""
+        rows = self._conn.execute(
+            """SELECT * FROM campaign WHERE ?1 IS NULL OR scenario_id = ?1
+               ORDER BY created_at DESC, id DESC""",
+            (scenario_id,),
+        )
+        return [self._from_row(r) for r in rows]
+
+    def find(self, query: str) -> builtins.list[Campaign]:
+        """Campaigns matching an id, an id prefix or a title."""
+        everything = self.list()
+        lowered = query.casefold()
+        for matches in (
+            [c for c in everything if c.id == query],
+            [c for c in everything if c.id.startswith(query) or _ends(c.id, query)],
+            [c for c in everything if c.title.casefold() == lowered],
+            [c for c in everything if lowered in c.title.casefold()],
+        ):
+            if matches:
+                return matches
+        return []
+
+    def delete(self, campaign_id: str) -> bool:
+        """Forget the schedule; its runs stay in the scenario."""
+        with transaction(self._conn):
+            cursor = self._conn.execute("DELETE FROM campaign WHERE id = ?", (campaign_id,))
+        return cursor.rowcount == 1
+
+    def runs(self, campaign_id: str) -> builtins.list[tuple[str, str, RunStatus]]:
+        """``(run id, start, status)`` of what the campaign measured, oldest first."""
+        rows = self._conn.execute(
+            "SELECT id, started_at, status FROM run WHERE campaign_id = ? ORDER BY started_at",
+            (campaign_id,),
+        )
+        return [(r[0], r[1], RunStatus(r[2])) for r in rows]
+
+    def add_skip(self, skip: CampaignSkip) -> None:
+        with transaction(self._conn):
+            self._conn.execute(
+                "INSERT INTO campaign_skip (campaign_id, at, reason) VALUES (?, ?, ?)",
+                (skip.campaign_id, skip.at, str(skip.reason)),
+            )
+
+    def skips(self, campaign_id: str) -> builtins.list[CampaignSkip]:
+        rows = self._conn.execute(
+            "SELECT campaign_id, at, reason FROM campaign_skip WHERE campaign_id = ? ORDER BY at",
+            (campaign_id,),
+        )
+        return [CampaignSkip(campaign_id=r[0], at=r[1], reason=SkipReason(r[2])) for r in rows]
 
 
 class RunRepository:
@@ -342,6 +475,15 @@ class RunRepository:
         )
         return [self._run_from_row(r) for r in rows]
 
+    def networks(self, scenario_id: str) -> set[str]:
+        """Names of the Wi-Fi networks this scenario was measured on (never exported)."""
+        rows = self._conn.execute(
+            """SELECT DISTINCT p.ssid FROM run_private p JOIN run r ON r.id = p.run_id
+               WHERE r.scenario_id = ? AND p.ssid IS NOT NULL""",
+            (scenario_id,),
+        )
+        return {str(r[0]) for r in rows}
+
     def stats(self) -> dict[str, tuple[int, str | None]]:
         """Per scenario: how many runs and when the newest one started."""
         rows = self._conn.execute(
@@ -411,25 +553,62 @@ class RunRepository:
     ) -> RunBundle | None:
         """A run with everything measured in it. ``samples=False`` skips the individual probes
         and throughput intervals (the summaries are enough for statistics and lists)."""
-        run = self.get(run_id)
-        if run is None:
+        found = self.bundles([run_id], samples=samples)
+        if not found:
             return None
-        return RunBundle(
-            run=run,
-            private=self._private(run_id) if private else None,
-            latency=tuple(self._series(run_id, samples=samples)),
-            throughput=tuple(self._throughput(run_id, samples=samples)),
-            routes=tuple(self._routes(run_id)),
-            events=tuple(self._events(run_id)),
+        return replace(found[0], private=self._private(run_id)) if private else found[0]
+
+    def bundles(
+        self, run_ids: Iterable[str], *, samples: bool = False, routes: bool = True
+    ) -> list[RunBundle]:
+        """Several runs, in the order asked. One query per table for each batch: a query per run
+        made the lists slower with every measurement kept."""
+        ids = list(run_ids)
+        found: list[RunBundle] = []
+        for start in range(0, len(ids), BATCH):
+            batch = ids[start : start + BATCH]
+            runs = {r["id"]: self._run_from_row(r) for r in self._in("run", "id", batch)}
+            series = self._series(batch, samples=samples)
+            tests = self._throughput(batch, samples=samples)
+            traces = self._routes(batch) if routes else {}
+            events = self._events(batch)
+            found += [
+                RunBundle(
+                    run=runs[run_id],
+                    latency=tuple(series.get(run_id, ())),
+                    throughput=tuple(tests.get(run_id, ())),
+                    routes=tuple(traces.get(run_id, ())),
+                    events=tuple(events.get(run_id, ())),
+                )
+                for run_id in batch
+                if run_id in runs
+            ]
+        return found
+
+    def _in(
+        self, table: str, column: str, values: Sequence[object], order: str = "rowid"
+    ) -> sqlite3.Cursor:
+        marks = ", ".join("?" * len(values))
+        return self._conn.execute(
+            f"SELECT * FROM {table} WHERE {column} IN ({marks}) ORDER BY {order}",  # noqa: S608
+            tuple(values),
         )
 
-    def bundles(self, run_ids: Iterable[str], *, samples: bool = False) -> list[RunBundle]:
-        found = []
-        for run_id in run_ids:
-            bundle = self.bundle(run_id, samples=samples)
-            if bundle is not None:
-                found.append(bundle)
-        return found
+    def _points(
+        self, table: str, owner: str, ids: Sequence[int], columns: str, order: str
+    ) -> dict[int, tuple[Any, ...]]:
+        """``(owner id) -> ((x, y), ...)`` for the two sample tables."""
+        found: dict[int, list[tuple[Any, Any]]] = defaultdict(list)
+        for start in range(0, len(ids), BATCH):
+            batch = ids[start : start + BATCH]
+            marks = ", ".join("?" * len(batch))
+            for row in self._conn.execute(
+                f"SELECT {owner}, {columns} FROM {table} WHERE {owner} IN ({marks}) "  # noqa: S608
+                f"ORDER BY {owner}, {order}",
+                tuple(batch),
+            ):
+                found[row[0]].append((row[1], row[2]))
+        return {key: tuple(points) for key, points in found.items()}
 
     def _private(self, run_id: str) -> RunPrivate | None:
         row = self._conn.execute(
@@ -437,22 +616,18 @@ class RunRepository:
         ).fetchone()
         return None if row is None else RunPrivate(run_id=run_id, ssid=row[0], bssid=row[1])
 
-    def _series(self, run_id: str, *, samples: bool) -> list[LatencySeries]:
-        rows = self._conn.execute(
-            "SELECT * FROM latency_series WHERE run_id = ? ORDER BY id", (run_id,)
-        ).fetchall()
-        found = []
+    def _series(self, run_ids: Sequence[str], *, samples: bool) -> dict[str, list[LatencySeries]]:
+        rows = self._in("latency_series", "run_id", run_ids, "id").fetchall()
+        points = (
+            self._points(
+                "latency_sample", "series_id", [r["id"] for r in rows], "t_ms, rtt_us", "seq"
+            )
+            if samples
+            else {}
+        )
+        found: dict[str, list[LatencySeries]] = defaultdict(list)
         for row in rows:
-            points: tuple[tuple[int, int | None], ...] = ()
-            if samples:
-                points = tuple(
-                    (r[0], r[1])
-                    for r in self._conn.execute(
-                        "SELECT t_ms, rtt_us FROM latency_sample WHERE series_id = ? ORDER BY seq",
-                        (row["id"],),
-                    )
-                )
-            found.append(
+            found[row["run_id"]].append(
                 LatencySeries(
                     target_id=row["target_id"],
                     address=row["address"],
@@ -472,27 +647,25 @@ class RunRepository:
                     jitter_ms=row["jitter_ms"],
                     max_loss_burst=row["max_loss_burst"],
                     flags=tuple(json.loads(row["flags"])),
-                    samples=points,
+                    samples=points.get(row["id"], ()),
                 )
             )
         return found
 
-    def _throughput(self, run_id: str, *, samples: bool) -> list[ThroughputTest]:
-        rows = self._conn.execute(
-            "SELECT * FROM throughput_test WHERE run_id = ? ORDER BY id", (run_id,)
-        ).fetchall()
-        found = []
+    def _throughput(
+        self, run_ids: Sequence[str], *, samples: bool
+    ) -> dict[str, list[ThroughputTest]]:
+        rows = self._in("throughput_test", "run_id", run_ids, "id").fetchall()
+        points = (
+            self._points(
+                "throughput_sample", "test_id", [r["id"] for r in rows], "t_ms, mbps", "t_ms"
+            )
+            if samples
+            else {}
+        )
+        found: dict[str, list[ThroughputTest]] = defaultdict(list)
         for row in rows:
-            points: tuple[tuple[int, float], ...] = ()
-            if samples:
-                points = tuple(
-                    (r[0], r[1])
-                    for r in self._conn.execute(
-                        "SELECT t_ms, mbps FROM throughput_sample WHERE test_id = ? ORDER BY t_ms",
-                        (row["id"],),
-                    )
-                )
-            found.append(
+            found[row["run_id"]].append(
                 ThroughputTest(
                     kind=ThroughputKind(row["kind"]),
                     provider=row["provider"],
@@ -509,37 +682,37 @@ class RunRepository:
                     mbps_p90=row["mbps_p90"],
                     error=row["error"],
                     raw=None if row["raw_json"] is None else json.loads(row["raw_json"]),
-                    samples=points,
+                    samples=points.get(row["id"], ()),
                 )
             )
         return found
 
-    def _routes(self, run_id: str) -> list[RouteTrace]:
-        traces = self._conn.execute(
-            "SELECT * FROM route_trace WHERE run_id = ? ORDER BY id", (run_id,)
-        ).fetchall()
-        found = []
+    def _routes(self, run_ids: Sequence[str]) -> dict[str, list[RouteTrace]]:
+        traces = self._in("route_trace", "run_id", run_ids, "id").fetchall()
+        hops: dict[int, list[RouteHop]] = defaultdict(list)
+        ids = [trace["id"] for trace in traces]
+        for start in range(0, len(ids), BATCH):
+            batch = ids[start : start + BATCH]
+            for h in self._in("route_hop", "trace_id", batch, "trace_id, hop, id"):
+                hops[h["trace_id"]].append(
+                    RouteHop(
+                        hop=h["hop"],
+                        address=h["address"],
+                        hostname=h["hostname"],
+                        asn=h["asn"],
+                        sent=h["sent"],
+                        received=h["received"],
+                        loss_pct=h["loss_pct"],
+                        rtt_last_ms=h["rtt_last_ms"],
+                        rtt_best_ms=h["rtt_best_ms"],
+                        rtt_avg_ms=h["rtt_avg_ms"],
+                        rtt_worst_ms=h["rtt_worst_ms"],
+                        rtt_stdev_ms=h["rtt_stdev_ms"],
+                    )
+                )
+        found: dict[str, list[RouteTrace]] = defaultdict(list)
         for trace in traces:
-            hops = tuple(
-                RouteHop(
-                    hop=h["hop"],
-                    address=h["address"],
-                    hostname=h["hostname"],
-                    asn=h["asn"],
-                    sent=h["sent"],
-                    received=h["received"],
-                    loss_pct=h["loss_pct"],
-                    rtt_last_ms=h["rtt_last_ms"],
-                    rtt_best_ms=h["rtt_best_ms"],
-                    rtt_avg_ms=h["rtt_avg_ms"],
-                    rtt_worst_ms=h["rtt_worst_ms"],
-                    rtt_stdev_ms=h["rtt_stdev_ms"],
-                )
-                for h in self._conn.execute(
-                    "SELECT * FROM route_hop WHERE trace_id = ? ORDER BY hop, id", (trace["id"],)
-                )
-            )
-            found.append(
+            found[trace["run_id"]].append(
                 RouteTrace(
                     target_id=trace["target_id"],
                     address=trace["address"],
@@ -547,24 +720,23 @@ class RunRepository:
                     tool=trace["tool"],
                     probes_per_hop=trace["probes_per_hop"],
                     reached=None if trace["reached"] is None else bool(trace["reached"]),
-                    hops=hops,
+                    hops=tuple(hops.get(trace["id"], ())),
                 )
             )
         return found
 
-    def _events(self, run_id: str) -> list[RunEvent]:
-        rows = self._conn.execute(
-            "SELECT * FROM run_event WHERE run_id = ? ORDER BY t_ms, id", (run_id,)
-        )
-        return [
-            RunEvent(
-                t_ms=r["t_ms"],
-                kind=EventKind(r["kind"]),
-                duration_ms=r["duration_ms"],
-                detail=json.loads(r["detail_json"]),
+    def _events(self, run_ids: Sequence[str]) -> dict[str, list[RunEvent]]:
+        found: dict[str, list[RunEvent]] = defaultdict(list)
+        for r in self._in("run_event", "run_id", run_ids, "t_ms, id"):
+            found[r["run_id"]].append(
+                RunEvent(
+                    t_ms=r["t_ms"],
+                    kind=EventKind(r["kind"]),
+                    duration_ms=r["duration_ms"],
+                    detail=json.loads(r["detail_json"]),
+                )
             )
-            for r in rows
-        ]
+        return found
 
     def delete(self, run_id: str) -> bool:
         with transaction(self._conn):

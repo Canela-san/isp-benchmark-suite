@@ -30,9 +30,9 @@ def _tables(conn: sqlite3.Connection) -> set[str]:
 
 
 def test_new_database_has_the_whole_schema(db: Database) -> None:
-    assert db.schema_version == migrations_module.latest_version() == 1
+    assert db.schema_version == migrations_module.latest_version() == 2
     assert {
-        "scenario", "campaign", "run", "run_private", "target", "latency_series",
+        "scenario", "campaign", "campaign_skip", "run", "run_private", "target", "latency_series",
         "latency_sample", "throughput_test", "throughput_sample", "route_trace", "route_hop",
         "run_event",
     } <= _tables(db.conn)  # fmt: skip
@@ -75,17 +75,17 @@ def test_existing_database_is_backed_up_before_migrating(
         first.scenarios.add(make_scenario(title="Antes da migração"))
 
     shipped = migrations_module.available()
-    extra = Migration(2, "add_note", "ALTER TABLE scenario ADD COLUMN note TEXT;")
+    extra = Migration(len(shipped) + 1, "add_note", "ALTER TABLE scenario ADD COLUMN note TEXT;")
     monkeypatch.setattr(migrations_module, "available", lambda: [*shipped, extra])
 
     with Database.open(path) as migrated:
-        assert migrated.schema_version == 2
+        assert migrated.schema_version == extra.version
         backup = migrated.migration.backup
         assert backup is not None
         assert backup.parent == tmp_path / "backups"
     copy = sqlite3.connect(backup)
     try:
-        assert copy.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert copy.execute("PRAGMA user_version").fetchone()[0] == len(shipped)
         assert copy.execute("SELECT title FROM scenario").fetchone()[0] == "Antes da migração"
     finally:
         copy.close()
@@ -97,13 +97,17 @@ def test_failed_migration_leaves_the_database_untouched(
     path = tmp_path / "x.db"
     Database.open(path).close()
     shipped = migrations_module.available()
-    broken = Migration(2, "broken", "CREATE TABLE ok (a INTEGER); THIS IS NOT SQL;")
+    broken = Migration(
+        migrations_module.latest_version() + 1,
+        "broken",
+        "CREATE TABLE ok (a INTEGER); THIS IS NOT SQL;",
+    )
     monkeypatch.setattr(migrations_module, "available", lambda: [*shipped, broken])
     with pytest.raises(sqlite3.OperationalError):
         Database.open(path)
     monkeypatch.undo()
     with Database.open(path) as db:
-        assert db.schema_version == 1
+        assert db.schema_version == migrations_module.latest_version()
         assert "ok" not in _tables(db.conn)
 
 

@@ -155,14 +155,33 @@ def _signed(value: float, unit: str) -> str:
     return sign + textfmt.unit(abs(value), unit)
 
 
-def _bootstrap(a: list[float], b: list[float], rng: random.Random) -> tuple[float, float]:
-    diffs = []
-    choices = rng.choices
+def _resampled_medians(values: list[float], rng: random.Random) -> list[float]:
+    """The medians of ``RESAMPLES`` resamples with replacement, without drawing the resamples.
+
+    A resample of ``n`` values picks ``n`` uniform positions of the sorted list, and its median is
+    the value at the middle one. The k-th smallest of ``n`` uniform numbers follows a
+    Beta(k, n - k + 1), so one draw replaces ``n``: the same distribution, and a cost that does not
+    grow with the number of runs. For an even ``n`` the median averages two neighbors; given the
+    lower one, the next is the smallest of the ``n - k`` uniforms left above it.
+    """
+    ordered = sorted(values)
+    n = len(ordered)
+    k = (n + 1) // 2
+    last = n - 1
+    medians = []
     for _ in range(RESAMPLES):
-        diffs.append(
-            statistics.median(choices(b, k=len(b))) - statistics.median(choices(a, k=len(a)))
-        )
-    diffs.sort()
+        low = rng.betavariate(k, n - k + 1)
+        value = ordered[min(last, int(low * n))]
+        if n % 2 == 0:
+            high = 1 - (1 - low) * rng.random() ** (1 / (n - k))
+            value = (value + ordered[min(last, int(high * n))]) / 2
+        medians.append(value)
+    return medians
+
+
+def _bootstrap(a: list[float], b: list[float], rng: random.Random) -> tuple[float, float]:
+    medians_a, medians_b = _resampled_medians(a, rng), _resampled_medians(b, rng)
+    diffs = sorted(y - x for x, y in zip(medians_a, medians_b, strict=True))
     low = diffs[int(0.025 * (RESAMPLES - 1))]
     high = diffs[int(0.975 * (RESAMPLES - 1))]
     return low, high

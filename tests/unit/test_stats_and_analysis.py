@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import random
+import statistics
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -8,6 +10,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from ispbench.analysis import anatel, emodel, stats
+from ispbench.analysis import compare as compare_module
 from ispbench.analysis.compare import Outcome, compare, compare_metric
 from ispbench.analysis.metrics import RunMetrics
 from ispbench.analysis.periods import Period, distance, period_of, shares
@@ -259,3 +262,17 @@ def test_anatel_with_few_runs_does_not_judge() -> None:
     (month,) = anatel.monthly([metrics(i, hour=15) for i in range(3)], 300)
     assert month.instant_met is None
     assert not month.enough_data
+
+
+@pytest.mark.parametrize("count", [5, 6, 11, 40])
+def test_medians_drawn_directly_match_resampling(count: int) -> None:
+    """The shortcut of ``_resampled_medians`` against the plain bootstrap it replaces: the same
+    quantiles, within what two different draws of the plain one also differ."""
+    rng = random.Random(count)  # noqa: S311 - statistics
+    values = [rng.gauss(100, 15) for _ in range(count)]
+    direct = sorted(m for _ in range(4) for m in compare_module._resampled_medians(values, rng))
+    plain = sorted(statistics.median(rng.choices(values, k=count)) for _ in direct)
+    spread = max(values) - min(values)
+    for q in (0.025, 0.25, 0.5, 0.75, 0.975):
+        index = int(q * (len(direct) - 1))
+        assert abs(direct[index] - plain[index]) < 0.06 * spread, q

@@ -11,12 +11,15 @@ from ispbench.domain.enums import (
     Profile,
     ResultStatus,
     RunStatus,
+    SkipReason,
     ThroughputKind,
     Trigger,
     WifiStandard,
 )
 from ispbench.domain.ids import new_id, uuid7, uuid7_from
 from ispbench.domain.models import (
+    Campaign,
+    CampaignSkip,
     LatencySeries,
     RouteHop,
     RouteTrace,
@@ -30,6 +33,8 @@ from ispbench.domain.models import (
 
 __all__ = [
     "AccessTech",
+    "Campaign",
+    "CampaignSkip",
     "Direction",
     "EventKind",
     "LatencySeries",
@@ -47,6 +52,7 @@ __all__ = [
     "RunPrivate",
     "RunStatus",
     "Scenario",
+    "SkipReason",
     "ThroughputKind",
     "ThroughputTest",
     "Trigger",

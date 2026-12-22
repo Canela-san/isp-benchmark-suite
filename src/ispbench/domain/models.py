@@ -7,7 +7,9 @@ could not read stays empty, and the analysis knows the difference. Units are in 
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 from ispbench.domain.enums import (
@@ -21,6 +23,7 @@ from ispbench.domain.enums import (
     Profile,
     ResultStatus,
     RunStatus,
+    SkipReason,
     ThroughputKind,
     Trigger,
     WifiStandard,
@@ -70,6 +73,54 @@ class Scenario:
         _check_non_negative("plan_up_mbps", self.plan_up_mbps)
         if self.wifi_band_ghz is not None and self.wifi_band_ghz not in (2.4, 5.0, 6.0):
             raise ValueError(f"unknown Wi-Fi band: {self.wifi_band_ghz} GHz")
+
+
+TIME_OF_DAY = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Campaign:
+    """Runs of a scenario at fixed times of the day, for some days (docs/plano/02-produto.md)."""
+
+    id: str
+    scenario_id: str
+    title: str
+    profile: Profile = Profile.STANDARD
+    times: tuple[str, ...]
+    """Local times, ``HH:MM``, in order."""
+    speed_tests_per_day: int
+    """How many of the day's runs include the speed test: it is what spends data."""
+    starts_on: str
+    """Local date, ``YYYY-MM-DD``."""
+    days: int | None
+    """``None``: until someone stops it."""
+    active: bool = True
+    created_at: str
+    updated_at: str
+
+    def __post_init__(self) -> None:
+        if not self.title.strip():
+            raise ValueError("a campaign needs a title")
+        if not self.times:
+            raise ValueError("a campaign needs at least one time of the day")
+        if any(not TIME_OF_DAY.fullmatch(t) for t in self.times):
+            raise ValueError(f"times must be HH:MM, got {self.times}")
+        if list(self.times) != sorted(set(self.times)):
+            raise ValueError("times must be in order, without repetition")
+        if not 0 <= self.speed_tests_per_day <= len(self.times):
+            raise ValueError("speed tests per day must be between 0 and the number of times")
+        if self.days is not None and self.days < 1:
+            raise ValueError("a campaign lasts at least one day")
+        date.fromisoformat(self.starts_on)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CampaignSkip:
+    """A moment of a campaign that was reached and not measured."""
+
+    campaign_id: str
+    at: str
+    reason: SkipReason
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

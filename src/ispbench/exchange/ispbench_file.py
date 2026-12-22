@@ -23,10 +23,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ispbench import __version__
-from ispbench.domain import RouteTrace, RunBundle, Scenario
+from ispbench.domain import Campaign, RouteTrace, RunBundle, Scenario
 from ispbench.domain.clock import utc_now
 from ispbench.storage import Database, migrations, transaction
-from ispbench.storage.repositories import RunRepository, ScenarioRepository
+from ispbench.storage.database import connect
+from ispbench.storage.repositories import CampaignRepository, RunRepository, ScenarioRepository
 
 FORMAT_VERSION = 1
 MAX_BYTES = 2 * 1024**3
@@ -123,6 +124,8 @@ def export_file(db: Database, path: Path, options: ExportOptions | None = None) 
             with transaction(conn):
                 for scenario in scenarios:
                     target.scenarios.insert(scenario)
+                    for campaign in db.campaigns.list(scenario_id=scenario.id):
+                        target.campaigns.insert(campaign)
                     for run in db.runs.select(scenario_id=scenario.id, newest_first=False):
                         bundle = db.runs.bundle(run.id, samples=True)
                         if bundle is not None:
@@ -151,11 +154,17 @@ def export_file(db: Database, path: Path, options: ExportOptions | None = None) 
 # --- import ---------------------------------------------------------------------------------------
 
 
-def _expected_schema() -> tuple[dict[str, list[tuple[str, str, int, int]]], set[str]]:
-    """Tables and columns this app creates (``(name, type, notnull, pk)`` per column), and the
+def _expected_schema(
+    version: int,
+) -> tuple[dict[str, list[tuple[str, str, int, int]]], set[str]]:
+    """Tables and columns of a schema version (``(name, type, notnull, pk)`` per column), and the
     names of its indexes."""
-    with Database.open(":memory:") as fresh:
-        return _schema(fresh.conn), _indexes(fresh.conn)
+    conn = connect(":memory:")
+    try:
+        migrations.migrate(conn, backup_dir=None, up_to=version)
+        return _schema(conn), _indexes(conn)
+    finally:
+        conn.close()
 
 
 def _indexes(conn: sqlite3.Connection) -> set[str]:
@@ -205,8 +214,14 @@ def _validate(conn: sqlite3.Connection) -> dict[str, str]:
             "o arquivo tem objetos que um .ispbench não tem: "
             + ", ".join(f"{r[0]} {r[1]}" for r in others)
         )
+    version = migrations.user_version(conn)
+    if not 1 <= version <= migrations.latest_version():
+        raise InvalidExportError(
+            f"o arquivo é da versão {version} do banco; esta versão do app lê até a "
+            f"{migrations.latest_version()}"
+        )
     found = _schema(conn)
-    expected, indexes = _expected_schema()
+    expected, indexes = _expected_schema(version)
     unknown_indexes = _indexes(conn) - indexes
     if unknown_indexes:
         raise InvalidExportError(f"índices desconhecidos no arquivo: {sorted(unknown_indexes)}")
@@ -222,12 +237,6 @@ def _validate(conn: sqlite3.Connection) -> dict[str, str]:
     for table, columns in expected.items():
         if found[table] != columns:
             raise InvalidExportError(f"a tabela {table} tem colunas diferentes das esperadas")
-    version = migrations.user_version(conn)
-    if version != migrations.latest_version():
-        raise InvalidExportError(
-            f"o arquivo é da versão {version} do banco; esta versão do app lê a "
-            f"{migrations.latest_version()}"
-        )
     meta = {row[0]: row[1] for row in conn.execute("SELECT key, value FROM export_meta")}
     if meta.get("format_version") != str(FORMAT_VERSION):
         raise InvalidExportError(
@@ -236,7 +245,27 @@ def _validate(conn: sqlite3.Connection) -> dict[str, str]:
     return meta
 
 
-def read_file(path: Path) -> tuple[dict[str, str], list[Scenario], list[RunBundle]]:
+@dataclass(slots=True)
+class ExportContents:
+    meta: dict[str, str]
+    scenarios: list[Scenario]
+    campaigns: list[Campaign]
+    bundles: list[RunBundle]
+
+
+def _bring_up_to_date(path: Path) -> None:
+    """Migrate a file of an older app. Only after ``_validate``: by then its tables are exactly
+    the ones this app created in that version."""
+    conn = sqlite3.connect(path, autocommit=True)
+    try:
+        conn.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
+        conn.setconfig(sqlite3.SQLITE_DBCONFIG_TRUSTED_SCHEMA, False)
+        migrations.migrate(conn, backup_dir=None)
+    finally:
+        conn.close()
+
+
+def read_file(path: Path) -> ExportContents:
     """Read and validate a ``.ispbench`` without touching the user's database."""
     path = Path(path)
     size = path.stat().st_size
@@ -252,14 +281,20 @@ def read_file(path: Path) -> tuple[dict[str, str], list[Scenario], list[RunBundl
         try:
             try:
                 meta = _validate(conn)
+                if migrations.user_version(conn) < migrations.latest_version():
+                    conn.close()
+                    _bring_up_to_date(copy)
+                    conn = _open_untrusted(copy)
                 scenarios = ScenarioRepository(conn).list(include_archived=True)
+                # Another computer's schedule: known here, never started here.
+                campaigns = [
+                    dataclasses.replace(c, active=False) for c in CampaignRepository(conn).list()
+                ]
                 runs_repo = RunRepository(conn)
                 bundles = []
                 for scenario in scenarios:
-                    for run in runs_repo.select(scenario_id=scenario.id, newest_first=False):
-                        bundle = runs_repo.bundle(run.id, samples=True)
-                        if bundle is not None:
-                            bundles.append(dataclasses.replace(bundle, private=None))
+                    runs = runs_repo.select(scenario_id=scenario.id, newest_first=False)
+                    bundles += runs_repo.bundles([r.id for r in runs], samples=True)
                 orphans = conn.execute(
                     "SELECT count(*) FROM run WHERE scenario_id NOT IN (SELECT id FROM scenario)"
                 ).fetchone()[0]
@@ -271,11 +306,14 @@ def read_file(path: Path) -> tuple[dict[str, str], list[Scenario], list[RunBundl
             conn.close()
     if orphans:
         raise InvalidExportError("há medições sem cenário no arquivo")
-    return meta, scenarios, bundles
+    if {c.scenario_id for c in campaigns} - {s.id for s in scenarios}:
+        raise InvalidExportError("há campanhas sem cenário no arquivo")
+    return ExportContents(meta, scenarios, campaigns, bundles)
 
 
 def import_file(db: Database, path: Path, *, dry_run: bool = False) -> ImportReport:
-    meta, scenarios, bundles = read_file(path)
+    contents = read_file(path)
+    meta, scenarios, bundles = contents.meta, contents.scenarios, contents.bundles
     report = ImportReport(
         path=Path(path),
         format_version=int(meta.get("format_version", "0")),
@@ -297,6 +335,13 @@ def import_file(db: Database, path: Path, *, dry_run: bool = False) -> ImportRep
     with transaction(db.conn):
         for scenario in new_scenarios:
             db.scenarios.insert(scenario)
+        for campaign in contents.campaigns:
+            if db.campaigns.get(campaign.id) is None:
+                db.campaigns.insert(campaign)
         for bundle in new_runs:
+            campaign_id = bundle.run.campaign_id
+            if campaign_id is not None and db.campaigns.get(campaign_id) is None:
+                run = dataclasses.replace(bundle.run, campaign_id=None)
+                bundle = dataclasses.replace(bundle, run=run)
             db.runs.insert(bundle)
     return report

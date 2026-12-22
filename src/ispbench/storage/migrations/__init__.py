@@ -85,15 +85,17 @@ def backup(conn: sqlite3.Connection, folder: Path, version: int) -> Path:
     return destination
 
 
-def migrate(conn: sqlite3.Connection, *, backup_dir: Path | None) -> MigrationReport:
-    """Bring the database to the latest schema.
+def migrate(
+    conn: sqlite3.Connection, *, backup_dir: Path | None, up_to: int | None = None
+) -> MigrationReport:
+    """Bring the database to the latest schema, or to version ``up_to``.
 
     ``conn`` must be in autocommit mode (``autocommit=True``): each migration opens its own
     ``BEGIN IMMEDIATE`` transaction, so two processes starting together migrate only once.
     ``backup_dir`` is where the copy of an existing database goes; ``None`` skips it (in-memory
     databases, tests).
     """
-    migrations = available()
+    migrations = [m for m in available() if up_to is None or m.version <= up_to]
     latest = migrations[-1].version if migrations else 0
     start = user_version(conn)
     if start > latest:

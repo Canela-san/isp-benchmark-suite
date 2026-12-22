@@ -49,6 +49,18 @@ class Trigger(StrEnum):
     IMPORTED = "imported"
 
 
+class SkipReason(StrEnum):
+    """Why a scheduled moment of a campaign was not measured (``campaign_skip``)."""
+
+    NO_NETWORK = "no_network"
+    OTHER_NETWORK = "other_network"
+    """On a Wi-Fi network where this scenario was never measured: another house, a café."""
+    OTHER_MEDIUM = "other_medium"
+    """The scenario is about the cable and the computer is on the Wi-Fi, or the other way."""
+    BUSY = "busy"
+    """Another measurement was still running after a long wait."""
+
+
 class RunStatus(StrEnum):
     OK = "ok"
     PARTIAL = "partial"

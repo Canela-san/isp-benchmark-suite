@@ -9,7 +9,7 @@ from __future__ import annotations
 import statistics
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 
 from ispbench import textfmt
@@ -59,9 +59,16 @@ def measured(
     """Runs newest first, with their metrics. Without samples: summaries are enough here."""
     since = format_utc(datetime.now(UTC) - timedelta(days=days)) if days else None
     runs = db.runs.select(scenario_id=scenario_id, since=since, limit=limit)
+    # What was measured never changes once saved (only the title and the notes do), so each run is
+    # read and summarized once, however many times the screens refresh.
+    known = db.summaries
+    for bundle in db.runs.bundles([r.id for r in runs if r.id not in known], routes=False):
+        known[bundle.run.id] = (bundle, run_metrics(bundle))
     found = []
-    for bundle in db.runs.bundles([r.id for r in runs]):
-        found.append(Measured(bundle.run, run_metrics(bundle), bundle))
+    for run in runs:
+        entry = known.get(run.id)
+        if entry is not None:
+            found.append(Measured(run, entry[1], replace(entry[0], run=run)))
     return found
 
 
