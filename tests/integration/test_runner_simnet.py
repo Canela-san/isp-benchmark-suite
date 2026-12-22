@@ -215,6 +215,15 @@ def test_an_expired_speed_server_is_asked_again() -> None:
     assert bundle.run.status is RunStatus.OK
 
 
+def test_a_dead_internet_is_one_long_outage() -> None:
+    """It counted as no outage at all, in the history and in the report for the ISP."""
+    metrics = run_metrics(measure(SimConfig(isp_down=True)))
+    assert metrics.outages == 1
+    assert metrics.outage_s >= 0.8 * QUICK.idle_s
+    away = run_metrics(measure(SimConfig(online=False)))
+    assert away.outages == 0  # without a network, nothing is known about the internet
+
+
 def test_no_speed_means_no_bufferbloat_grade() -> None:
     """Probes "under load" without a load measured an idle connection, and graded it A."""
     bundle = measure(SimConfig(speed_available=False))

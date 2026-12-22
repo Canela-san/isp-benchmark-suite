@@ -21,8 +21,9 @@ from ispbench.domain import Medium, ResultStatus, RunBundle, RunStatus
 from ispbench.domain import flags as run_flags
 from ispbench.i18n import N_, tr
 
-VERSION = 2
-"""2: a run whose speed test failed is no longer called good."""
+VERSION = 3
+"""2: a run whose speed test failed is no longer called good. 3: a dead internet behind a router
+that answers is told apart from a computer without a network."""
 
 WIFI_WEAK_DBM = -70.0
 """Below this the signal is weak for most homes (between -67 and -70 dBm, by the usual guides)."""
@@ -54,6 +55,7 @@ class Culprit(StrEnum):
     DNS = "dns"
     BELOW_PLAN = "below_plan"
     NO_SPEED = "no_speed"
+    NO_INTERNET = "no_internet"
     NONE = "none"
 
 
@@ -91,6 +93,26 @@ def diagnose(
     m = metrics
     wifi = run.iface_kind is Medium.WIFI
     rssi = run.wifi_rssi_dbm
+
+    if run.status is RunStatus.FAILED and m.gateway_ms is not None:
+        return Diagnosis(
+            Culprit.NO_INTERNET,
+            tr("O roteador responde, mas a internet não."),
+            tr(
+                "O seu Wi-Fi ou cabo está bom. O problema está depois do roteador: no modem, na "
+                "linha ou na operadora."
+            ),
+            (
+                tr("Veja se o modem tem uma luz vermelha ou apagada."),
+                tr("Desligue o modem da tomada por um minuto e espere ele voltar."),
+                tr("Se continuar, ligue para a operadora: esta medição serve de registro."),
+            ),
+            (
+                _ev(N_("Até o roteador"), textfmt.ms(m.gateway_ms)),
+                _ev(N_("Perda até a internet"), textfmt.pct(m.loss_pct)),
+            ),
+            sure=True,
+        )
 
     if run_flags.NO_NETWORK in run.flags or run.status is RunStatus.FAILED:
         return Diagnosis(

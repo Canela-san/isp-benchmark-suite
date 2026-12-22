@@ -39,6 +39,7 @@ CASES = [
     ("bufferbloat", 300.0, Culprit.BUFFERBLOAT),
     ("background", 300.0, Culprit.BACKGROUND),
     ("offline", 300.0, Culprit.OFFLINE),
+    ("isp-down", 300.0, Culprit.NO_INTERNET),
     ("slow-cable", 500.0, Culprit.SLOW_CABLE),
     ("good", 2000.0, Culprit.BELOW_PLAN),
 ]

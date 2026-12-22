@@ -788,6 +788,15 @@ class Runner:
         if band is not None and observed is not None and band != observed:
             self._flags.add(flags.BAND_MISMATCH)
 
+    def _internet_was_dead(self, series: list[LatencySeries]) -> bool:
+        """On a network, and nothing past the router ever answered, by any means: the outage is
+        the whole run. (Silent references alone may be a firewall.)"""
+        if self._ctx_start is None or not self._ctx_start.connected:
+            return False
+        local = (GATEWAY, DNS_SYSTEM)  # the router can answer names it remembers
+        outside = any(s.received for s in series if s.target_id not in local)
+        return not outside and not any(t.status is ResultStatus.OK for t in self._tests)
+
     def _outages(self, series: list[LatencySeries]) -> list[RunEvent]:
         references = _reference_ids(self.kit)
         usable = [
@@ -798,7 +807,7 @@ class Runner:
             and flags.ICMP_UNREACHABLE not in s.flags
             and flags.ICMP_RATE_LIMIT_SUSPECTED not in s.flags
         ]
-        if not any(s.received for s in usable):
+        if not any(s.received for s in usable) and not self._internet_was_dead(series):
             return []
         probes = sorted((t, rtt is not None) for s in usable for t, rtt in s.samples)
         threshold_ms = self.spec.outage_s * 1000

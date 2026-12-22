@@ -70,6 +70,9 @@ class SimConfig:
     speed_available: bool = True
     icmp_available: bool = True
     online: bool = True
+    """``False``: the computer is on no network at all."""
+    isp_down: bool = False
+    """On the router, with nothing past it: no names, no answers, no speed test."""
     dns_ms: dict[str, float] = field(default_factory=lambda: {GATEWAY: 14.0, "1.1.1.1": 6.0})
     cgnat: bool = False
     nat: str = "cone"
@@ -114,6 +117,7 @@ PRESETS: dict[str, Callable[[], SimConfig]] = {
         medium=Medium.ETHERNET, link_mbps=100.0, download_mbps=94.0, bufferbloat_ms=3.0
     ),
     "offline": lambda: SimConfig(online=False),
+    "isp-down": lambda: SimConfig(isp_down=True),
 }
 """Ready-made networks for demos and for the tests of the guided diagnosis."""
 
@@ -152,6 +156,8 @@ class SimNetwork:
         return random.Random(hashlib.sha256(seed.encode()).digest())  # noqa: S311 - simulation
 
     def _in_outage(self) -> bool:
+        if self.config.isp_down:
+            return True
         now = self._now()
         return any(start <= now < end for start, end in self.config.outages)
 
@@ -213,7 +219,7 @@ class SimNetwork:
         base = self.config.dns_ms.get(server)
         if base is None:
             return TIMED_OUT
-        if not self.config.online:
+        if not self.config.online or self.config.isp_down:
             return TIMED_OUT
         rng = self._rng("dns", server)
         return ProbeResult(
@@ -236,7 +242,7 @@ class SimNetwork:
 
             literal = ipaddress.ip_address(host)
         except ValueError:
-            if version == 6 and not self.config.ipv6:
+            if self.config.isp_down or (version == 6 and not self.config.ipv6):
                 return []
             return [address_of(host, version)]
         return [str(literal)] if literal.version == version else []
@@ -301,7 +307,8 @@ class SimSpeed:
 
     async def prepare(self) -> ServerInfo:
         await asyncio.sleep(0)
-        if not self.network.config.speed_available or not self.network.config.online:
+        config = self.network.config
+        if not config.speed_available or not config.online or config.isp_down:
             raise ProviderUnavailableError("simulado: provedor fora do ar")
         return ServerInfo(
             server_id="SIM",
