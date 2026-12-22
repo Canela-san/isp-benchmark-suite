@@ -75,12 +75,6 @@ class HistoryPage(Page):
         self.count = label("", "small")
         self.scenario_filter.currentIndexChanged.connect(lambda _: self._fill())
         self.period_filter.currentIndexChanged.connect(lambda _: self._fill())
-        self.refresh()
-
-    def refresh(self) -> None:
-        for widget in (self.scenario_filter, self.period_filter, self.table, self.count):
-            widget.setParent(None)
-        self.clear()
         t = self.ctx.tokens
         report = button(
             tr("Gerar relatório"), icon_name="file-text", tokens=t, on_click=self._report
@@ -90,14 +84,6 @@ class HistoryPage(Page):
                 tr("Histórico"), tr("Todas as medições. Clique duas vezes para ver uma."), report
             )
         )
-        chosen = self.scenario_filter.currentData()
-        self.scenario_filter.blockSignals(True)
-        self.scenario_filter.clear()
-        self.scenario_filter.addItem(tr("Todos os cenários"), None)
-        for scenario in self.ctx.db.scenarios.list(include_archived=True):
-            self.scenario_filter.addItem(scenario.title, scenario.id)
-        self.scenario_filter.setCurrentIndex(max(0, self.scenario_filter.findData(chosen)))
-        self.scenario_filter.blockSignals(False)
         self.add(
             row(
                 label(tr("Cenário"), "small"),
@@ -108,18 +94,28 @@ class HistoryPage(Page):
                 self.count,
             )
         )
-        if self.ctx.db.runs.count() == 0:
-            self.add(
-                empty_state(
-                    "rotate-ccw-clock",
-                    tr("Nenhuma medição ainda"),
-                    tr("Faça um teste na tela Início; ele aparece aqui."),
-                    t,
-                )
-            )
-            self.body.addStretch(1)
-            return
+        self.empty = empty_state(
+            "rotate-ccw-clock",
+            tr("Nenhuma medição ainda"),
+            tr("Faça um teste na tela Início; ele aparece aqui."),
+            t,
+        )
+        self.add(self.empty)
         self.add(self.table, 1)
+        self.body.addStretch(0)
+
+    def refresh(self) -> None:
+        chosen = self.scenario_filter.currentData()
+        self.scenario_filter.blockSignals(True)
+        self.scenario_filter.clear()
+        self.scenario_filter.addItem(tr("Todos os cenários"), None)
+        for scenario in self.ctx.db.scenarios.list(include_archived=True):
+            self.scenario_filter.addItem(scenario.title, scenario.id)
+        self.scenario_filter.setCurrentIndex(max(0, self.scenario_filter.findData(chosen)))
+        self.scenario_filter.blockSignals(False)
+        anything = self.ctx.db.runs.count() > 0
+        self.empty.setVisible(not anything)
+        self.table.setVisible(anything)
         self._fill()
 
     def _fill(self) -> None:
@@ -133,6 +129,8 @@ class HistoryPage(Page):
         order = (header_view.sortIndicatorSection(), header_view.sortIndicatorOrder())
         if not 0 <= order[0] < 8 or self.model.columnCount() == 0:
             order = (0, Qt.SortOrder.DescendingOrder)
+        # Filled away from the view: with it attached, every row and header re-measures the columns.
+        self.table.setModel(None)
         self.model.clear()
         self.model.setHorizontalHeaderLabels(
             [
@@ -146,6 +144,14 @@ class HistoryPage(Page):
                 tr("Situação"),
             ]
         )
+        for column in range(self.model.columnCount()):
+            side = Qt.AlignmentFlag.AlignRight if column in NUMBERS else Qt.AlignmentFlag.AlignLeft
+            self.model.setHeaderData(
+                column,
+                Qt.Orientation.Horizontal,
+                side | Qt.AlignmentFlag.AlignVCenter,
+                Qt.ItemDataRole.TextAlignmentRole,
+            )
         for item in items:
             m, run = item.metrics, item.run
             notes = [f for f in run.flags if f != run_flags.LEGACY_IMPORT]
@@ -175,18 +181,10 @@ class HistoryPage(Page):
                     cell.setToolTip("\n".join(run_flags.describe(f) for f in notes))
                 row_items.append(cell)
             self.model.appendRow(row_items)
-        header_view = self.table.horizontalHeader()
+        self.table.setModel(self.proxy)
         header_view.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header_view.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         header_view.setMinimumSectionSize(56)
-        for column in range(self.model.columnCount()):
-            side = Qt.AlignmentFlag.AlignRight if column in NUMBERS else Qt.AlignmentFlag.AlignLeft
-            self.model.setHeaderData(
-                column,
-                Qt.Orientation.Horizontal,
-                side | Qt.AlignmentFlag.AlignVCenter,
-                Qt.ItemDataRole.TextAlignmentRole,
-            )
         self.table.sortByColumn(*order)
         self.count.setText(trn("{n} medição", "{n} medições", len(items)).format(n=len(items)))
 

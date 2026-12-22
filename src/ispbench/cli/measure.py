@@ -7,10 +7,13 @@ The app runs this same command with ``--progress json`` and reads one JSON event
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import signal
 import sys
 import threading
 import time
+from dataclasses import replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
@@ -27,10 +30,11 @@ from ispbench import textfmt
 from ispbench.analysis.metrics import RunMetrics, run_metrics
 from ispbench.cli.base import CliError, DbOption, app, console
 from ispbench.cli.scenarios import resolve_scenario
-from ispbench.domain import Profile, RunBundle, Trigger
+from ispbench.domain import Profile, RunBundle, RunStatus, Scenario, Trigger
 from ispbench.domain import flags as run_flags
 from ispbench.runner.lock import RunInProgressError, RunLock
 from ispbench.runner.profiles import PROFILES, ProfileSpec
+from ispbench.runner.toolkit import Toolkit
 from ispbench.storage import Database
 
 PHASE_LABELS = {
@@ -202,7 +206,13 @@ def run(
     wait: Annotated[
         float, typer.Option("--wait", help="Segundos para esperar outra medição terminar.", min=0)
     ] = 0.0,
-    scheduled: Annotated[bool, typer.Option("--scheduled", hidden=True)] = False,
+    campaign: Annotated[
+        str | None,
+        typer.Option(
+            "--campaign",
+            help="Mede como parte desta campanha. É o que o agendador do sistema chama.",
+        ),
+    ] = None,
     simulate: Annotated[
         bool,
         typer.Option("--simulate", help="Usa uma rede simulada (demonstração); exige --db."),
@@ -231,27 +241,24 @@ def run(
         )
     if simulate and db_path is None:
         raise CliError("medições simuladas vão num banco à parte: informe --db ARQUIVO")
+    if campaign is not None:
+        from ispbench.cli.campaigns import run_scheduled
+
+        run_scheduled(
+            campaign,
+            provider=chosen,
+            progress=progress,
+            simulate=simulate,
+            sim_preset=sim_preset,
+            time_scale=time_scale,
+            db_path=db_path,
+        )
+        return
     spec = _spec(profile, minutes, time_scale if time_scale else (0.05 if simulate else None))
 
-    from ispbench.runner.core import Runner
-    from ispbench.runner.toolkit import Toolkit, system_toolkit
-
-    toolkit: Toolkit
-    if simulate:
-        from ispbench.simnet import PRESETS, SimNetwork
-
-        if sim_preset is not None and sim_preset not in PRESETS:
-            raise CliError(f"rede simulada desconhecida: {sim_preset} ({', '.join(PRESETS)})")
-        make_preset = PRESETS.get(sim_preset or "")
-        toolkit = SimNetwork(make_preset() if make_preset else None).toolkit()
-        if chosen == "none":
-            toolkit.speed = None
-    else:
-        toolkit = system_toolkit(provider=chosen)
-
-    lock_path = Path(db_path).parent / "run.lock" if db_path else None
+    toolkit = make_toolkit(chosen, simulate=simulate, sim_preset=sim_preset)
     try:
-        lock = RunLock(lock_path, wait_s=wait)
+        lock = RunLock(lock_path(db_path), wait_s=wait)
         lock.acquire()
     except RunInProgressError as exc:
         raise CliError(str(exc), code=3) from exc
@@ -260,37 +267,59 @@ def run(
             target = resolve_scenario(db, scenario, create_default=True)
             if db.migration.backup is not None:
                 console.print(f"Backup do banco antes de atualizá-lo: {db.migration.backup}")
-            _measure(
+            bundle = measure(
                 db,
-                Runner,
                 toolkit,
                 spec,
                 target,
-                title,
-                notes,
-                progress,
-                scheduled,
-                simulate,
+                title=title,
+                notes=notes,
+                progress=progress,
+                simulate=simulate,
                 control=control,
             )
     finally:
         lock.release()
+    if bundle.run.status is RunStatus.FAILED:
+        raise typer.Exit(1)
 
 
-def _measure(
+def lock_path(db_path: Path | None) -> Path | None:
+    return Path(db_path).parent / "run.lock" if db_path else None
+
+
+def make_toolkit(provider: str, *, simulate: bool, sim_preset: str | None) -> Toolkit:
+    from ispbench.runner.toolkit import system_toolkit
+
+    if not simulate:
+        return system_toolkit(provider=provider)
+    from ispbench.simnet import PRESETS, SimNetwork
+
+    if sim_preset is not None and sim_preset not in PRESETS:
+        raise CliError(f"rede simulada desconhecida: {sim_preset} ({', '.join(PRESETS)})")
+    make_preset = PRESETS.get(sim_preset or "")
+    toolkit = SimNetwork(make_preset() if make_preset else None).toolkit()
+    if provider == "none":
+        toolkit.speed = None
+    return toolkit
+
+
+def measure(
     db: Database,
-    runner_class: Any,
-    toolkit: Any,
+    toolkit: Toolkit,
     spec: ProfileSpec,
-    scenario: Any,
-    title: str | None,
-    notes: str,
-    progress: ProgressMode,
-    scheduled: bool,
-    simulate: bool,
+    scenario: Scenario,
     *,
+    title: str | None = None,
+    notes: str = "",
+    progress: ProgressMode = ProgressMode.NONE,
+    campaign_id: str | None = None,
+    simulate: bool = False,
     control: bool = False,
-) -> None:
+) -> RunBundle:
+    """Run, save and show one measurement. Interrupted, it saves what it has and exits 130."""
+    from ispbench.runner.core import Runner
+
     view: _LiveView | None = None
     if progress is ProgressMode.JSON:
         reader_gone = False
@@ -318,11 +347,12 @@ def _measure(
         def sink(event: dict[str, Any]) -> None:
             return None
 
-    runner = runner_class(
+    runner = Runner(
         toolkit,
         spec,
         scenario,
-        trigger=Trigger.SCHEDULED if scheduled else Trigger.MANUAL,
+        trigger=Trigger.SCHEDULED if campaign_id else Trigger.MANUAL,
+        campaign_id=campaign_id,
         title=title,
         notes=notes,
         sink=sink,
@@ -333,25 +363,27 @@ def _measure(
         if simulate:
             context = dict(bundle.run.context)
             context["simulated"] = True
-            from dataclasses import replace
-
             bundle = replace(bundle, run=replace(bundle.run, context=context))
         db.runs.add(bundle)
         saved.append(bundle)
 
-    async def measure() -> RunBundle:
+    async def work() -> RunBundle:
+        loop, task = asyncio.get_running_loop(), asyncio.current_task()
         if control:
-            _watch_stdin(asyncio.get_running_loop(), asyncio.current_task())
-        bundle: RunBundle = await runner.run(save)
-        return bundle
+            _watch_stdin(loop, task)
+        if task is not None:
+            # Signing out or shutting down ends a scheduled run: keep what it measured.
+            with contextlib.suppress(NotImplementedError, RuntimeError, ValueError):
+                loop.add_signal_handler(signal.SIGTERM, task.cancel)
+        return await runner.run(save)
 
     start = time.monotonic()
     try:
         if view is not None:
             with Live(view, console=console, refresh_per_second=4, transient=True):
-                asyncio.run(measure())
+                asyncio.run(work())
         else:
-            asyncio.run(measure())
+            asyncio.run(work())
     except KeyboardInterrupt, asyncio.CancelledError:
         if saved and progress is not ProgressMode.JSON:
             console.print(
@@ -366,8 +398,7 @@ def _measure(
         sys.stdout.write(json.dumps({"event": "summary", **summary}, ensure_ascii=False) + "\n")
     elif progress is ProgressMode.TEXT:
         print_summary(bundle, metrics, time.monotonic() - start)
-    if str(bundle.run.status) == "failed":
-        raise typer.Exit(1)
+    return bundle
 
 
 def _watch_stdin(loop: asyncio.AbstractEventLoop, task: asyncio.Task[Any] | None) -> None:

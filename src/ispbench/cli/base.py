@@ -29,6 +29,10 @@ scenario_app = typer.Typer(
     help="Gerencia os cenários (o que está sendo avaliado).", no_args_is_help=True
 )
 app.add_typer(scenario_app, name="scenario")
+campaign_app = typer.Typer(
+    help="Campanhas: o computador mede sozinho, em horários marcados.", no_args_is_help=True
+)
+app.add_typer(campaign_app, name="campaign")
 
 console = Console()
 errors = Console(stderr=True)

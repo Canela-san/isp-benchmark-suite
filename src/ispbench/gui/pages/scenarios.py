@@ -5,16 +5,16 @@ from __future__ import annotations
 from dataclasses import replace
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QMenu, QToolButton, QWidget
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QMenu, QWidget
 
 from ispbench import labels, textfmt
 from ispbench.domain import Scenario
 from ispbench.domain.clock import utc_now
-from ispbench.gui import dialogs, icons
+from ispbench.gui import dialogs
 from ispbench.gui.context import AppContext
 from ispbench.gui.pages.scenario_editor import ScenarioEditor, duplicate
 from ispbench.gui.theme import scenario_color
-from ispbench.gui.widgets import Card, Page, button, empty_state, grid, header, label, row
+from ispbench.gui.widgets import Card, Page, button, empty_state, grid, header, label, more, row
 from ispbench.i18n import tr, trn
 from ispbench.services import ScenarioInfo, scenario_infos
 
@@ -44,7 +44,6 @@ class ScenariosPage(Page):
         self.ctx = ctx
         self.show_archived = QCheckBox(tr("Mostrar arquivados"))
         self.show_archived.toggled.connect(lambda _: self.refresh())
-        self.refresh()
 
     def refresh(self) -> None:
         archived = self.show_archived.isChecked()
@@ -125,19 +124,7 @@ class ScenariosPage(Page):
                 button(tr("Usar este"), "primary", on_click=lambda: self.ctx.set_active(s.id))
             )
         actions.addWidget(button(tr("Editar"), on_click=lambda: self.edit(s)))
-        more = QToolButton()
-        more.setText(tr("Mais"))
-        more.setAccessibleName(tr("Mais ações para {title}").format(title=s.title))
-        more.setIcon(icons.icon("chevron-right", t.text, 14))
-        more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        more.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        more.setStyleSheet(
-            f"QToolButton {{ border: 1px solid {t.border}; border-radius: 10px; padding: 7px 14px;"
-            f" font-weight: 600; background: {t.surface}; }}"
-            f"QToolButton:focus {{ border: 2px solid {t.text}; }}"
-            "QToolButton::menu-indicator { image: none; }"
-        )
-        menu = QMenu(more)
+        menu = QMenu()
         menu.addAction(tr("Duplicar"), lambda: self.duplicate(s))
         if s.archived:
             menu.addAction(tr("Desarquivar"), lambda: self.set_archived(s, False))
@@ -145,8 +132,7 @@ class ScenariosPage(Page):
             menu.addAction(tr("Arquivar"), lambda: self.set_archived(s, True))
         menu.addSeparator()
         menu.addAction(tr("Excluir…"), lambda: self.delete(s, info.runs))
-        more.setMenu(menu)
-        actions.addWidget(more)
+        actions.addWidget(more(menu, tr("Mais ações para {title}").format(title=s.title), t))
         actions.addStretch(1)
         card.add(actions)
         card.setAccessibleName(f"{s.title}. {labels.describe(s)}. {count}")
@@ -211,6 +197,7 @@ class ScenariosPage(Page):
             )
         if not ok:
             return
+        self.ctx.unschedule(scenario.id)
         self.ctx.db.scenarios.delete(scenario.id)
         if self.ctx.config.active_scenario == scenario.id:
             self.ctx.set_active(None)

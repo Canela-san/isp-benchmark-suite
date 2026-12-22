@@ -52,7 +52,6 @@ class ComparePage(Page):
         self.b.currentIndexChanged.connect(lambda _: self._render())
         self.results = QWidget()
         self.results_layout = QHBoxLayout()
-        self.refresh()
 
     def refresh(self) -> None:
         for widget in (self.a, self.b):

@@ -276,7 +276,7 @@ def build(
     sections = []
     for scenario in scenarios:
         run_ids = [r.id for r in db.runs.select(scenario_id=scenario.id, newest_first=False)]
-        sections.append(section(scenario, db.runs.bundles(run_ids)))
+        sections.append(section(scenario, db.runs.bundles(run_ids, routes=False)))
     comparisons = []
     if len(sections) >= 2:
         first = sections[0]

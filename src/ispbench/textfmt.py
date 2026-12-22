@@ -57,6 +57,15 @@ def pct(value: float | None, digits: int = 1) -> str:
     return f"{number(value, digits)}%"
 
 
+def megabytes(value: float | None) -> str:
+    """``850 MB``, ``2,4 GB``: decimal units, the ones ISPs count data plans in."""
+    if value is None:
+        return DASH
+    if value < 1000:
+        return f"{number(value, 0)} MB"
+    return f"{number(value / 1000, 1 if value < 100_000 else 0)} GB"
+
+
 def seconds(value: float | None) -> str:
     if value is None:
         return DASH
@@ -107,6 +116,17 @@ def ago(moment: datetime, now: datetime | None = None) -> str:
         return tr("hoje às {time}").format(time=clock(moment))
     if (reference.date() - moment.date()).days == 1:
         return tr("ontem às {time}").format(time=clock(moment))
+    return when(moment, year=moment.year != reference.year)
+
+
+def soon(moment: datetime, now: datetime | None = None) -> str:
+    """``hoje às 21:30``, ``amanhã às 04:00``, or the date."""
+    reference = now or datetime.now(UTC).astimezone(moment.tzinfo)
+    days = (moment.date() - reference.date()).days
+    if days == 0:
+        return tr("hoje às {time}").format(time=clock(moment))
+    if days == 1:
+        return tr("amanhã às {time}").format(time=clock(moment))
     return when(moment, year=moment.year != reference.year)
 
 

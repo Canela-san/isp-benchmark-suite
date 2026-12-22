@@ -9,11 +9,12 @@ import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPainterPath, QPaintEvent, QPen
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 from ispbench import textfmt
+from ispbench.campaigns.plan import Coverage, Slot, SlotState
 from ispbench.gui.theme import Tokens
 from ispbench.i18n import N_, tr
 
@@ -389,6 +390,168 @@ class WeekGrid(QWidget):
         QToolTip.showText(event.globalPosition().toPoint(), text, self)
 
 
+def _slot_dot(
+    t: Tokens, painter: QPainter, center: QPointF, radius: float, state: SlotState
+) -> None:
+    empty = Qt.BrushStyle.NoBrush
+    if state in (SlotState.DONE, SlotState.PARTIAL):
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(_color(t.accent, 1.0 if state is SlotState.DONE else 0.45))
+    elif state is SlotState.FUTURE:
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(_color(t.outline, 0.55))
+        radius *= 0.42
+    elif state is SlotState.SKIPPED:
+        painter.setPen(QPen(_color(t.text_muted), 1.8))
+        painter.drawLine(center - QPointF(radius * 0.7, 0), center + QPointF(radius * 0.7, 0))
+        return
+    elif state is SlotState.FAILED:
+        painter.setPen(QPen(_color(t.error), 2.0))
+        reach = radius * 0.62
+        painter.drawLine(center - QPointF(reach, reach), center + QPointF(reach, reach))
+        painter.drawLine(center + QPointF(-reach, reach), center + QPointF(reach, -reach))
+        return
+    else:
+        pending = state is SlotState.PENDING
+        painter.setPen(QPen(_color(t.accent if pending else t.outline), 1.8))
+        painter.setBrush(empty)
+    painter.drawEllipse(center, radius, radius)
+
+
+LEGEND = (
+    (SlotState.DONE, N_("medida")),
+    (SlotState.PARTIAL, N_("medida em parte")),
+    (SlotState.FAILED, N_("a internet falhou")),
+    (SlotState.SKIPPED, N_("pulada")),
+    (SlotState.MISSED, N_("computador desligado")),
+    (SlotState.FUTURE, N_("por vir")),
+)
+
+
+class CoverageLegend(QWidget):
+    """What each dot of the map means: a column beside a short campaign, a row under a long one."""
+
+    def __init__(self, tokens: Tokens, *, across: bool) -> None:
+        super().__init__()
+        self.tokens = tokens
+        self.across = across
+        self.setAccessibleName(tr("Legenda do mapa"))
+        fixed = QSizePolicy.Policy.Fixed
+        self.setSizePolicy(QSizePolicy.Policy.Expanding if across else fixed, fixed)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt
+        return QSize(420, 20) if self.across else QSize(190, 22 * len(LEGEND) + 4)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 - Qt
+        del event
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setFont(_small_font(self))
+        x, y = 8.0, 10.0
+        for state, name in LEGEND:
+            text = tr(name)
+            _slot_dot(self.tokens, painter, QPointF(x, y), 6.0, state)
+            painter.setPen(_color(self.tokens.text_muted))
+            width = painter.fontMetrics().horizontalAdvance(text) + 4
+            painter.drawText(QRectF(x + 13, y - 9, width, 18), Qt.AlignmentFlag.AlignVCenter, text)
+            if self.across:
+                x += width + 34
+            else:
+                y += 22
+
+
+class CoverageGrid(QWidget):
+    """A campaign, one dot per planned measurement: days across, times of the day down
+    (docs/plano/03-metodologia.md, 3.11). Full: measured; ring: missed; small: still to come."""
+
+    run_clicked = Signal(str)
+
+    LEFT = 48.0
+    TOP = 22.0
+    CELL = 26.0
+
+    def __init__(self, tokens: Tokens, found: Coverage, *, title: str = "") -> None:
+        super().__init__()
+        self.tokens = tokens
+        self.found = found
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setMouseTracking(True)
+        self.setAccessibleName(
+            tr("{title}: {done} medições feitas, {missed} perdidas.").format(
+                title=title, done=found.done, missed=found.missed
+            )
+        )
+
+    def _cell(self) -> tuple[float, float]:
+        """Width and height of a cell: narrower for a month, flatter for 24 times a day."""
+        wide = (self.width() - self.LEFT - 4) / max(1, len(self.found.days))
+        return min(self.CELL + 8, wide), self.CELL if len(self.found.times) <= 8 else 17.0
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt
+        height = self.CELL if len(self.found.times) <= 8 else 17.0
+        return QSize(420, round(self.TOP + height * len(self.found.times) + 4))
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt
+        return QSize(260, self.sizeHint().height())
+
+    def rows(self) -> tuple[list[str], list[list[str]]]:
+        slots = [s for s in self.found.slots.values() if s.state is not SlotState.FUTURE]
+        ordered = sorted(slots, key=lambda s: (s.day, s.time))
+        head = [tr("Dia"), tr("Hora"), tr("Situação")]
+        return head, [[textfmt.day(s.day), s.time, s.describe()] for s in ordered]
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 - Qt
+        del event
+        t = self.tokens
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setFont(_small_font(self))
+        wide, high = self._cell()
+        painter.setPen(_color(t.text_muted))
+        every = max(1, math.ceil(42 / wide))
+        for column, day in enumerate(self.found.days):
+            if column % every == 0:
+                rect = QRectF(self.LEFT + column * wide + wide / 2 - 30, 0, 60, 16)
+                painter.drawText(rect, Qt.AlignmentFlag.AlignHCenter, textfmt.day(day))
+        for row, at in enumerate(self.found.times):
+            rect = QRectF(0, self.TOP + row * high, self.LEFT - 10, high)
+            align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            painter.setPen(_color(t.text_muted))
+            painter.drawText(rect, align, at)
+            for column, day in enumerate(self.found.days):
+                slot = self.found.slots.get((day, at))
+                if slot is not None:
+                    center = QPointF(
+                        self.LEFT + (column + 0.5) * wide, self.TOP + (row + 0.5) * high
+                    )
+                    _slot_dot(self.tokens, painter, center, min(wide, high) * 0.32, slot.state)
+
+    def _slot_at(self, position: QPointF) -> Slot | None:
+        wide, high = self._cell()
+        column = math.floor((position.x() - self.LEFT) / wide)
+        row = math.floor((position.y() - self.TOP) / high)
+        if not (0 <= column < len(self.found.days) and 0 <= row < len(self.found.times)):
+            return None
+        return self.found.slots.get((self.found.days[column], self.found.times[row]))
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt
+        slot = self._slot_at(event.position())
+        clickable = slot is not None and slot.run_id is not None
+        self.setCursor(
+            Qt.CursorShape.PointingHandCursor if clickable else Qt.CursorShape.ArrowCursor
+        )
+        if slot is None:
+            QToolTip.hideText()
+            return
+        text = f"{textfmt.day(slot.day)}, {slot.time}: {slot.describe()}"
+        QToolTip.showText(event.globalPosition().toPoint(), text, self)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt
+        slot = self._slot_at(event.position())
+        if slot is not None and slot.run_id is not None:
+            self.run_clicked.emit(slot.run_id)
+
+
 @dataclass(slots=True)
 class Group:
     name: str
@@ -551,4 +714,14 @@ class DotField(QWidget):
                 painter.drawEllipse(QPointF(11 + c * step, 11 + r * step), 3.2, 3.2)
 
 
-__all__ = ["WEEKDAYS", "DotField", "DotStrip", "Group", "LineChart", "Series", "WeekGrid"]
+__all__ = [
+    "WEEKDAYS",
+    "CoverageGrid",
+    "CoverageLegend",
+    "DotField",
+    "DotStrip",
+    "Group",
+    "LineChart",
+    "Series",
+    "WeekGrid",
+]

@@ -19,15 +19,7 @@ from typing import Any
 from PySide6.QtCore import QObject, Signal
 
 from ispbench.domain import Profile
-
-
-def cli_command() -> list[str]:
-    """How to call the command line from here: the sibling executable in the installed app, or
-    this Python with ``-m ispbench`` when running from the source tree."""
-    if getattr(sys, "frozen", False):
-        name = "ispbench.exe" if sys.platform == "win32" else "ispbench"
-        return [str(Path(sys.executable).with_name(name))]
-    return [sys.executable, "-m", "ispbench"]
+from ispbench.launch import cli_command
 
 
 def run_arguments(

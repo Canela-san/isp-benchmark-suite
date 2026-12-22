@@ -16,7 +16,6 @@ from PySide6.QtWidgets import QFileDialog, QWidget
 from ispbench.domain import Scenario
 from ispbench.gui import desktop, dialogs
 from ispbench.i18n import tr, using
-from ispbench.reports.html import build
 from ispbench.storage import Database
 
 
@@ -45,6 +44,8 @@ def save_report(parent: QWidget, db: Database, scenarios: Sequence[Scenario]) ->
     path = Path(chosen)
     if path.suffix.lower() != ".html":
         path = path.with_suffix(".html")
+    from ispbench.reports.html import build  # Jinja2 costs a quarter of the time to open the app
+
     try:
         with using("pt_BR"):
             html = build(db, scenarios)

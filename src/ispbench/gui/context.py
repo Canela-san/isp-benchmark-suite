@@ -3,6 +3,7 @@ tell the screens to refresh."""
 
 from __future__ import annotations
 
+import contextlib
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -11,6 +12,8 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from ispbench import config as config_module
 from ispbench import paths
+from ispbench.campaigns import service
+from ispbench.campaigns.schedule import MemoryScheduler, Scheduler, SchedulerError, system_scheduler
 from ispbench.domain import Scenario
 from ispbench.gui.theme import Tokens
 from ispbench.storage import Database
@@ -34,6 +37,11 @@ class AppContext(QObject):
         self.simulate = os.environ.get("ISPBENCH_SIMULATE", "") not in ("", "0")
         self.sim_preset = os.environ.get("ISPBENCH_SIM_PRESET") or None
         self.sim_scale = os.environ.get("ISPBENCH_SIM_SCALE") or None
+        self.scheduler: Callable[[], Scheduler] = system_scheduler
+        """The system's scheduler, for the campaigns; raises ``SchedulerError`` without one."""
+        if self.simulate:
+            demo = MemoryScheduler()
+            self.scheduler = lambda: demo
         self.measuring: Callable[[], bool] = lambda: False
         """Whether this window is measuring; the main window says."""
         self._seen = self._data_version()
@@ -84,6 +92,13 @@ class AppContext(QObject):
             return
         self.save_config(self.config.with_(active_scenario=scenario_id))
         self.active_changed.emit()
+
+    def unschedule(self, scenario_id: str | None = None) -> None:
+        """Before deleting a scenario (or everything): its campaigns leave the system too. Left
+        behind, a timer would only find nothing to do and remove itself."""
+        if self.db.campaigns.list(scenario_id=scenario_id):
+            with contextlib.suppress(SchedulerError):
+                service.unschedule_all(self.db, self.scheduler(), scenario_id)
 
     def close(self) -> None:
         self._watch.stop()

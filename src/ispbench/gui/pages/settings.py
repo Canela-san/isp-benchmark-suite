@@ -34,6 +34,11 @@ PROVIDERS = (
         N_("Mede só latência, perda e DNS; gasta poucos dados."),
     ),
 )
+NOTIFY_TEXT = (
+    ("problems", N_("Só quedas, falhas e o fim da campanha")),
+    ("all", N_("Todas as medições")),
+    ("none", N_("Nunca")),
+)
 SYMBOLS = {Level.OK: "✓", Level.INFO: "·", Level.WARNING: "!", Level.ERROR: "✗"}
 LICENSES = (
     ("Instrument Sans", "SIL Open Font License 1.1"),
@@ -50,13 +55,13 @@ class SettingsPage(Page):
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
         self.ctx = ctx
-        self.refresh()
 
     def refresh(self) -> None:
         self.clear()
         self.add(header(tr("Configurações")))
         self.add(self._general())
         self.add(self._measurement())
+        self.add(self._campaigns())
         self.add(self._privacy())
         self.add(self._backup())
         self.add(self._about())
@@ -166,6 +171,23 @@ class SettingsPage(Page):
             ctx.save_config(ctx.config.with_(provider=code, ndt7_consent=consent))
 
         group.buttonToggled.connect(chosen)
+        return card
+
+    def _campaigns(self) -> Card:
+        ctx = self.ctx
+        card = self._section(
+            tr("Medições automáticas"),
+            tr("Quando uma medição de campanha termina, o app pode avisar na área de trabalho."),
+        )
+        combo = Combo()
+        combo.setAccessibleName(tr("Avisos das campanhas"))
+        for value, text in NOTIFY_TEXT:
+            combo.addItem(tr(text), value)
+        combo.setCurrentIndex(max(0, combo.findData(ctx.config.notify)))
+        combo.currentIndexChanged.connect(
+            lambda index: ctx.save_config(ctx.config.with_(notify=str(combo.itemData(index))))
+        )
+        card.add(row(label(tr("Avisar"), wrap=False), combo, None))
         return card
 
     def _privacy(self) -> Card:
@@ -411,6 +433,7 @@ class SettingsPage(Page):
             tr("Apagar tudo"),
         ):
             return
+        self.ctx.unschedule()
         self.ctx.db.erase_all()
         # Copies made before each database upgrade hold the same measurements.
         shutil.rmtree(self.ctx.db_path.parent / "backups", ignore_errors=True)

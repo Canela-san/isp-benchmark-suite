@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLayout,
+    QMenu,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -240,6 +241,25 @@ def button(
         widget.setText(f" {text}")  # Qt glues the icon to the text
     if on_click is not None:
         widget.clicked.connect(lambda: on_click())
+    return widget
+
+
+def more(menu: QMenu, name: str, tokens: Tokens) -> QToolButton:
+    """The "Mais" button at the end of a card's actions, with ``menu``."""
+    widget = QToolButton()
+    widget.setText(tr("Mais"))
+    widget.setAccessibleName(name)
+    widget.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+    widget.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+    widget.setCursor(Qt.CursorShape.PointingHandCursor)
+    widget.setStyleSheet(
+        f"QToolButton {{ border: 1px solid {tokens.border}; border-radius: 10px;"
+        f" padding: 7px 14px; font-weight: 600; background: {tokens.surface}; }}"
+        f"QToolButton:focus {{ border: 2px solid {tokens.text}; }}"
+        "QToolButton::menu-indicator { image: none; }"
+    )
+    menu.setParent(widget, menu.windowFlags())
+    widget.setMenu(menu)
     return widget
 
 
@@ -518,6 +538,7 @@ __all__ = [
     "label",
     "level_badge",
     "link",
+    "more",
     "row",
     "set_role",
     "tabular",

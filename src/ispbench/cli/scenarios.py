@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 from enum import StrEnum
 from typing import Annotated, Any
@@ -9,6 +10,9 @@ from typing import Annotated, Any
 import typer
 from rich.table import Table
 
+from ispbench import textfmt
+from ispbench.campaigns import service
+from ispbench.campaigns.schedule import SchedulerError, system_scheduler
 from ispbench.cli.base import CliError, DbOption, console, scenario_app, write_json
 from ispbench.domain import AccessTech, Medium, Scenario, WifiStandard, new_id
 from ispbench.domain.clock import utc_now
@@ -30,7 +34,7 @@ def resolve_scenario(db: Database, query: str | None, *, create_default: bool = 
         if not found:
             raise CliError(f"nenhum cenário corresponde a “{query}”. Veja: ispbench scenario list")
         if len(found) > 1:
-            names = "; ".join(f"{s.title} ({s.id[:8]})" for s in found[:5])
+            names = "; ".join(f"{s.title} ({textfmt.short_id(s.id)})" for s in found[:5])
             raise CliError(f"mais de um cenário corresponde a “{query}”: {names}")
         return found[0]
     active = db.scenarios.list()
@@ -278,5 +282,8 @@ def scenario_remove(
             f"Apagar “{found.title}” e as {runs} medições dele? Não dá para desfazer."
         ):
             raise typer.Exit(1)
+        if db.campaigns.list(scenario_id=found.id):
+            with contextlib.suppress(SchedulerError):
+                service.unschedule_all(db, system_scheduler(), found.id)
         db.scenarios.delete(found.id)
     console.print(f"Cenário apagado: {found.title} ({runs} medições).")

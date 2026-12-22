@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
+import sqlite3
 import sys
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -53,9 +56,33 @@ def first_settings() -> Config:
     return config_module.Config(language=system_language())
 
 
+def check_schedules(db_path: Path) -> None:
+    """Put back the timers of the campaigns that lost theirs (a new computer, a reinstalled
+    system), and drop the ones that ended. Away from the window: asking the Task Scheduler of
+    Windows takes a second or two."""
+    from ispbench.campaigns import service
+    from ispbench.campaigns.schedule import SchedulerError, system_scheduler
+    from ispbench.storage import Database
+
+    def work() -> None:
+        with (
+            contextlib.suppress(SchedulerError, sqlite3.Error, OSError),
+            Database.open(db_path) as db,
+        ):
+            if db.campaigns.list():
+                service.sync(db, system_scheduler(), db_path=db_path)
+
+    threading.Thread(target=work, name="ispbench-schedules", daemon=True).start()
+
+
 def main(argv: list[str] | None = None) -> int:
     _ensure_streams()
     args_list = sys.argv[1:] if argv is None else argv
+    if args_list[:1] == ["--run"]:
+        # The Task Scheduler of Windows: this program has no console window to flash on screen.
+        from ispbench.cli import main as cli
+
+        return cli(["run", *args_list[1:]])
     args = _parse(args_list)
     if args.version:
         sys.stdout.write(f"{APP_NAME} {__version__}\n")
@@ -69,8 +96,8 @@ def main(argv: list[str] | None = None) -> int:
     from ispbench.gui import desktop, dialogs, fonts, icons, theme
     from ispbench.gui.context import AppContext
     from ispbench.gui.main_window import MainWindow
-    from ispbench.gui.measure import cli_command
     from ispbench.gui.single_instance import InstanceGuard
+    from ispbench.launch import cli_command
 
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
@@ -172,6 +199,9 @@ def main(argv: list[str] | None = None) -> int:
         current.show()
         current.raise_()
         current.activateWindow()
+
+    if not args.exit_on_open and not ctx.simulate:
+        QTimer.singleShot(1500, lambda: check_schedules(ctx.db_path))
 
     if guard is not None:
         guard.activate.connect(bring_to_front)

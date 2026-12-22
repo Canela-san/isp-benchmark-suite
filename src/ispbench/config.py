@@ -18,6 +18,7 @@ from ispbench import paths
 PROVIDERS = ("cloudflare", "ndt7", "none")
 THEMES = ("system", "light", "dark")
 PROFILES = ("quick", "standard")
+NOTIFY = ("problems", "all", "none")
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +36,9 @@ class Config:
     """Where the app's manual measurements go."""
     profile: str = "quick"
     """Profile of the app's "Testar agora" button."""
+    notify: str = "problems"
+    """When a scheduled measurement ends: ``problems`` (and the end of a campaign), ``all`` or
+    ``none``."""
 
     def with_(self, **changes: Any) -> Config:
         return replace(self, **changes)
@@ -64,6 +68,7 @@ def _from_dict(data: dict[str, Any]) -> Config:
     theme = str(general.get("theme", "system"))
     profile = str(app.get("profile", "quick"))
     active = app.get("active_scenario")
+    notify = str(data.get("campaigns", {}).get("notify", "problems"))
     try:
         hops = max(0, int(export.get("trim_route_hops", 2)))
     except TypeError, ValueError:
@@ -77,6 +82,7 @@ def _from_dict(data: dict[str, Any]) -> Config:
         onboarded=bool(app.get("onboarded", False)),
         active_scenario=str(active) if active else None,
         profile=profile if profile in PROFILES else "quick",
+        notify=notify if notify in NOTIFY else "problems",
     )
 
 
@@ -99,6 +105,7 @@ def save(config: Config, path: Path | None = None) -> Path:
             "active_scenario": config.active_scenario,
             "profile": config.profile,
         },
+        "campaigns": {"notify": config.notify},
     }
     for name, values in sections.items():
         table = data.setdefault(name, {})

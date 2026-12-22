@@ -70,6 +70,7 @@ SEGMENT_OF = {
     Culprit.LOCAL_LINK: 0,
     Culprit.SLOW_CABLE: 0,
     Culprit.ISP: 1,
+    Culprit.NO_INTERNET: 1,
 }
 
 

@@ -129,6 +129,7 @@ def test_ndt7_needs_consent(
     window: MainWindow, ctx: AppContext, monkeypatch: pytest.MonkeyPatch, yes: bool
 ) -> None:
     answers = Answers(monkeypatch, yes=yes)
+    window.show_screen("settings")
     radios = provider_radios(window)
     radios["ndt7"].setChecked(True)
     assert answers.asked == ["Usar o NDT7 do M-Lab?"]
@@ -221,6 +222,7 @@ def test_check_and_copy_the_diagnostics(
     window: MainWindow, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     Answers(monkeypatch, yes=True)
+    window.show_screen("settings")
     window.settings._check()
     assert "Banco de dados" in window.settings.checks.text()
     window.settings._copy()

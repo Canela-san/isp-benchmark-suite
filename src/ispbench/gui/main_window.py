@@ -22,6 +22,7 @@ from ispbench import __version__
 from ispbench.domain import Profile
 from ispbench.gui import dialogs, icons
 from ispbench.gui.context import AppContext
+from ispbench.gui.pages.campaigns import CampaignsPage
 from ispbench.gui.pages.compare import ComparePage
 from ispbench.gui.pages.history import HistoryPage
 from ispbench.gui.pages.home import HomePage
@@ -35,6 +36,7 @@ from ispbench.i18n import N_, tr
 
 NAV = (
     ("home", "house", N_("Início")),
+    ("campaigns", "calendar-days", N_("Campanhas")),
     ("scenarios", "layers", N_("Cenários")),
     ("history", "rotate-ccw-clock", N_("Histórico")),
     ("compare", "git-compare-arrows", N_("Comparar")),
@@ -107,6 +109,10 @@ class MainWindow(QMainWindow):
         self.home.test_requested.connect(self.start_measurement)
         self.home.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
         self.home.create_scenario.connect(self._create_scenario)
+        self.home.open_campaigns.connect(lambda: self.show_screen("campaigns"))
+        self.campaigns = CampaignsPage(self.ctx)
+        self.campaigns.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
+        self.campaigns.create_scenario.connect(self._create_scenario)
         self.scenarios = ScenariosPage(self.ctx)
         self.history = HistoryPage(self.ctx)
         self.history.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
@@ -120,6 +126,7 @@ class MainWindow(QMainWindow):
         self.run_page.deleted.connect(self._back_from_run)
         self.screens: dict[str, QWidget] = {
             "home": self.home,
+            "campaigns": self.campaigns,
             "scenarios": self.scenarios,
             "history": self.history,
             "compare": self.compare,
@@ -129,7 +136,8 @@ class MainWindow(QMainWindow):
         }
         for widget in self.screens.values():
             self.pages.addWidget(widget)
-        self._dirty: set[str] = set()
+        # Each one is filled when first shown: opening the app only pays for the home screen.
+        self._dirty = {"campaigns", "scenarios", "history", "compare", "settings"}
         self._run_origin = "home"
 
         self.nav = QButtonGroup(self)
@@ -148,7 +156,8 @@ class MainWindow(QMainWindow):
         self.live.clicked.connect(self._live_clicked)
         self.live.hide()
         side.addWidget(self.live)
-        side.addWidget(self._nav_button("settings", "settings", tr("Configurações"), 5))
+        last = len(entries) + 1
+        side.addWidget(self._nav_button("settings", "settings", tr("Configurações"), last))
         side.addSpacing(8)
         side.addWidget(label(tr("Versão {v}").format(v=__version__), "small"))
         layout.addWidget(sidebar)
@@ -261,7 +270,7 @@ class MainWindow(QMainWindow):
     def open_run(self, run_id: str, mode: str = "detail") -> None:
         current = self.pages.currentWidget()
         origin = next((k for k, w in self.screens.items() if w is current), "home")
-        self._run_origin = origin if origin in ("home", "history") else "home"
+        self._run_origin = origin if origin in ("home", "history", "campaigns") else "home"
         if self.ready is not None and self.ready[0] == run_id:
             self.ready = None
         if self.run_page.show_run(run_id, mode):

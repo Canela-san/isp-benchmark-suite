@@ -456,6 +456,7 @@ def stylesheet(t: Tokens) -> str:
         color: transparent;
     }}
     QProgressBar::chunk {{ background: {t.accent}; border-radius: 4px; }}
+    QFrame[role="card"] QProgressBar {{ background: {t.surface_alt}; }}
 
     /* scrolling */
     QScrollArea {{ border: none; background: transparent; }}

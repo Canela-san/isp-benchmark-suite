@@ -1,0 +1,328 @@
+"""Campaigns end to end: the database, the system's scheduler, and what to do when a timer fires."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from ispbench import paths, textfmt
+from ispbench.analysis.metrics import RunMetrics
+from ispbench.campaigns import plan
+from ispbench.campaigns.plan import Coverage, DataUse, Stage
+from ispbench.campaigns.schedule import Scheduler
+from ispbench.domain import (
+    Campaign,
+    CampaignSkip,
+    Medium,
+    Profile,
+    RunBundle,
+    RunStatus,
+    Scenario,
+    SkipReason,
+    new_id,
+)
+from ispbench.domain.clock import format_utc, utc_now
+from ispbench.i18n import N_, tr, trn
+from ispbench.netinfo import NetContext
+from ispbench.storage import Database
+
+NETWORK_WAIT_S = 90.0
+"""A computer that just woke up takes a while to get back on the Wi-Fi."""
+QUEUE_WAIT_S = 30 * 60.0
+"""One run at a time on the computer: a scheduled one waits in line for this long."""
+SKIPS_BEFORE_NOTICE = 3
+
+
+def _now() -> datetime:
+    return datetime.now().astimezone()
+
+
+# --- creating, pausing, removing ------------------------------------------------------------------
+
+
+def run_arguments(campaign_id: str, db_path: Path | None = None) -> list[str]:
+    """What the timer passes to ``ispbench run``. The database only when it is not the usual."""
+    arguments = ["--campaign", campaign_id, "--progress", "none"]
+    if db_path is not None and Path(db_path).resolve() != paths.database_path().resolve():
+        arguments += ["--db", str(Path(db_path).resolve())]
+    return arguments
+
+
+def create(
+    db: Database,
+    scheduler: Scheduler,
+    scenario: Scenario,
+    *,
+    title: str,
+    times: Sequence[str],
+    days: int | None,
+    speed_tests_per_day: int,
+    profile: Profile = Profile.STANDARD,
+    starts_on: str | None = None,
+    db_path: Path | None = None,
+) -> Campaign:
+    """Save the campaign and hand it to the system. When the system refuses, nothing is kept."""
+    now = utc_now()
+    campaign = Campaign(
+        id=new_id(),
+        scenario_id=scenario.id,
+        title=title.strip() or scenario.title,
+        profile=profile,
+        times=tuple(times),
+        speed_tests_per_day=speed_tests_per_day,
+        starts_on=starts_on or first_useful_day(times).isoformat(),
+        days=days,
+        created_at=now,
+        updated_at=now,
+    )
+    db.campaigns.add(campaign)
+    try:
+        scheduler.install(campaign, run_arguments(campaign.id, db_path))
+    except Exception:
+        db.campaigns.delete(campaign.id)
+        raise
+    return campaign
+
+
+def first_useful_day(times: Sequence[str], now: datetime | None = None) -> date:
+    """Today while some time of the day is still to come, else tomorrow."""
+    local = (now or _now()).astimezone()
+    today = local.date()
+    later = any(plan.moment(today, at) > local for at in times)
+    return today if later else today + timedelta(days=1)
+
+
+def pause(db: Database, scheduler: Scheduler, campaign: Campaign) -> Campaign:
+    scheduler.remove(campaign.id)
+    return _set_active(db, campaign, active=False)
+
+
+def resume(
+    db: Database, scheduler: Scheduler, campaign: Campaign, *, db_path: Path | None = None
+) -> Campaign:
+    scheduler.install(campaign, run_arguments(campaign.id, db_path))
+    return _set_active(db, campaign, active=True)
+
+
+def _set_active(db: Database, campaign: Campaign, *, active: bool) -> Campaign:
+    changed = replace(campaign, active=active, updated_at=utc_now())
+    db.campaigns.update(changed)
+    return changed
+
+
+def remove(db: Database, scheduler: Scheduler, campaign: Campaign) -> None:
+    """Stop and forget the schedule. What it measured stays in the scenario."""
+    scheduler.remove(campaign.id)
+    db.campaigns.delete(campaign.id)
+
+
+def unschedule_all(db: Database, scheduler: Scheduler, scenario_id: str | None = None) -> int:
+    """Take this database's campaigns out of the system, before their scenario (or everything) is
+    deleted. Returns how many there were."""
+    installed = scheduler.installed()
+    known = [c.id for c in db.campaigns.list(scenario_id=scenario_id) if c.id in installed]
+    for campaign_id in known:
+        scheduler.remove(campaign_id)
+    return len(known)
+
+
+def sync(
+    db: Database, scheduler: Scheduler, *, now: datetime | None = None, db_path: Path | None = None
+) -> list[str]:
+    """Make the system agree with the database: put back what is missing (a new computer, a
+    restored backup), take out what ended. Timers of campaigns this database does not know are
+    left alone: they may belong to another one. Returns the ids changed."""
+    moment = now or _now()
+    installed = scheduler.installed()
+    changed = []
+    for campaign in db.campaigns.list():
+        wanted = plan.stage(campaign, moment) in (Stage.WAITING, Stage.RUNNING)
+        if wanted and campaign.id not in installed:
+            scheduler.install(campaign, run_arguments(campaign.id, db_path))
+        elif not wanted and campaign.id in installed:
+            scheduler.remove(campaign.id)
+        else:
+            continue
+        changed.append(campaign.id)
+    return changed
+
+
+# --- what the screens show ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class CampaignInfo:
+    campaign: Campaign
+    scenario: Scenario
+    stage: Stage
+    coverage: Coverage
+    next_at: datetime | None
+
+
+def info(db: Database, campaign: Campaign, now: datetime | None = None) -> CampaignInfo:
+    moment = now or _now()
+    scenario = db.scenarios.get(campaign.scenario_id)
+    assert scenario is not None  # noqa: S101 - a foreign key guarantees it
+    found = plan.coverage(
+        campaign, db.campaigns.runs(campaign.id), db.campaigns.skips(campaign.id), moment
+    )
+    return CampaignInfo(
+        campaign, scenario, plan.stage(campaign, moment), found, plan.next_run(campaign, moment)
+    )
+
+
+STAGE_TEXT = {
+    Stage.WAITING: N_("Começa em breve"),
+    Stage.RUNNING: N_("Em andamento"),
+    Stage.PAUSED: N_("Pausada"),
+    Stage.ENDED: N_("Terminada"),
+}
+
+
+def progress_text(item: CampaignInfo) -> str:
+    """``23 de 35 medições``, or without an end ``23 medições``."""
+    done, planned = item.coverage.done, item.coverage.planned
+    if planned is None:
+        return trn("{n} medição", "{n} medições", done).format(n=done)
+    return tr("{done} de {planned} medições").format(done=done, planned=planned)
+
+
+def estimate(
+    db: Database,
+    scenario: Scenario,
+    *,
+    profile: Profile,
+    speed_tests_per_day: int,
+    days: int | None,
+) -> DataUse | None:
+    """From what the scenario measured lately, else from its plan."""
+    from ispbench.services import measured
+
+    recent = [m.metrics for m in measured(db, scenario_id=scenario.id, limit=20)]
+    downloads = [v for m in recent if (v := m.download_mbps) is not None]
+    uploads = [v for m in recent if (v := m.upload_mbps) is not None]
+    return plan.data_use(
+        profile=profile,
+        speed_tests_per_day=speed_tests_per_day,
+        days=days,
+        down_mbps=max(downloads, default=scenario.plan_down_mbps),
+        up_mbps=max(uploads, default=scenario.plan_up_mbps),
+    )
+
+
+def data_text(use: DataUse | None) -> str:
+    if use is None:
+        return tr("O consumo depende da velocidade; ele aparece depois da primeira medição.")
+    if use.per_day_mb == 0:
+        return tr("Quase não gasta dados: sem teste de velocidade.")
+    day = textfmt.megabytes(use.per_day_mb)
+    if use.total_mb is None:
+        return tr("Usa cerca de {day} por dia.").format(day=day)
+    return tr("Usa cerca de {day} por dia, {total} no total.").format(
+        day=day, total=textfmt.megabytes(use.total_mb)
+    )
+
+
+# --- when a timer fires ---------------------------------------------------------------------------
+
+
+def wait_for_network(
+    collect: Callable[[], NetContext],
+    *,
+    wait_s: float = NETWORK_WAIT_S,
+    step_s: float = 5.0,
+    sleep: Callable[[float], None] = time.sleep,
+) -> NetContext:
+    """The network as it is, or as it becomes within ``wait_s`` when there is none yet."""
+    context = collect()
+    waited = 0.0
+    while not context.connected and waited < wait_s:
+        sleep(step_s)
+        waited += step_s
+        context = collect()
+    return context
+
+
+def reason_to_skip(db: Database, scenario: Scenario, context: NetContext) -> SkipReason | None:
+    """A scheduled run that would measure something else is worse than none: at the office, a
+    notebook would fill the campaign of the house with the office's internet.
+
+    No internet is not a reason: with the computer on its network, that is exactly what a
+    campaign is there to record."""
+    if not context.connected:
+        return SkipReason.NO_NETWORK
+    kinds = (Medium.ETHERNET, Medium.WIFI, Medium.CELLULAR)
+    both_known = scenario.medium in kinds and context.iface_kind in kinds
+    if both_known and scenario.medium is not context.iface_kind:
+        return SkipReason.OTHER_MEDIUM
+    network = context.wifi.ssid if context.wifi is not None else None
+    known = db.runs.networks(scenario.id) if network else set()
+    if known and network not in known:
+        return SkipReason.OTHER_NETWORK
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class Message:
+    title: str
+    text: str
+    problem: bool = False
+
+
+def record_skip(db: Database, campaign: Campaign, reason: SkipReason) -> Message | None:
+    """Note the skip; a message when it keeps happening: the person can fix it."""
+    db.campaigns.add_skip(
+        CampaignSkip(campaign_id=campaign.id, at=format_utc(_now()), reason=reason)
+    )
+    runs = db.campaigns.runs(campaign.id)
+    last_run = runs[-1][1] if runs else ""
+    row = [s for s in db.campaigns.skips(campaign.id) if s.at > last_run]
+    if len(row) != SKIPS_BEFORE_NOTICE:
+        return None
+    return Message(
+        tr("A campanha “{title}” está pulando medições").format(title=campaign.title),
+        tr("Nas últimas {n} vezes, {reason}.").format(
+            n=len(row), reason=tr(plan.SKIP_TEXT[reason])
+        ),
+        problem=True,
+    )
+
+
+def message_after(
+    db: Database, campaign: Campaign, bundle: RunBundle, metrics: RunMetrics
+) -> Message:
+    """What to tell at the end of a scheduled run: the end of the campaign, else a problem, else
+    the numbers."""
+    if plan.next_run(campaign, _now()) is None:
+        item = info(db, campaign)
+        return Message(
+            tr("A campanha “{title}” terminou").format(title=campaign.title),
+            tr("{progress}. Abra o ISP Bench para ver a conclusão.").format(
+                progress=progress_text(item)
+            ),
+        )
+    if bundle.run.status is RunStatus.FAILED:
+        return Message(
+            tr("A internet não respondeu"),
+            tr("A medição das {time} ficou registrada como falha.").format(
+                time=textfmt.clock(metrics.local_time)
+            ),
+            problem=True,
+        )
+    if metrics.outages:
+        return Message(
+            trn(
+                "{n} queda durante a medição", "{n} quedas durante a medição", metrics.outages
+            ).format(n=metrics.outages),
+            tr("A internet ficou {time} sem responder.").format(
+                time=textfmt.seconds(metrics.outage_s)
+            ),
+            problem=True,
+        )
+    numbers = [textfmt.ms(metrics.latency_ms)]
+    if metrics.download_mbps is not None:
+        numbers.insert(0, textfmt.mbps(metrics.download_mbps))
+    return Message(tr("Medição pronta"), f"{campaign.title}: " + " · ".join(numbers))

@@ -1,0 +1,223 @@
+"""A new campaign: which scenario, how often and for how long, with what it costs in data."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QDialog,
+    QFormLayout,
+    QLineEdit,
+    QRadioButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ispbench import textfmt
+from ispbench.campaigns import plan, service
+from ispbench.campaigns.schedule import SchedulerError
+from ispbench.domain import Campaign, Profile
+from ispbench.gui import dialogs
+from ispbench.gui.context import AppContext
+from ispbench.gui.widgets import Card, Combo, NameCombo, button, label, row
+from ispbench.i18n import N_, tr, trn
+
+LENGTHS = (3, 7, 14, 30, 90, None)
+PROFILE_TEXT = (
+    (Profile.STANDARD, N_("Completa: 4 minutos, com rota")),
+    (Profile.QUICK, N_("Rápida: 1 minuto")),
+)
+
+
+class CampaignEditor(QDialog):
+    def __init__(self, ctx: AppContext, parent: QWidget, template_id: str = "week") -> None:
+        super().__init__(parent)
+        self.ctx = ctx
+        self.created: Campaign | None = None
+        self.setWindowTitle(tr("Nova campanha"))
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 22, 24, 18)
+        layout.setSpacing(14)
+        layout.addWidget(label(tr("Nova campanha"), "h2"))
+        layout.addWidget(
+            label(
+                tr(
+                    "O computador mede sozinho nos horários escolhidos, mesmo com o app fechado. "
+                    "Ele precisa estar ligado e com você conectado à sua conta; o que for perdido "
+                    "é medido quando ele voltar."
+                ),
+                "muted",
+            )
+        )
+
+        self.templates = QButtonGroup(self)
+        for index, item in enumerate(plan.TEMPLATES):
+            radio = QRadioButton(tr(item.title))
+            radio.setProperty("template", item.id)
+            radio.setAccessibleDescription(tr(item.detail))
+            self.templates.addButton(radio, index)
+            layout.addWidget(radio)
+            detail = label(tr(item.detail), "small")
+            detail.setContentsMargins(26, 0, 0, 2)
+            layout.addWidget(detail)
+
+        form = QFormLayout()
+        form.setHorizontalSpacing(16)
+        form.setVerticalSpacing(10)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+        self.scenario = NameCombo()
+        self.scenario.setAccessibleName(tr("Cenário"))
+        for scenario in ctx.db.scenarios.list():
+            self.scenario.addItem(scenario.title, scenario.id)
+        active = ctx.active_scenario()
+        if active is not None:
+            self.scenario.setCurrentIndex(max(0, self.scenario.findData(active.id)))
+        form.addRow(tr("Cenário"), self.scenario)
+        self.times = QLineEdit()
+        self.times.setAccessibleName(tr("Horários"))
+        self.times.setToolTip(tr("Separe por vírgula. Cada medição começa até 15 minutos depois."))
+        form.addRow(tr("Horários"), self.times)
+        self.length = Combo()
+        self.length.setAccessibleName(tr("Duração"))
+        for days in LENGTHS:
+            text = tr("Até eu parar") if days is None else _days(days)
+            self.length.addItem(text, days)
+        form.addRow(tr("Duração"), self.length)
+        self.profile = Combo()
+        self.profile.setAccessibleName(tr("Cada medição"))
+        for profile, text in PROFILE_TEXT:
+            self.profile.addItem(tr(text), str(profile))
+        form.addRow(tr("Cada medição"), self.profile)
+        self.speed = Combo()
+        self.speed.setAccessibleName(tr("Testes de velocidade por dia"))
+        form.addRow(tr("Testes de velocidade"), self.speed)
+        layout.addLayout(form)
+
+        cost = Card(role="quiet", margins=(16, 12, 16, 12))
+        self.summary = label("")
+        self.cost = label("", "small")
+        cost.add(self.summary)
+        cost.add(self.cost)
+        layout.addWidget(cost)
+
+        self.start = button(tr("Começar a campanha"), "primary", on_click=self._accept)
+        self.start.setDefault(True)
+        self.error = label("", "error")
+        layout.addLayout(
+            row(self.error, None, button(tr("Cancelar"), on_click=self.reject), self.start)
+        )
+
+        self.templates.buttonToggled.connect(self._template_chosen)
+        self.times.textChanged.connect(self._times_changed)
+        for combo in (self.scenario, self.length, self.profile, self.speed):
+            combo.currentIndexChanged.connect(self._describe)
+        for option in self.templates.buttons():
+            if option.property("template") == template_id:
+                option.setChecked(True)
+        self.resize(560, self.sizeHint().height())
+
+    # --- choices --------------------------------------------------------------------------------
+
+    def _template(self) -> plan.Template:
+        checked = self.templates.checkedButton()
+        return plan.template(str(checked.property("template")) if checked else "week")
+
+    def _template_chosen(self, _button: object, checked: bool) -> None:
+        if not checked:
+            return
+        chosen = self._template()
+        self.times.setText(", ".join(chosen.times))
+        self.length.setCurrentIndex(LENGTHS.index(chosen.days))
+        self._fill_speed(len(chosen.times), chosen.speed_tests_per_day)
+        self._describe()
+
+    def _chosen_times(self) -> tuple[str, ...]:
+        """What was typed, or nothing while it does not make sense."""
+        try:
+            found = plan.parse_times(self.times.text())
+        except ValueError as exc:
+            self.error.setText(tr("“{text}” não é um horário.").format(text=exc))
+            return ()
+        self.error.setText("")
+        return found if len(found) <= plan.MAX_TIMES else ()
+
+    def _fill_speed(self, count: int, chosen: int) -> None:
+        self.speed.blockSignals(True)
+        self.speed.clear()
+        for number in range(count, -1, -1):
+            text = trn("{n} por dia", "{n} por dia", number).format(n=number)
+            if number == count and count > 0:
+                text = tr("Em todas as medições")
+            elif number == 0:
+                text = tr("Nenhum: só latência, perda e DNS")
+            self.speed.addItem(text, number)
+        self.speed.setCurrentIndex(max(0, self.speed.findData(min(chosen, count))))
+        self.speed.blockSignals(False)
+
+    def _times_changed(self, _text: str) -> None:
+        count = len(self._chosen_times())
+        if count and count != self.speed.count() - 1:
+            current = self.speed.currentData()
+            self._fill_speed(count, count if current is None else int(current))
+        self._describe()
+
+    def _describe(self, *_: object) -> None:
+        times = self._chosen_times()
+        scenario = self.ctx.db.scenarios.get(str(self.scenario.currentData()))
+        self.start.setEnabled(bool(times) and scenario is not None)
+        if not times or scenario is None:
+            self.summary.setText(tr("Escolha pelo menos um horário."))
+            self.cost.setText("")
+            return
+        days = self.length.currentData()
+        first = plan.moment(service.first_useful_day(times), times[0])
+        now = datetime.now().astimezone()
+        today = [m for t in times if (m := plan.moment(now.date(), t)) > now]
+        first = today[0] if today else first
+        count = trn("{n} medição por dia", "{n} medições por dia", len(times)).format(n=len(times))
+        self.summary.setText(
+            tr("{count}, a partir de {when}.").format(count=count, when=textfmt.soon(first))
+        )
+        use = service.estimate(
+            self.ctx.db,
+            scenario,
+            profile=Profile(self.profile.currentData()),
+            speed_tests_per_day=int(self.speed.currentData() or 0),
+            days=days,
+        )
+        self.cost.setText(service.data_text(use))
+
+    # --- saving ---------------------------------------------------------------------------------
+
+    def _accept(self) -> None:
+        ctx = self.ctx
+        scenario = ctx.db.scenarios.get(str(self.scenario.currentData()))
+        times = self._chosen_times()
+        if scenario is None or not times:
+            return
+        try:
+            self.created = service.create(
+                ctx.db,
+                ctx.scheduler(),
+                scenario,
+                title=f"{scenario.title} · {tr(self._template().title).lower()}",
+                times=times,
+                days=self.length.currentData(),
+                speed_tests_per_day=int(self.speed.currentData() or 0),
+                profile=Profile(self.profile.currentData()),
+                db_path=ctx.db_path,
+            )
+        except SchedulerError as exc:
+            dialogs.inform(self, tr("O sistema não aceitou o agendamento"), str(exc), error=True)
+            return
+        ctx.data_changed.emit()
+        self.accept()
+
+
+def _days(days: int) -> str:
+    return trn("{n} dia", "{n} dias", days).format(n=days)
+
+
+__all__ = ["CampaignEditor"]

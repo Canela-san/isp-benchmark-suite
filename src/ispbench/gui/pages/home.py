@@ -7,10 +7,12 @@ from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QProgressBar, QVBoxLayout, QWidget
 
 from ispbench import labels, textfmt
 from ispbench.analysis.verdicts import Verdict
+from ispbench.campaigns import plan, service
+from ispbench.campaigns.plan import Stage
 from ispbench.domain import Profile, Scenario
 from ispbench.gui import charts, dialogs
 from ispbench.gui.context import AppContext
@@ -20,6 +22,7 @@ from ispbench.gui.widgets import (
     HeroFrame,
     Page,
     button,
+    column,
     grid,
     label,
     level_badge,
@@ -54,6 +57,7 @@ class HomePage(Page):
     """``test`` or ``diagnosis``."""
     open_run = Signal(str)
     create_scenario = Signal()
+    open_campaigns = Signal()
 
     def __init__(self, ctx: AppContext, *, running: Callable[[], bool]) -> None:
         super().__init__()
@@ -75,6 +79,9 @@ class HomePage(Page):
             last_any = older[0] if older else None
         self.add(self._hero(scenario.title, labels.describe(scenario), last_any, scenario))
         self.add(self._verdicts(recent))
+        campaign = self._campaign(scenario, last_any is not None)
+        if campaign is not None:
+            self.add(campaign)
         self.add(self._days(recent, scenario.plan_down_mbps))
         self.body.addStretch(1)
 
@@ -263,6 +270,55 @@ class HomePage(Page):
             cards.addWidget(card, 0, index)
         layout.addLayout(cards)
         return holder
+
+    def _campaign(self, scenario: Scenario, measured_once: bool) -> Card | None:
+        """The campaign going on in this scenario; without any, why to start one."""
+        t = self.ctx.tokens
+        now = datetime.now().astimezone()
+        running = [
+            c
+            for c in self.ctx.db.campaigns.list(scenario_id=scenario.id)
+            if plan.stage(c, now) in (Stage.RUNNING, Stage.WAITING)
+        ]
+        if running:
+            item = service.info(self.ctx.db, running[0], now)
+            text = service.progress_text(item)
+            if item.next_at is not None:
+                text += " · " + tr("próxima {when}").format(when=textfmt.soon(item.next_at))
+            card = Card(margins=(20, 14, 20, 16))
+            see = link(tr("Ver a campanha"), self.open_campaigns.emit)
+            card.add(row(label(tr("Medindo sozinho"), "h3"), None, see))
+            if item.coverage.planned:
+                bar = QProgressBar()
+                bar.setRange(0, item.coverage.planned)
+                bar.setValue(min(item.coverage.done, item.coverage.planned))
+                bar.setAccessibleName(service.progress_text(item))
+                card.add(bar)
+            card.add(label(text, "muted"))
+            return card
+        if not measured_once or self.ctx.db.campaigns.list():
+            return None
+        card = Card(role="quiet", margins=(20, 14, 20, 14))
+        words = column(
+            label(tr("Um teste só mostra um momento"), "h3"),
+            label(
+                tr(
+                    "Deixe o computador medir sozinho por uma semana e veja quando a "
+                    "internet piora."
+                ),
+                "muted",
+            ),
+        )
+        go = button(
+            tr("Criar uma campanha"),
+            icon_name="calendar-days",
+            tokens=t,
+            on_click=self.open_campaigns.emit,
+        )
+        line = row(go)
+        line.insertLayout(0, words, 1)
+        card.add(line)
+        return card
 
     def _days(self, recent: list[Measured], plan: float | None) -> QWidget:
         t = self.ctx.tokens
