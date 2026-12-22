@@ -1,0 +1,71 @@
+.TH ISPBENCH 1 "" "ISP Bench" "Comandos do usuário"
+.SH NOME
+ispbench \- mede a qualidade da internet ao longo do tempo e compara conexões
+.SH SINOPSE
+.B ispbench
+.I comando
+.RI [ opções ]
+.br
+.B ispbench-gui
+.SH DESCRIÇÃO
+Mede velocidade, latência, perda, quedas e DNS, separando o trecho até o roteador, até a operadora e
+até a internet. As medições ficam em cenários ("Casa, Wi-Fi 6E"), que podem ser comparados entre si.
+.B ispbench-gui
+abre o aplicativo com janelas. Toda opção de cada comando aparece com
+.BR \-\-help .
+.SH MEDIR
+.TP
+.BR run " [" \-\-profile " quick|standard|stability|lan] [" \-\-scenario " CENÁRIO]"
+Mede agora e guarda o resultado.
+.TP
+.B serve
+Liga este computador como parceiro, para outro medir a rede de casa contra ele com
+.BR "run \-\-profile lan" .
+.TP
+.BR "campaign add" | list | show | pause | resume | remove
+Campanhas: o computador mede sozinho, em horários marcados.
+.TP
+.BR "scenario add" | list | show | edit | archive | remove
+O que está sendo avaliado.
+.SH ANALISAR
+.TP
+.BR history ", " show ", " verdict ", " compare ", " report
+A lista das medições, uma em detalhe, para que a conexão serve, dois cenários com margem de erro e o
+relatório em HTML.
+.SH DADOS
+.TP
+.BR export ", " import ", " import-legacy
+Cópia de segurança, CSV e JSON.
+.SH FERRAMENTAS
+.TP
+.BR "tool dns" | site | port | route | ping | calc
+Respondem na hora e não guardam nada.
+.TP
+.B doctor
+Verifica se este computador está pronto para medir.
+.SH ARQUIVOS
+.TP
+.I ~/.local/share/ispbench/ispbench.db
+As medições (SQLite).
+.TP
+.I ~/.config/ispbench/config.toml
+As escolhas do usuário.
+.TP
+.I ~/.config/systemd/user/ispbench-campaign-*
+Os agendamentos das campanhas, criados e removidos pelo programa.
+.TP
+.I /usr/lib/sysctl.d/60-ispbench-ping.conf
+Libera o ping para programas comuns.
+.SH SAÍDA
+0 se deu certo; 1 se a medição ou a conferência falhou; 2 em erro de uso; 3 se já há outra medição em
+andamento; 4 se o sistema recusou (agendador ou porta); 5 se o parceiro não respondeu; 130 se foi
+interrompida.
+.SH EXEMPLOS
+.nf
+ispbench run \-\-profile standard
+ispbench campaign add \-\-template week
+ispbench compare "Casa, Wi-Fi 6E" "Casa, cabo"
+.fi
+.SH VEJA TAMBÉM
+.UR https://canela-san.github.io/isp-benchmark-suite/
+.UE

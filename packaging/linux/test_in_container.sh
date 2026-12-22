@@ -53,6 +53,7 @@ check_files() {
     test -f /usr/share/keyrings/ispbench.gpg
     test -f /etc/apt/sources.list.d/ispbench.sources
     test -f /usr/lib/sysctl.d/60-ispbench-ping.conf
+    dpkg -L ispbench | grep -q /usr/share/man/man1/ispbench.1.gz  # containers drop the manuals
     echo "menu entry, icon, AppStream page and apt source in place"
 }
 

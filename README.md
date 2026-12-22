@@ -12,7 +12,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-blue" alt="Licença MIT"></a>
 </p>
 
-> **Em desenvolvimento.** O aplicativo já mede, compara, diagnostica e gera relatórios, em português e inglês; o agendamento de medições chega na próxima etapa. Site: [canela-san.github.io/isp-benchmark-suite](https://canela-san.github.io/isp-benchmark-suite/). O plano completo está em [`docs/plano/`](docs/plano/README.md).
+> **Em desenvolvimento.** O aplicativo já mede, sozinho se você quiser, compara, diagnostica e gera relatórios, em português e inglês. Site: [canela-san.github.io/isp-benchmark-suite](https://canela-san.github.io/isp-benchmark-suite/). O plano completo está em [`docs/plano/`](docs/plano/README.md).
 
 ## O que ele faz
 
@@ -20,9 +20,12 @@
 - **Medição honesta:** latência com a rede parada e durante o download, rajadas de perda, quedas, DNS e velocidade, separando o trecho até o roteador, até a operadora e até a internet. Falha fica registrada como falha, nunca como zero.
 - **Veredictos por uso:** navegação, vídeo em 4K, chamadas, jogos e trabalho remoto, de ótimo a ruim, dizendo o que pesou.
 - **Está lento agora?** Um teste de um minuto diz se o problema é o Wi-Fi, o cabo, a operadora, o DNS ou outro programa usando a internet, e o que fazer.
+- **Campanhas:** o computador mede sozinho em horários marcados, por uma semana ou um mês, mesmo com o app fechado, e um mapa mostra o que foi medido e o que falta.
+- **Rede local:** mede o Wi-Fi contra outro computador da casa, sem a operadora no meio, e compara Wi-Fi 5, Wi-Fi 6E e cabo em rodadas alternadas.
+- **Ferramentas:** qual DNS é mais rápido na sua conexão, se um site está no ar, o caminho até um servidor e o ping ao vivo.
 - **Comparações com estatística:** por operadora, meio e horário, com intervalo de confiança e aviso quando ainda há poucos dados.
 - **Relatório HTML** para guardar ou anexar numa reclamação, com indicadores no estilo da Anatel. Como cada número é calculado está na [metodologia](docs/metodologia.md).
-- **Privacidade:** os dados ficam no seu computador. IP público e coordenadas não são guardados; o nome da rede Wi-Fi nunca é exportado. Sem telemetria.
+- **[Privacidade](docs/privacidade.md):** os dados ficam no seu computador. IP público e coordenadas não são guardados; o nome da rede Wi-Fi nunca é exportado. Sem telemetria.
 
 ## Instalar
 
@@ -45,11 +48,15 @@ Depois o ISP Bench aparece no menu de aplicativos, e as versões novas chegam pe
 ispbench doctor                                    # verifica se este computador está pronto para medir
 ispbench scenario add "Casa · Wi-Fi 6E" --plan-down 500 --wifi wifi6e --band 6
 ispbench run --profile standard                    # mede (cerca de 4 minutos)
+ispbench campaign add --template week              # mede sozinho, 5 vezes por dia, por uma semana
 ispbench history                                   # as medições, da mais nova para a mais antiga
 ispbench verdict                                   # serve para vídeo, chamadas, jogos?
 ispbench compare "Casa · Wi-Fi 6E" "Casa · cabo"   # qual é melhor, com margem de erro
 ispbench report relatorio.html                     # relatório para abrir em qualquer navegador
 ispbench export dados.ispbench                     # backup; também .csv e .jsonl
+ispbench serve                                     # no computador do cabo: vira o parceiro
+ispbench run --profile lan --code 482913           # no outro: mede o Wi-Fi contra o parceiro
+ispbench tool dns                                  # qual DNS é mais rápido aqui
 ispbench import-legacy Dataset_*.jsonl             # importa as medições do net_analyzer.sh
 ```
 
@@ -77,7 +84,7 @@ uv run ispbench-gui
 | `packaging/` | PyInstaller, `.deb`, repositório APT e MSIX da Microsoft Store |
 | `site/` | o site do projeto, gerado com `uv run --group site python site/build.py SAIDA` |
 | `assets/brand/` | logo, banner, imagem de prévia e a fonte; `uv run --group brand python packaging/brand.py` redesenha tudo |
-| `docs/metodologia.md` | como o app mede, a mesma página do site |
+| `docs/metodologia.md`, `docs/privacidade.md` | como o app mede e o que ele guarda, as mesmas páginas do site |
 | `docs/plano/` | avaliação do projeto antigo e plano completo da reestruturação |
 | `docs/adr/` | decisões de arquitetura, uma por arquivo |
 | `legacy/` | a ferramenta antiga em Bash, até a 1.0 (também na tag [`legacy-bash`](https://github.com/Canela-san/isp-benchmark-suite/tree/legacy-bash)) |

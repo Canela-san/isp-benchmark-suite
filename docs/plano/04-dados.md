@@ -169,7 +169,8 @@ Demais tabelas, no mesmo estilo:
 | `route_trace` | um retrato da rota: alvo, fase (início/fim), se chegou ao destino |
 | `route_hop` | um salto: número, endereço, nome, ASN, enviados, recebidos, melhor/mediana/pior |
 | `run_event` | eventos com tempo: queda, troca de banda, troca de ponto de acesso, interface caiu, avisos |
-| `campaign` | agendamento: cenário, perfil, medições por dia, dias, testes de velocidade por dia, ativo |
+| `campaign` | agendamento: cenário, perfil, horários, dias, testes de velocidade por dia, ativo |
+| `campaign_skip` | horários que chegaram e não foram medidos, com o motivo (outra rede, sem rede, outro meio, computador ocupado) |
 | `target` | catálogo de alvos (embutidos e do usuário), com a versão do catálogo |
 
 **Tamanho estimado:** uma medição Padrão tem cerca de 2.000 linhas de sonda (~60 KB). Uma de Estabilidade com 30 min fica perto de 18.000 (~0,5 MB). Um mês de campanha com 5 medições Padrão por dia dá uns 10 MB. Uma opção de retenção ("apagar sondas individuais com mais de N meses, mantendo os resumos") fica disponível, desligada por padrão.

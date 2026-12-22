@@ -2,7 +2,7 @@
 
     uv run --group site python site/build.py OUTDIR
 
-writes the home page, the methodology page (from docs/metodologia.md), the JSON Schema of the
+writes the home page, the methodology and privacy pages (from docs/), the JSON Schema of the
 exported runs and the static files into OUTDIR. ``.github/workflows/apt.yml`` runs it on top of
 the APT repository, so one Pages site serves both: the install commands keep working and the
 home page replaces the bare repository page.
@@ -59,8 +59,12 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")
 
 
-def methodology() -> tuple[str, Markup, list[tuple[str, str]]]:
-    source = (ROOT / "docs" / "metodologia.md").read_text(encoding="utf-8")
+PAGES = ("metodologia", "privacidade")
+"""``docs/NAME.md`` becomes ``/NAME/``."""
+
+
+def document(name: str) -> tuple[str, Markup, list[tuple[str, str]]]:
+    source = (ROOT / "docs" / f"{name}.md").read_text(encoding="utf-8")
     title, _, body = source.partition("\n")
     converter = markdown.Markdown(
         extensions=["tables", "toc", "sane_lists"],
@@ -97,15 +101,16 @@ def build(outdir: Path) -> None:
         env.get_template("index.html.j2").render(root="./", week=week(), **common),
         encoding="utf-8",
     )
-    title, body, sections = methodology()
-    page = outdir / "metodologia" / "index.html"
-    page.parent.mkdir(parents=True, exist_ok=True)
-    page.write_text(
-        env.get_template("page.html.j2").render(
-            root="../", title=title, body=body, sections=sections, **common
-        ),
-        encoding="utf-8",
-    )
+    for name in PAGES:
+        title, body, sections = document(name)
+        page = outdir / name / "index.html"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text(
+            env.get_template("page.html.j2").render(
+                root="../", title=title, body=body, sections=sections, **common
+            ),
+            encoding="utf-8",
+        )
     schemas = outdir / "schemas"
     schemas.mkdir(exist_ok=True)
     shutil.copyfile(

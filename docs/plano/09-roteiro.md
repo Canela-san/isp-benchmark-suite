@@ -102,6 +102,8 @@ A partir daqui o projeto já é útil para quem usa terminal. Vale lançar uma `
 
 **Pronto quando:** uma campanha de 7 dias roda sozinha nos dois sistemas, inclusive com o computador desligado em alguns horários; a comparação guiada Wi-Fi 5 × Wi-Fi 6E funciona do começo ao fim.
 
+**Situação: implementada em dezembro de 2026; falta o uso por uma semana.** As campanhas usam timers do systemd e o Agendador de Tarefas, e a CI cria, dispara e remove uma pelo app instalado nos dois sistemas. O modo parceiro ficou com protocolo próprio e busca por UDP em vez de mDNS ([ADR 0015](../adr/0015-modo-parceiro.md)). Os testes percorrem as rodadas guiadas e uma medição inteira entre dois lados no mesmo computador. Faltam a campanha de 7 dias com o computador desligado em alguns horários e a comparação Wi-Fi 5 × Wi-Fi 6E com dois computadores de verdade. Junto vieram da 1.1 as ferramentas avulsas e o verificador de DNS ([11.9](11-expansao.md#caixa-de-ferramentas)).
+
 ## Fase 6 — Distribuição
 
 **Tamanho:** M (parte dela já sai da Fase 1)
@@ -143,7 +145,7 @@ As versões 1.x trazem as ferramentas novas do [capítulo 11](11-expansao.md#111
 
 | Versão | Tema | O que entra |
 |---|---|---|
-| 1.1 | Ferramentas | caixa de ferramentas, verificador de DNS, MTU, modo sessão, resumo do mês, horário nobre |
+| 1.1 | Ferramentas | MTU, modo sessão, resumo do mês, horário nobre (a caixa de ferramentas e o verificador de DNS já saíram) |
 | 1.2 | Casa | mapa por cômodo, canais e vizinhança, roaming e mesh, planejador de plano, cartão para compartilhar |
 | 1.3 | Consumidor e empresas | diário da reclamação, relatório para reclamação, relatório de SLA, vários pontos de medição, pacote de suporte |
 | 1.4 | Integrações | Prometheus e MQTT, avisos de queda, modo sem tela e `arm64` (Raspberry Pi), teste com e sem VPN, jogos na nuvem |

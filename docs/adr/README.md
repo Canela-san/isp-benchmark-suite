@@ -18,3 +18,4 @@ Cada arquivo registra uma decisão importante: o contexto, o que foi decidido, a
 | [0012](0012-site-gerado-pelo-projeto.md) | Site gerado por um script do projeto, junto do repositório APT | aceita |
 | [0013](0013-traducoes-em-json.md) | Traduções num catálogo JSON por idioma, com o texto em português como chave | aceita |
 | [0014](0014-instalador-windows.md) | Instalador Inno Setup na release, além do MSIX da Store | aceita |
+| [0015](0015-modo-parceiro.md) | Modo parceiro com protocolo próprio, código de pareamento e busca por UDP | aceita |

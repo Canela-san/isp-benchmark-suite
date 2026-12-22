@@ -1,0 +1,40 @@
+# Privacidade
+
+O ISP Bench mede a sua internet no seu computador, para você. Não há conta, não há servidor do projeto e não há telemetria: ninguém recebe as suas medições, nem quem faz o app.
+
+## O que fica guardado no seu computador
+
+- Os números de cada medição, a data e a hora.
+- O tipo de conexão: cabo ou Wi-Fi, padrão, banda, canal e força do sinal, e se havia uma VPN.
+- O nome da operadora, como a internet a identifica, e os endereços dos equipamentos do caminho.
+- O que você escreve: cenários, títulos, notas e campanhas.
+- O nome e o endereço da rede Wi-Fi, numa tabela à parte. Servem para uma campanha saber se o computador está na rede certa.
+
+## O que nunca é guardado
+
+- O seu endereço IP público.
+- A sua localização. No Windows 11, ler o sinal do Wi-Fi exige a permissão de Localização, porque o sistema juntou as duas coisas; o app não pede nem lê a sua posição.
+- O nome e o endereço do computador parceiro de um teste da rede local.
+
+## O que sai do computador
+
+| Quando | Para onde | O quê |
+|---|---|---|
+| Em cada medição | Cloudflare, Google, Quad9, NIC.br, Amazon e Steam | sondas que só medem o tempo de resposta. Como em qualquer site, eles veem o seu IP |
+| No teste de velocidade | Cloudflare | dados aleatórios |
+| No teste de velocidade do M-Lab, só se você aceitar antes | M-Lab | dados aleatórios. **O M-Lab publica cada resultado com o IP de quem testou** |
+| Ao saber o tipo de NAT | servidores STUN públicos | uma pergunta sem conteúdo |
+| Nas Ferramentas | o endereço que você digitar e os DNS comparados | a consulta que você pediu |
+| No teste da rede local | o seu outro computador | dados aleatórios, sem sair da sua casa |
+
+## O que vai numa exportação
+
+Um arquivo `.ispbench`, CSV ou JSON leva os cenários e as medições. **Nunca leva o nome da rede Wi-Fi.** Os endereços dos primeiros equipamentos públicos do caminho, que podem indicar a sua região, são removidos. Você decide se os títulos e as notas vão junto. Nada é enviado a lugar nenhum: o arquivo fica onde você salvar.
+
+## Como apagar
+
+Em **Configurações > Privacidade**, "Apagar todos os meus dados" remove cenários, medições, campanhas e as cópias de segurança do banco, e tira os agendamentos do sistema. Desinstalar o app não apaga as medições.
+
+## Dúvidas
+
+Abra uma [issue no GitHub](https://github.com/Canela-san/isp-benchmark-suite/issues). O código é aberto, então tudo o que está aqui pode ser conferido.

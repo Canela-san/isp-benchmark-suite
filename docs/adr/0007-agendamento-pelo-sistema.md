@@ -20,4 +20,6 @@ As campanhas agendadas usam o agendador do sistema, no nível do usuário: timer
 
 - Nenhum privilégio de administrador; o `doctor` verifica se o agendador está disponível.
 - No Linux, as medições só rodam com o usuário conectado, a menos que ele ative o *linger* do systemd; o app explica isso.
-- O CI testa o Agendador de Tarefas chamando o MSIX instalado.
+- O CI testa o Agendador de Tarefas chamando o MSIX instalado, e o app instalado criando, disparando e removendo uma campanha no systemd e no Agendador de Tarefas.
+- No Windows a tarefa chama o `ispbench-gui.exe --run`, que não tem console: com o `ispbench.exe`, uma janela preta apareceria na frente da pessoa durante a medição.
+- Um timer que sobrou (campanha apagada, terminada ou de outro banco) se remove quando dispara. No Linux, com o app desinstalado, ele fica em silêncio (`ConditionFileIsExecutable`); no Windows, o desinstalador tira as tarefas.

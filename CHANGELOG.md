@@ -4,6 +4,28 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+O computador passa a medir sozinho, e o Wi-Fi passa a ser medido sem a operadora no meio.
+
+### Adicionado
+
+- **Campanhas:** medições automáticas em horários marcados, por uma semana, um mês ou só no horário de pico, mesmo com o app fechado. Um mapa mostra o que foi medido, perdido e pulado, e cada ponto abre a sua medição. O app estima o consumo de dados antes, mede ao voltar o que perdeu com o computador desligado, pula quando você está em outra rede e avisa na área de trabalho em quedas, falhas e no fim. Na linha de comando: `ispbench campaign`.
+- **Rede local:** outro computador da casa, ligado por cabo, vira o parceiro, e este mede contra ele. Compara dois cenários (Wi-Fi 5 e Wi-Fi 6E, Wi-Fi e cabo) em rodadas alternadas e confere sozinho em qual rede você está. Funciona com um código de 6 números e só dentro da sua rede. Na linha de comando: `ispbench serve` e `ispbench run --profile lan`.
+- **Ferramentas:** qual DNS é mais rápido na sua conexão (e se ele inventa resposta para site que não existe), se um site está no ar, o caminho até um servidor, o ping ao vivo e uma calculadora de tempo de download. Na linha de comando: `ispbench tool`.
+- Diagnóstico novo: "O roteador responde, mas a internet não", quando o problema está no modem, na linha ou na operadora.
+- Política de privacidade no site e página de manual (`man ispbench`).
+
+### Corrigido
+
+- Uma medição inteira sem internet contava zero quedas no histórico e no relatório.
+- Com meses de medições o app ficaria lento: com 300 delas, abrir caiu de 2,8 s para 0,3 s, e Comparar de 2,5 s para 0,13 s.
+- Desligar o computador no meio de uma medição não perde mais o que já foi medido (Linux).
+- Os campos de número usam vírgula em português.
+- `ispbench scenario` aceita o final do ID, como os outros comandos.
+
+### Mudado
+
+- O banco passa para a versão 2, com cópia de segurança antes. Os arquivos `.ispbench` das versões anteriores continuam sendo lidos; os novos precisam desta versão.
+
 ## [0.2.1] - 2026-12-21
 
 Correções de leitura no tema claro, de resultados errados nas medições e do uso do dia a dia.

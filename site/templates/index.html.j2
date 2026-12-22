@@ -29,7 +29,7 @@
   <div class="findings">
     <div class="finding">
       <h3>Em que horas a internet piora</h3>
-      <p>Medições agendadas ao longo da semana mostram cada hora do dia. Fica claro se o problema é à noite, no fim de semana ou o tempo todo.</p>
+      <p>Uma campanha mede sozinha, em horários marcados, por uma semana ou um mês, mesmo com o app fechado. Fica claro se o problema é à noite, no fim de semana ou o tempo todo.</p>
     </div>
     <div class="finding">
       <h3>Se ela serve para o que você faz</h3>
@@ -46,6 +46,14 @@
     <div class="finding">
       <h3>Onde está o problema agora</h3>
       <p>O botão “Está lento agora?” mede por cerca de um minuto e diz se a culpa é do Wi-Fi, do cabo, da operadora, do DNS ou de outro programa usando a internet, com o que fazer em cada caso.</p>
+    </div>
+    <div class="finding">
+      <h3>Se a culpa é do seu Wi-Fi</h3>
+      <p>Com outro computador ligado por cabo, o app mede a rede de casa sem a operadora no meio. Compara Wi-Fi 5, Wi-Fi 6E e cabo em rodadas alternadas e confere sozinho em qual rede você está.</p>
+    </div>
+    <div class="finding">
+      <h3>Qual DNS é mais rápido aí</h3>
+      <p>Ferramentas que respondem na hora: comparar servidores de DNS, saber se um site está no ar, seguir o caminho até um servidor e ver o ping ao vivo enquanto você anda pela casa.</p>
     </div>
     <div class="finding">
       <h3>Sem precisar de terminal</h3>
@@ -74,6 +82,7 @@
       <h3>Linha de comando</h3>
       <p>Tudo o que o app faz também funciona no terminal:</p>
       <pre class="commands"><code>ispbench run --profile standard
+ispbench campaign add --template week
 ispbench compare "Casa · Wi-Fi 6E" "Casa · cabo"
 ispbench report relatorio.html</code></pre>
     </div>
@@ -88,6 +97,7 @@ ispbench report relatorio.html</code></pre>
     <li>O teste do M-Lab, que publica o IP de quem testa, só roda se você concordar.</li>
     <li>Este site não usa cookies, contadores nem fontes de outros servidores.</li>
   </ul>
+  <p><a class="more" href="privacidade/">A política de privacidade, por inteiro</a></p>
   <p><a class="more" href="metodologia/">Como o ISP Bench mede, em detalhes</a></p>
 </section>
 {% endblock %}

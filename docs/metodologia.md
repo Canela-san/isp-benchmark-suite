@@ -6,15 +6,27 @@ Esta página explica o que o ISP Bench mede, como transforma as medições em n�
 
 Uma medição é uma sequência de testes feita de uma vez, sempre na mesma ordem e com a mesma duração. Ela pertence a um **cenário**: a combinação que você quer avaliar, como "Operadora X, plano de 500 Mega, Wi-Fi 6E na sala". Tudo o que o app conclui vem de várias medições de um cenário, nunca de uma só.
 
-Há três perfis:
+Há quatro perfis:
 
 | Perfil | Duração | O que faz |
 |---|---|---|
 | Rápido | cerca de 1 minuto | 10 s de latência com a rede parada e 10 s de velocidade em cada sentido |
 | Padrão | cerca de 4 minutos | 3 min de latência, 15 s de velocidade em cada sentido, DNS, abertura de sites e rota |
 | Estabilidade | de 15 a 60 minutos | latência o tempo todo para achar quedas e picos, rota no começo e no fim, velocidade no fim |
+| Rede local | menos de 1 minuto | latência e velocidade contra outro computador da casa ([rede local](#rede-local)) |
 
-O perfil Padrão é a unidade das campanhas agendadas: é o que dá números comparáveis de um dia para o outro.
+O perfil Padrão é a unidade das campanhas: é o que dá números comparáveis de um dia para o outro.
+
+## Campanhas
+
+Uma campanha mede um cenário sozinha, em horários marcados, por alguns dias. É ela que mostra como a internet se comporta de verdade.
+
+- **Horários.** Os modelos cobrem madrugada, manhã, tarde e noite, com mais medições no horário de pico (das 19h às 23h). Cada uma começa até 15 minutos depois da hora marcada, por sorteio, para não cair sempre no mesmo minuto.
+- **Computador desligado.** O que passou da hora é medido quando ele volta, uma vez só, e vale pelo horário que substitui. O mapa da campanha mostra o que foi medido, perdido e pulado.
+- **Medições puladas.** Se o computador está em outra rede Wi-Fi, sem rede ou num meio diferente do cenário (no Wi-Fi, quando o cenário é o cabo), a medição é pulada, com o motivo. Medir a internet do escritório dentro do cenário da casa estragaria a comparação.
+- **Internet fora do ar não é pulada.** Com o computador na rede certa e a internet sem responder, a medição é feita e registrada como falha: é o que uma campanha precisa mostrar.
+- **Velocidade em rodízio.** O teste de velocidade é o que gasta dados. Quando ele não vai em todas as medições, muda de horário a cada dia, então no fim da campanha todos os horários têm medidas.
+- **Consumo de dados.** A estimativa usa a velocidade já medida no cenário ou, sem ela, a do plano. Sem nenhuma das duas, o app diz que não sabe.
 
 ## As fases
 
@@ -64,6 +76,18 @@ A nota de bufferbloat vai de A a F: A abaixo de 5 ms, B abaixo de 30, C abaixo d
 
 O teste de velocidade usa a Cloudflare. O app também sabe usar o NDT7 do M-Lab, que é aberto e usado em pesquisa, mas o M-Lab publica cada resultado junto com o IP de quem testou. Por isso ele só roda depois que você concorda com isso. O NDT7 usa uma conexão só, então costuma dar um número menor que o da Cloudflare, que usa 6: compare medições feitas com o mesmo provedor.
 
+### Quedas
+
+Uma queda é quando nenhum destino de referência responde por 5 segundos ou mais. Se o computador está na rede e nada além do roteador responde, por meio nenhum, a queda é a medição inteira.
+
+## Rede local
+
+Testar o Wi-Fi pela internet tem um teto: o plano. Com um plano de 500 Mbps, um Wi-Fi que entrega 600 e outro que entrega 1.200 empatam em 500. Por isso o app também mede entre dois computadores da casa: um, ligado ao roteador por cabo, é o **parceiro**; o outro mede contra ele.
+
+- **O que mede:** a velocidade nos dois sentidos, em 4 conexões, com as mesmas regras do teste pela internet, e a latência até o parceiro. O envio é contado por quem recebe.
+- **Rodadas alternadas.** Para comparar dois cenários, o app mede A, B, A, B, 5 vezes cada. Assim o vizinho que liga o micro-ondas atrapalha os dois por igual. A cada rodada ele confere o meio, a banda e o padrão do Wi-Fi e só mede na conexão que o cenário diz.
+- **Separado da internet.** Esses números não entram nos veredictos nem nos indicadores: só aparecem na própria medição, no histórico e na comparação entre os dois cenários.
+
 ## O que o app observa
 
 Cada medição leva observações quando algo pode ter afetado o resultado:
@@ -106,7 +130,7 @@ O app diz, para cada uso, se a conexão está **Ótima**, **Boa**, **Regular** o
 
 ## Diagnóstico guiado
 
-O botão **Está lento agora?** faz uma medição rápida e procura onde está o problema, trecho por trecho: o computador, o roteador, a operadora, a internet e o DNS. As perguntas seguem esta ordem, e a primeira que responder "sim" dá o diagnóstico (versão 2, `src/ispbench/analysis/diagnosis.py`):
+O botão **Está lento agora?** faz uma medição rápida e procura onde está o problema, trecho por trecho: o computador, o roteador, a operadora, a internet e o DNS. As perguntas seguem esta ordem, e a primeira que responder "sim" dá o diagnóstico (versão 3, `src/ispbench/analysis/diagnosis.py`):
 
 1. **Sem conexão:** nenhum servidor respondeu durante o teste.
 2. **Outros programas usando a internet:** o tráfego do computador passou bastante do que o teste gerou. Os números ficam mais baixos do que a conexão consegue, e o diagnóstico pede para pausar downloads e repetir.
@@ -121,6 +145,8 @@ O botão **Está lento agora?** faz uma medição rápida e procura onde está o
 11. **Nada encontrado:** "agora a conexão está boa", com a sugestão de medir em outros horários se a lentidão voltar.
 
 Cada diagnóstico mostra os números que o justificam e diz o que fazer, na ordem em que vale tentar. Uma medição só vê aquele momento; para um problema que vai e volta, o caminho são várias medições ao longo da semana.
+
+Quando a internet não responde nada, a primeira pergunta é se o roteador responde. Se sim, o problema está depois dele: no modem, na linha ou na operadora.
 
 ## Indicadores no estilo da Anatel
 

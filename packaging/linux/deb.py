@@ -293,6 +293,9 @@ def assemble(app_folder: Path, root: Path, version: str, key: bytes | None) -> N
     for executable in EXECUTABLES:
         _write(root / "usr/bin" / executable, launcher(executable), 0o755)
     _write(root / "usr/share/applications" / f"{APP_ID}.desktop", desktop_entry())
+    manual = (ROOT / "packaging" / "linux" / "ispbench.1").read_bytes()
+    for name in EXECUTABLES:
+        _write(root / "usr/share/man/man1" / f"{name}.1.gz", gzip.compress(manual, 9, mtime=0))
     _write(
         root / "usr/share/icons/hicolor/scalable/apps" / f"{APP_ID}.svg",
         (ROOT / "src/ispbench/gui/resources/icon.svg").read_bytes(),
