@@ -1,36 +1,52 @@
 #!/usr/bin/env bash
-# The packaged command run by the systemd user manager, as a scheduled campaign will be: a transient
-# timer fires `ispbench doctor --output FILE`, and the report must show up.
+# A campaign of the installed package in the real systemd user manager: created, listed among the
+# timers, fired, and removed.
 #
-#   test_scheduler.sh EXECUTABLE [EXPECTED_INSTALL_KIND]
+#   test_scheduler.sh [MEDIUM]      (after installing the .deb; MEDIUM is one this computer is NOT
+#                                    on: wifi by default, ethernet on a notebook)
 #
-# Needs a systemd user manager (a desktop session, or `loginctl enable-linger` on a server). Data
-# goes to a throwaway folder, never to the user's own.
+# Needs a systemd user manager (a desktop session, or `loginctl enable-linger` on a server). The
+# data goes to a throwaway folder. The scenario is on the Wi-Fi and a server is on the cable, so
+# the run it fires ends at once, noting that it was skipped; everything else is the real thing.
 set -euo pipefail
 
-executable=$1
-expected=${2:-}
 work=$(mktemp -d)
-unit="ispbench-scheduler-test-$$"
-trap 'systemctl --user stop "$unit.timer" "$unit.service" 2>/dev/null || true; rm -rf "$work"' EXIT
+export ISPBENCH_DATA_DIR="$work/data"
+trap 'ispbench campaign remove Teste >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 
-systemd-run --user --quiet --collect --unit "$unit" --on-active=1s \
-    --setenv=ISPBENCH_DATA_DIR="$work/data" \
-    "$executable" doctor --output "$work/report.json"
+ispbench scenario add Casa --medium "${1:-wifi}" >/dev/null
+ispbench campaign add Teste --at 00:00 --days 30
+timer=$(basename "$(ls "${XDG_CONFIG_HOME:-$HOME/.config}"/systemd/user/ispbench-campaign-*.timer)")
+systemctl --user is-active "$timer"
+systemctl --user list-timers --no-pager "$timer"
 
-for _ in $(seq 120); do
-    [[ -s $work/report.json ]] && break
-    sleep 1
-done
-if [[ ! -s $work/report.json ]]; then
-    echo "the timer did not run the command in 120 s" >&2
-    journalctl --user -u "$unit.service" --no-pager -n 30 >&2 || true
+# Yesterday it had already started: the moment of today exists.
+python3 - "$ISPBENCH_DATA_DIR/ispbench.db" <<'PY'
+import sqlite3
+import sys
+
+conn = sqlite3.connect(sys.argv[1])
+conn.execute("UPDATE campaign SET starts_on = date('now', '-1 day')")
+conn.commit()
+PY
+service=${timer%.timer}.service
+systemctl --user start "$service"
+[[ $(systemctl --user show --property=Result --value "$service") == success ]]
+
+ispbench campaign list --json >"$work/list.json"
+python3 - "$work/list.json" <<'PY'
+import json
+import sys
+
+campaign = json.load(open(sys.argv[1]))[0]
+print({key: campaign[key] for key in ("stage", "done", "skipped", "missed")})
+sys.exit(campaign["skipped"] != 1)
+PY
+
+ispbench campaign remove Teste
+if systemctl --user is-active --quiet "$timer"; then
+    echo "the timer stayed after the campaign was removed" >&2
     exit 1
 fi
-
-install=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["install"])' "$work/report.json")
-echo "the systemd user timer ran $executable (install: $install)"
-if [[ -n $expected && $install != "$expected" ]]; then
-    echo "expected install kind $expected" >&2
-    exit 1
-fi
+[[ ! -e ${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$timer ]]
+echo "the systemd user manager ran the campaign and forgot it"

@@ -84,11 +84,16 @@ Type: filesandordirs; Name: "{app}\_internal"
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\ISP Bench"; Filename: "{app}\ispbench-gui.exe"; Comment: "{cm:AppComment}"
+; The AppUserModelID is what notifications are shown under (src/ispbench/campaigns/notify.py).
+Name: "{autoprograms}\ISP Bench"; Filename: "{app}\ispbench-gui.exe"; Comment: "{cm:AppComment}"; AppUserModelID: "Canela-san.ISPBench"
 Name: "{autodesktop}\ISP Bench"; Filename: "{app}\ispbench-gui.exe"; Comment: "{cm:AppComment}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\ispbench-gui.exe"; Description: "{cm:OpenApp}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+; The campaigns leave the Task Scheduler with the app. The measurements stay.
+Filename: "{app}\ispbench.exe"; Parameters: "campaign unschedule"; Flags: runhidden; RunOnceId: "campaigns"
 
 [Code]
 const

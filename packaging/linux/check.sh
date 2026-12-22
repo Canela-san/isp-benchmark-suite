@@ -48,7 +48,7 @@ print(checks["icmp"]); sys.exit(checks["icmp"]["level"] != "ok")' "$work/doctor.
     XDG_RUNTIME_DIR="/run/user/$(id -u)"
     export XDG_RUNTIME_DIR
     for _ in $(seq 30); do systemctl --user is-system-running --quiet 2>/dev/null && break; sleep 1; done
-    "$here/test_scheduler.sh" /usr/bin/ispbench deb
+    "$here/test_scheduler.sh"
 }
 
 declare -A jobs
