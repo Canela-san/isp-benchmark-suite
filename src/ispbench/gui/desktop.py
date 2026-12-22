@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from PySide6.QtCore import QLibraryInfo, QTranslator, QUrl
+from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication
 
@@ -50,6 +50,7 @@ _translator: list[QTranslator] = []
 
 def translate_qt(app: QApplication, language: str) -> bool:
     """Qt's own texts (copy and paste menus, its file window) in the app's language."""
+    QLocale.setDefault(QLocale(language))  # the decimal comma of the number fields
     while _translator:
         app.removeTranslator(_translator.pop())
     if language == "en":

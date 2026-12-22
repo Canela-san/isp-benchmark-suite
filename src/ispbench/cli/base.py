@@ -33,6 +33,10 @@ campaign_app = typer.Typer(
     help="Campanhas: o computador mede sozinho, em horários marcados.", no_args_is_help=True
 )
 app.add_typer(campaign_app, name="campaign")
+tool_app = typer.Typer(
+    help="Ferramentas avulsas: respondem na hora e não guardam nada.", no_args_is_help=True
+)
+app.add_typer(tool_app, name="tool")
 
 console = Console()
 errors = Console(stderr=True)

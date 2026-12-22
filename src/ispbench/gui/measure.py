@@ -139,6 +139,11 @@ class MeasureProcess(QObject):
         except OSError:
             process.terminate()
 
+    def stop(self) -> None:
+        """End it now: for what has nothing worth keeping, like a tool."""
+        if self._process is not None and self._process.poll() is None:
+            self._process.terminate()
+
     def detach(self) -> None:
         """Let the run go on without the app: close our end of the pipes and forget it."""
         process = self._process

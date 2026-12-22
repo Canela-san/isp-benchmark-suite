@@ -7,6 +7,7 @@ from ispbench.cli import (  # noqa: F401 - they register commands
     lan,
     measure,
     scenarios,
+    tools,
 )
 from ispbench.cli.base import app, main
 

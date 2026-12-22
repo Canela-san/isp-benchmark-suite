@@ -31,6 +31,7 @@ from ispbench.gui.pages.measuring import MeasuringPage
 from ispbench.gui.pages.run import RunPage
 from ispbench.gui.pages.scenarios import ScenariosPage, edit_scenario
 from ispbench.gui.pages.settings import SettingsPage
+from ispbench.gui.pages.tools import ToolsPage
 from ispbench.gui.pages.wizard import Wizard
 from ispbench.gui.widgets import NameCombo, label, row
 from ispbench.i18n import N_, tr
@@ -42,6 +43,7 @@ NAV = (
     ("history", "rotate-ccw-clock", N_("Histórico")),
     ("compare", "git-compare-arrows", N_("Comparar")),
     ("lan", "router", N_("Rede local")),
+    ("tools", "wrench", N_("Ferramentas")),
 )
 
 
@@ -122,6 +124,7 @@ class MainWindow(QMainWindow):
         self.lan = LanPage(self.ctx)
         self.lan.compare_requested.connect(self._compare_pair)
         self.lan.over.connect(self.measurement_over.emit)
+        self.tools = ToolsPage(self.ctx)
         self.settings = SettingsPage(self.ctx)
         self.settings.language_changed.connect(lambda: self.rebuild_requested.emit("language"))
         self.settings.theme_changed.connect(lambda: self.rebuild_requested.emit("theme"))
@@ -136,6 +139,7 @@ class MainWindow(QMainWindow):
             "history": self.history,
             "compare": self.compare,
             "lan": self.lan,
+            "tools": self.tools,
             "settings": self.settings,
             "measuring": self.measuring,
             "run": self.run_page,
@@ -143,7 +147,7 @@ class MainWindow(QMainWindow):
         for widget in self.screens.values():
             self.pages.addWidget(widget)
         # Each one is filled when first shown: opening the app only pays for the home screen.
-        self._dirty = {"campaigns", "scenarios", "history", "compare", "lan", "settings"}
+        self._dirty = {"campaigns", "scenarios", "history", "compare", "lan", "tools", "settings"}
         self._run_origin = "home"
 
         self.nav = QButtonGroup(self)
@@ -384,6 +388,11 @@ class MainWindow(QMainWindow):
         if test_now:
             self.start_measurement("test")
 
+    def shut_down(self) -> None:
+        """This window goes away (closed, or replaced by one in another language)."""
+        self.lan.shut_down()
+        self.tools.shut_down()
+
     # --- opening and closing --------------------------------------------------------------------
 
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 - Qt
@@ -417,6 +426,6 @@ class MainWindow(QMainWindow):
             else:
                 event.ignore()
                 return
-        self.lan.shut_down()
+        self.shut_down()
         self.ctx.close()
         event.accept()
