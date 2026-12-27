@@ -101,12 +101,35 @@ jobs:
     needs: publish
     if: github.event_name != 'push'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # Pages keeps each file for up to 10 minutes. Right after another publication the old index is
+      # still served, and the check would install the previous version. The index and its signature
+      # expire on their own, so both must be the new ones.
+      - name: Esperar o site servir a versão nova
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url=$(python3 -c 'import sys; sys.path.insert(0, "packaging/linux"); import deb; print(deb.REPO_URL)')
+          version=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq '.tagName | ltrimstr("v")')
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          for _ in $(seq 60); do
+            curl -fsS --retry 3 "$url/dists/stable/main/binary-amd64/Packages" -o "$RUNNER_TEMP/Packages"
+            curl -fsS --retry 3 "$url/dists/stable/InRelease" -o "$RUNNER_TEMP/InRelease"
+            sum=$(sha256sum "$RUNNER_TEMP/Packages" | cut -d' ' -f1)
+            if grep -qx "Version: $version" "$RUNNER_TEMP/Packages" && grep -q "$sum" "$RUNNER_TEMP/InRelease"; then
+              echo "o site serve a $version"
+              exit 0
+            fi
+            sleep 12
+          done
+          echo "::error::o site não passou a servir a $version em 12 minutos"
+          exit 1
 
       - name: Os comandos do README
         run: |
           url=$(python3 -c 'import sys; sys.path.insert(0, "packaging/linux"); import deb; print(deb.REPO_URL)')
           docker run --rm -v "$PWD/packaging/linux:/p:ro" ubuntu:24.04 \
-            /p/test_in_container.sh repository "$url"
+            /p/test_in_container.sh repository "$url" "$VERSION"

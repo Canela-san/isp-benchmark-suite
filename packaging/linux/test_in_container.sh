@@ -5,7 +5,7 @@
 #   test_in_container.sh deb FILE.deb           install, run, open offscreen and under X (xvfb), remove
 #   test_in_container.sh upgrade REPO1 REPO2    install from local repository REPO1, switch to REPO2
 #                                               and check that apt upgrade brings the newer version
-#   test_in_container.sh repository URL         the install commands of the README, against URL
+#   test_in_container.sh repository URL [VERSION]  the install commands of the README, against URL
 #
 # Opening the window for real checks the package dependencies: a missing xcb or fontconfig library
 # shows up here, not on a user's computer.
@@ -123,6 +123,7 @@ case "${1:-}" in
         quiet_apt update
         quiet_apt install -y ispbench
         echo "installed from the repository: $(installed)"
+        [[ -z ${3:-} || $(installed) == "$3" ]] || { echo "expected $3"; exit 1; }
         check_files
         run_app
         ;;
