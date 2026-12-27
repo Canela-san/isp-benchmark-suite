@@ -213,13 +213,35 @@ def clean_room(text: str | None) -> str | None:
     return name[:MAX_NAME] or None
 
 
+_ROOM_WORDS = frozenset(
+    (
+        *("sala", "quarto", "suíte", "cozinha", "escritório", "banheiro", "varanda", "sacada"),
+        *("corredor", "garagem", "lavanderia", "quintal", "bedroom", "kitchen", "office"),
+        *("bathroom", "balcony", "hallway", "garage", "living"),
+    )
+)
+
+
+def room_as_place(scenario: Scenario) -> str | None:
+    """Up to 0.4.0 the place of a scenario was often a room ("Escritório, mesa"). What was written
+    there is the name to offer now, and not the name of the home."""
+    first = (scenario.location_label or "").split(",")[0].strip()
+    return first if first and first.split()[0].casefold() in _ROOM_WORDS else None
+
+
 def known_rooms(db: Database, scenario: Scenario) -> list[str]:
     """The rooms to offer: the ones measured, the last one first, then the others of the plan."""
     names = db.runs.rooms(scenario.id)
     plan = db.plans.get(scenario.plan_id)
-    drawn = [room.name for room in plan.rooms] if plan is not None else []
+    others = [room.name for room in plan.rooms] if plan is not None else []
+    if (place := room_as_place(scenario)) is not None:
+        others.append(place)
     known = {name.casefold() for name in names}
-    return names + [name for name in dict.fromkeys(drawn) if name.casefold() not in known]
+    for name in others:
+        if name.casefold() not in known:
+            known.add(name.casefold())
+            names.append(name)
+    return names
 
 
 def same_room(db: Database, scenario_id: str, text: str | None) -> str | None:
@@ -624,6 +646,7 @@ __all__ = [
     "new_scene",
     "plan_share",
     "recheck_marks",
+    "room_as_place",
     "room_sides",
     "run_verdicts",
     "same_room",

@@ -46,7 +46,7 @@ from ispbench.gui.widgets import (
 )
 from ispbench.homemap import METRICS, MapMetric, Place
 from ispbench.i18n import N_, tr, trn
-from ispbench.services import Measured, connections, known_rooms, measured
+from ispbench.services import Measured, connections, known_rooms, measured, room_as_place
 
 PERIODS = (
     (1, N_("Últimas 24 horas")),
@@ -464,7 +464,9 @@ class MapPage(Page):
             now = utc_now()
             plan = FloorPlan(
                 id=new_id(),
-                title=scenario.location_label or scenario.title,
+                title=tr("Casa")
+                if room_as_place(scenario)
+                else scenario.location_label or scenario.title,
                 created_at=now,
                 updated_at=now,
             )

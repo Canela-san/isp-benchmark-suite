@@ -58,7 +58,7 @@ def resolve_scenario(db: Database, query: str | None, *, create_default: bool = 
     raise CliError("há mais de um cenário; diga qual com --scenario. Veja: ispbench scenario list")
 
 
-TitleArg = Annotated[str, typer.Argument(help='Título, ex.: "Claro 500 Mega · Wi-Fi 6E · Sala".')]
+TitleArg = Annotated[str, typer.Argument(help='Título, ex.: "Claro · Casa".')]
 DescriptionOpt = Annotated[str | None, typer.Option("--description", "-d", help="Descrição livre.")]
 IspOpt = Annotated[str | None, typer.Option("--isp", help="Operadora, ex.: Claro.")]
 AccessOpt = Annotated[AccessTech | None, typer.Option("--access", help="Tecnologia de acesso.")]

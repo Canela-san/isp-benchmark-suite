@@ -21,6 +21,7 @@ from ispbench.services import (
     clean_room,
     known_rooms,
     measured,
+    room_as_place,
     room_sides,
     same_room,
     scenes,
@@ -165,3 +166,27 @@ def test_the_report_has_a_line_for_each_room(tmp_path: Path) -> None:
         assert "<td>Quarto</td>" in page and "<td>Sem cômodo</td>" in page
         db.runs.set_room([r.id for r in db.runs.select()], None)
         assert "Cômodo por cômodo" not in build(db, [scenario])
+
+
+@pytest.mark.parametrize(
+    ("place", "room"),
+    [
+        ("Quarto", "Quarto"),
+        ("escritório, mesa", "escritório"),
+        ("Quarto da Ana", "Quarto da Ana"),
+        ("Casa", None),
+        ("Casa do João", None),
+        (None, None),
+    ],
+)
+def test_the_room_written_as_the_place_before(
+    tmp_path: Path, place: str | None, room: str | None
+) -> None:
+    scenario = make_scenario(location_label=place)
+    with Database.open(tmp_path / "a.db") as db:
+        db.scenarios.add(scenario)
+        assert room_as_place(scenario) == room
+        assert known_rooms(db, scenario) == ([room] if room else [])
+        run = make_run(scenario.id, room="Quarto")
+        db.runs.add(RunBundle(run=run))
+        assert known_rooms(db, scenario).count("Quarto") == 1
