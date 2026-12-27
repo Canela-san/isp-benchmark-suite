@@ -74,6 +74,11 @@ class Scenario:
         if self.wifi_band_ghz is not None and self.wifi_band_ghz not in (2.4, 5.0, 6.0):
             raise ValueError(f"unknown Wi-Fi band: {self.wifi_band_ghz} GHz")
 
+    @property
+    def only_one_medium(self) -> bool:
+        """Whether it is about the cable, or about the Wi-Fi, and not about any of them."""
+        return self.medium not in (Medium.ANY, Medium.OTHER)
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Computer:
@@ -116,6 +121,8 @@ class Campaign:
     days: int | None
     """``None``: until someone stops it."""
     active: bool = True
+    every_link: bool = False
+    """Measure by each connection that is on, one after the other, instead of only one."""
     created_at: str
     updated_at: str
 

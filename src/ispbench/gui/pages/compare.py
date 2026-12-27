@@ -1,8 +1,9 @@
-"""Comparar: two scenarios (or computers, network cards, connections, networks) side by side, with
-the conclusion for each metric (3.12)."""
+"""Comparar: two scenarios, or two connections of one (or computers, network cards, networks)
+side by side, with the conclusion for each metric (3.12)."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import partial
 
@@ -11,10 +12,11 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from ispbench import textfmt
 from ispbench.analysis.compare import MIN_RUNS, Comparison, Outcome, compare
+from ispbench.domain import Scenario
 from ispbench.environment import Trait
 from ispbench.gui import charts, dialogs, reports
 from ispbench.gui.context import AppContext
-from ispbench.gui.theme import scenario_color
+from ispbench.gui.theme import SCENARIO_COLORS, scenario_color
 from ispbench.gui.widgets import (
     Card,
     Combo,
@@ -30,7 +32,7 @@ from ispbench.gui.widgets import (
     row,
 )
 from ispbench.i18n import N_, tr
-from ispbench.services import Measured, measured, run_verdicts, scenes
+from ispbench.services import Measured, connections, measured, run_verdicts, scenes, sides
 
 HELP_OF = {
     "download_mbps": "download",
@@ -71,6 +73,24 @@ class Side:
     name: str
     color: str
     runs: list[Measured]
+    scenario_id: str | None = None
+    connection: str | None = None
+
+    def called(self, other: Side) -> str:
+        """Beside another connection of the same scenario, only the connection says something."""
+        same = self.scenario_id is not None and self.scenario_id == other.scenario_id
+        return self.connection if same and self.connection else self.name
+
+
+def _colors(scenarios: Sequence[Scenario]) -> list[str]:
+    """The color of each scenario; the second connection of the same one takes another."""
+    used: list[str] = []
+    for index, scenario in enumerate(scenarios):
+        color = scenario_color(scenario.color, index)
+        if color in used and scenario in scenarios[:index]:
+            color = next((c for c in SCENARIO_COLORS if c not in used), color)
+        used.append(color)
+    return used
 
 
 class ComparePage(Page):
@@ -148,8 +168,11 @@ class ComparePage(Page):
             self.b.setCurrentIndex(0 if self.a.currentIndex() else 1)
         for combo in (self.a, self.b):
             combo.blockSignals(False)
-            combo.setMinimumWidth(260)
-        self.add(row(label("A", "label"), self.a, label("B", "label"), self.b, None, spacing=10))
+            combo.setMinimumWidth(240)
+        sides = row(label("A", "label"), self.a, label("B", "label"), self.b, spacing=10)
+        sides.setStretch(1, 1)  # names with the scenario and the connection are long
+        sides.setStretch(3, 1)
+        self.add(sides)
         self.results = QWidget()
         self.results_layout = QHBoxLayout(self.results)
         self.add(self.results)
@@ -170,16 +193,26 @@ class ComparePage(Page):
         """What there is to compare: the scenarios, or the runs gathered by what they share."""
         db, trait = self.ctx.db, self.trait
         if trait is None:
+            every = [side for s in db.scenarios.list() for side in sides(db, s, lan=True)]
+            colors = _colors([side.scenario for side in every])
             return [
                 Side(
-                    s.id,
-                    s.title,
-                    scenario_color(s.color, index),
-                    measured(db, scenario_id=s.id, lan=True),
+                    side.key,
+                    side.name,
+                    color,
+                    list(side.items),
+                    side.scenario.id,
+                    side.connection,
                 )
-                for index, s in enumerate(db.scenarios.list())
+                for side, color in zip(every, colors, strict=True)
             ]
         items = measured(db, scenario_id=self.within.currentData(), lan=True)
+        if trait is Trait.CONNECTION:
+            return [
+                Side(c.key, c.name, scenario_color(None, index), list(c.items))
+                for index, c in enumerate(connections(items))
+                if c.key
+            ]
         where = scenes(db, [m.run for m in items])
         groups: dict[str, tuple[str, list[Measured]]] = {}
         for item in items:
@@ -197,10 +230,11 @@ class ComparePage(Page):
         if trait is None:
             return empty_state(
                 "git-compare-arrows",
-                tr("Crie um segundo cenário para comparar"),
+                tr("Ainda não há dois lados para comparar"),
                 tr(
-                    "Por exemplo, o mesmo plano por cabo e por Wi-Fi, ou a operadora de antes e a "
-                    "de agora. Na tela Cenários, “Duplicar” ajuda."
+                    "Para comparar cabo e Wi-Fi, meça pelos dois no mesmo cenário: cada conexão "
+                    "vira um lado. Para comparar operadoras, planos ou cômodos, crie um segundo "
+                    "cenário; na tela Cenários, “Duplicar” ajuda."
                 ),
                 t,
             )
@@ -220,8 +254,11 @@ class ComparePage(Page):
 
     def choose(self, first: str, second: str) -> None:
         self.by.setCurrentIndex(0)
-        for combo, scenario_id in ((self.a, first), (self.b, second)):
-            combo.setCurrentIndex(max(0, combo.findData(scenario_id)))
+        for combo, wanted in ((self.a, first), (self.b, second)):
+            keys = [str(combo.itemData(i)) for i in range(combo.count())]
+            # A whole scenario stands for the first of its connections.
+            found = next((i for i, key in enumerate(keys) if key.split("|")[0] == wanted), 0)
+            combo.setCurrentIndex(keys.index(wanted) if wanted in keys else found)
 
     def _render(self) -> None:
         if not self.a.count():
@@ -245,13 +282,14 @@ class ComparePage(Page):
         if a.key == b.key:
             inner.addWidget(label(tr("Escolha dois lados diferentes."), "muted"))
             return
+        name_a, name_b = a.called(b), b.called(a)
         result = compare(
             [m.metrics for m in a.runs],
             [m.metrics for m in b.runs],
-            name_a=a.name,
-            name_b=b.name,
+            name_a=name_a,
+            name_b=name_b,
         )
-        summary = label(result.summary(a.name, b.name), "h3")
+        summary = label(result.summary(name_a, name_b), "h3")
         summary.setAccessibleName(summary.text())
         inner.addWidget(summary)
         for warning in (result.period_warning, result.method_warning, self._mixed(a, b)):
@@ -267,9 +305,9 @@ class ComparePage(Page):
                     "small",
                 )
             )
-        inner.addWidget(self._table(result, a.name, b.name, a.color, b.color))
-        inner.addWidget(self._uses(a.runs, b.runs, a.name, b.name))
-        inner.addWidget(self._charts(a.runs, b.runs, a.name, b.name, a.color, b.color))
+        inner.addWidget(self._table(result, name_a, name_b, a.color, b.color))
+        inner.addWidget(self._uses(a.runs, b.runs, name_a, name_b))
+        inner.addWidget(self._charts(a.runs, b.runs, name_a, name_b, a.color, b.color))
 
     def _mixed(self, a: Side, b: Side) -> str | None:
         """Two computers measured on two different plans say more about the plans."""
@@ -415,8 +453,10 @@ class ComparePage(Page):
     def _report(self) -> None:
         db = self.ctx.db
         if len(self._sides) < 2:
-            chosen = [db.scenarios.get(key) for key in self._sides]
+            keys = list(self._sides)
         else:
-            chosen = [db.scenarios.get(str(c.currentData())) for c in (self.a, self.b)]
+            keys = [str(c.currentData()) for c in (self.a, self.b)]
+        ids = [side.scenario_id for key in keys if (side := self._sides.get(key))]
+        chosen = [db.scenarios.get(i) for i in ids if i]
         scenarios = list({s.id: s for s in chosen if s is not None}.values())
         reports.save_report(self, db, scenarios)

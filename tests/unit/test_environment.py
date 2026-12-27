@@ -166,7 +166,7 @@ def test_traits(db: Database) -> None:
     assert where.of(runs[0], Trait.ADAPTER) == ("pci:168c:003e", "Qualcomm QCA6174")
     assert where.of(runs[1], Trait.ADAPTER) == ("Qualcomm QCA6174", "Qualcomm QCA6174")
     assert where.of(runs[2], Trait.ADAPTER) is None
-    assert where.of(runs[0], Trait.CONNECTION) == ("Wi-Fi 5 (5 GHz)", "Wi-Fi 5 (5 GHz)")
+    assert where.of(runs[0], Trait.CONNECTION) == ("wifi/wifi5/5.0", "Wi-Fi 5 (5 GHz)")
     names = [found[0] for r in runs if (found := where.of(r, Trait.NETWORK))]
     assert names == ["Casa", "TP-Link AX55", "Casa"]
 

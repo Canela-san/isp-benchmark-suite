@@ -143,6 +143,17 @@ def test_the_last_run_tells_the_campaign_ended(
     assert "terminou" in told[0] and "1 de 1 medições" in told[0]
 
 
+def test_a_moment_measured_by_the_cable_and_the_wifi(tmp_path: Path, told: list[str]) -> None:
+    path = tmp_path / "a.db"
+    campaign = prepare(path, medium=Medium.ANY, every_link=True)
+    assert fire(campaign, path, "--sim-preset", "cable-and-wifi") == 0
+    with Database.open(path) as db:
+        runs = db.runs.select(newest_first=False)
+        assert [r.iface_kind for r in runs] == [Medium.ETHERNET, Medium.WIFI]
+        assert {r.campaign_id for r in runs} == {campaign.id}
+        assert len(db.campaigns.runs(campaign.id)) == 1  # one moment, one dot on the map
+
+
 def test_from_the_command_line(
     tmp_path: Path, scheduler: MemoryScheduler, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -164,3 +175,5 @@ def test_from_the_command_line(
     assert scheduler.tasks == {}
     assert main([*add[:-2], "--at", "25h", "--db", path]) == 2
     assert "25h" in capsys.readouterr().err
+    assert main([*add[:-2], "--every-link", "--db", path]) == 2  # a scenario about the Wi-Fi only
+    assert "--medium any" in " ".join(capsys.readouterr().err.split())

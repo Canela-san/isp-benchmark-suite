@@ -35,9 +35,9 @@ Barra lateral fixa com essas seções e, no topo, o **cenário ativo** (as medi�
 |---|---|---|
 | 1 | Boas-vindas | O que o app faz, em três frases. Escolha de idioma. |
 | 2 | Privacidade | O que é coletado, o que nunca é coletado, quem recebe dados (provedor do teste de velocidade). Consentimento opcional para o M-Lab. |
-| 3 | Sua conexão | Detecção automática: "Você está no Wi-Fi 6 (5 GHz), sinal bom. Operadora: Claro." No Windows, pedido de permissão de localização com a explicação do porquê. |
+| 3 | Sua conexão | Detecção automática de tudo o que está ligado: "Você está no cabo, a 1.000 Mbps. Você está no Wi-Fi 6 (5 GHz), sinal bom." A operadora e o roteador também se preenchem sozinhos. No Windows, pedido de permissão de localização com a explicação do porquê. |
 | 4 | Seu plano | Velocidade contratada de download e upload, com dica de onde achar (fatura, app da operadora). Pode pular. |
-| 5 | Primeiro cenário | Título sugerido a partir das respostas ("Claro 500 Mega · Wi-Fi 6 · Sala"), descrição opcional. |
+| 5 | Primeiro cenário | Título sugerido a partir das respostas ("Claro 500 Mega · Sala"), descrição opcional. Vale para todas as conexões. |
 | 6 | Primeiro teste | Teste rápido com a tela de medição ao vivo, terminando no resultado. |
 | 7 | Próximo passo | Sugestão: "Para saber como sua internet se comporta de verdade, meça 5 vezes por dia durante uma semana." Um clique cria a campanha. |
 
@@ -67,7 +67,11 @@ Os esboços abaixo mostram conteúdo e hierarquia, não o visual final.
 └──────────────┴─────────────────────────────────────────────────────────────┘
 ```
 
+Com mais de uma conexão ligada, uma linha abaixo do botão diz por onde o teste vai medir: todas, uma depois da outra, ou só uma. Quando o cenário já foi medido por mais de uma, blocos lado a lado mostram a velocidade e o ping de cada, e o que vem abaixo (veredictos, avisos, gráficos) é da conexão escolhida ali.
+
 ### Medindo
+
+Num teste por várias conexões, a primeira linha mostra qual está sendo medida ("✓ Cabo ● Wi-Fi, conexão 2 de 2").
 
 ```text
   Medindo: Claro 500 Mega · Wi-Fi 6E · Escritório                 [Cancelar]
@@ -85,6 +89,8 @@ Os esboços abaixo mostram conteúdo e hierarquia, não o visual final.
 
 ### Resultado
 
+Num teste por várias conexões, começa por elas lado a lado e por uma frase ("Mais rápida nesta coleta: Cabo, com 498 Mbps. Wi-Fi 6 (5 GHz) ficou em 63% disso."). O resto é da conexão escolhida.
+
 Abre com uma frase de resumo ("Sua conexão está boa para tudo, exceto jogos à noite"), seguida de:
 
 - cartões de download, upload, ping, jitter, perda e bufferbloat (nota A–F), cada um com "o que é isso?";
@@ -98,14 +104,14 @@ Abre com uma frase de resumo ("Sua conexão está boa para tudo, exceto jogos à
 Lista em cartões (título, descrição, ícone do meio, cor, número de medições, última medição) e o editor:
 
 ```text
-  Novo cenário
+  Novo cenário                                         [Preencher sozinho]
   Título *       [Claro 500 Mega · Wi-Fi 6E · Escritório            ]  ← sugerido
   Descrição      [Roteador novo da operadora, notebook na mesa       ]
   Operadora      [Claro            ▾]   detectada automaticamente
   Plano          Download [500] Mbps   Upload [50] Mbps   (?) onde achar
   Tecnologia     ( ) Fibra  (•) Cabo coaxial  ( ) DSL  ( ) Rádio  ( ) 4G/5G  ( ) Satélite
-  Conexão        ( ) Cabo de rede  (•) Wi-Fi  ( ) Celular
-  Wi-Fi          Padrão [Wi-Fi 6E ▾]   Banda [6 GHz ▾]          [Detectar agora]
+  Conexão        (•) Todas  ( ) Só cabo  ( ) Só Wi-Fi  ( ) Só celular
+  Wi-Fi          Padrão [Wi-Fi 6E ▾]   Banda [6 GHz ▾]   ← só para "Só Wi-Fi"
   Roteador       [TP-Link Archer AXE75             ]
   Local          [Escritório, mesa                 ]
   Computador     [Notebook do trabalho             ]

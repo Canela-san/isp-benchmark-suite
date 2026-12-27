@@ -43,31 +43,31 @@ def test_assistant_creates_the_first_scenario(qtbot: QtBot, isolated_data_dir: P
     wizard._next()  # privacy, M-Lab left unchecked
     assert ctx.config.provider == "cloudflare"
     assert not ctx.config.ndt7_consent
-    wizard._detected(
+    ctx.connected.now = [
         NetContext(
             os="Teste",
             interface="wlan0",
             iface_kind=Medium.WIFI,
             wifi=WifiInfo(freq_mhz=5180, rssi_dbm=-60.0),
         )
-    )
+    ]
+    wizard._detected()
     assert "sinal bom" in wizard.connection.text()
     wizard._next()  # connection
     wizard.isp.setText("Claro")
     wizard.down.setValue(500)
     wizard._next()  # plan
     wizard.location.setText("Sala")
-    assert wizard.title.text() == "Claro 500 Mega · Wi-Fi 5 GHz · Sala"
+    assert wizard.title.text() == "Claro 500 Mega · Sala"
     wizard._next()
     assert wizard.step == 5
     wizard._finish(False)
     assert window.wizard is None
     scenario = ctx.active_scenario()
     assert scenario is not None
-    assert scenario.title == "Claro 500 Mega · Wi-Fi 5 GHz · Sala"
+    assert scenario.title == "Claro 500 Mega · Sala"
     assert scenario.plan_down_mbps == 500
-    assert scenario.medium is Medium.WIFI
-    assert scenario.wifi_band_ghz == 5.0
+    assert scenario.medium is Medium.ANY  # the cable fits in it later
     assert config_module.load().onboarded
 
 

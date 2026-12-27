@@ -243,7 +243,8 @@
             "ethernet",
             "wifi",
             "cellular",
-            "other"
+            "other",
+            "any"
           ]
         },
         "wifi_standard": {

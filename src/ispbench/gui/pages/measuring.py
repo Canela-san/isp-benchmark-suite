@@ -60,6 +60,8 @@ class MeasuringPage(Page):
         self._run_id: str | None = None
         self._status: str | None = None
         self._on_wifi = False
+        self._legs = 1
+        self._names: list[str] = []
         self._timer = QTimer(self)
         self._timer.setInterval(250)
         self._timer.timeout.connect(self._tick)
@@ -91,6 +93,9 @@ class MeasuringPage(Page):
         top.addWidget(self.cancel_button, 0, Qt.AlignmentFlag.AlignTop)
         layout.addLayout(top)
 
+        self.legs_line = label("", rich=True)
+        self.legs_line.hide()
+        layout.addWidget(self.legs_line)
         self.steps = label("", rich=True)
         self.steps.setAccessibleName(tr("Etapas da medição"))
         layout.addWidget(self.steps)
@@ -139,45 +144,79 @@ class MeasuringPage(Page):
 
     # --- running --------------------------------------------------------------------------------
 
-    def start(self, scenario: Scenario, profile: Profile, purpose: str) -> None:
+    def start(
+        self,
+        scenario: Scenario,
+        profile: Profile,
+        purpose: str,
+        *,
+        via: str = "auto",
+        legs: int = 1,
+    ) -> None:
+        """``via``: by which connection, or ``all``, in ``legs`` runs, one after the other."""
         ctx = self.ctx
         self.scenario = scenario
         self.purpose = purpose
         self.profile = profile
-        self._started = time.monotonic()
         self._planned = 75.0 if profile is Profile.QUICK else 260.0
-        self._phase = "prepare"
-        self._done_steps = set()
-        self._probes = {}
-        self._speed = {"download": [], "upload": []}
-        self._last = {}
-        self._lost = 0
         self._run_id = None
         self._status = None
-        self._on_wifi = False
+        self._legs = legs
+        self._names = []
+        self._new_leg()
+        self.legs_line.hide()
         self.kicker.setText(
             tr("Descobrindo o que está lento") if purpose == "diagnosis" else tr("Medindo")
         )
         self.heading.setText(scenario.title)
-        self.value.setText("—")
-        self.caption.setText(tr("Preparando: vendo a conexão e escolhendo o servidor…"))
-        self.context_line.setText(tr("Lendo a conexão deste computador…"))
-        self.facts.setText("")
-        self.chart.unit = "ms"
-        self.chart.set_series([])
         self.cancel_button.setEnabled(True)
         self.cancel_button.setText(tr("Cancelar"))
-        self._render_steps()
         arguments = run_arguments(
             scenario_id=scenario.id,
             profile=profile,
             db_path=ctx.db_path,
+            via=via,
             simulate=ctx.simulate,
             sim_preset=ctx.sim_preset,
             sim_scale=ctx.sim_scale,
         )
         self.process.start(arguments)
         self._timer.start()
+
+    def _new_leg(self) -> None:
+        """A run starts from nothing: the first one, or the next connection of the same test."""
+        self._started = time.monotonic()
+        self._phase = "prepare"
+        self._done_steps = set()
+        self._probes = {}
+        self._speed = {"download": [], "upload": []}
+        self._last = {}
+        self._lost = 0
+        self._on_wifi = False
+        self.value.setText("—")
+        self.caption.setText(tr("Preparando: vendo a conexão e escolhendo o servidor…"))
+        self.context_line.setText(tr("Lendo a conexão deste computador…"))
+        self.facts.setText("")
+        self.chart.unit = "ms"
+        self.chart.set_series([])
+        self._render_steps()
+
+    def _next_connection(self, event: dict[str, Any]) -> None:
+        t = self.ctx.tokens
+        self._legs = int(event.get("of") or 1)
+        self._names.append(tr(str(event.get("name") or "")))
+        self._new_leg()
+        now = len(self._names)
+        parts = [f"<span style='color:{t.sidebar_muted}'>✓&nbsp;{n}</span>"
+                 for n in self._names[:-1]]  # fmt: skip
+        parts.append(
+            f"<span style='color:{t.accent}; font-weight:700'>●&nbsp;{self._names[-1]}</span>"
+        )
+        count = tr("conexão {n} de {total}").format(n=now, total=self._legs)
+        parts.append(f"<span style='color:{t.sidebar_muted}'>{count}</span>")
+        self.legs_line.setText("&nbsp;&nbsp;&nbsp;&nbsp;".join(parts))
+        self.legs_line.setAccessibleName(f"{self._names[-1]}, {count}")
+        self.legs_line.show()
 
     def cancel(self) -> None:
         self.cancel_button.setEnabled(False)
@@ -217,9 +256,11 @@ class MeasuringPage(Page):
     def _on_event(self, event: dict[str, Any]) -> None:
         kind = event.get("event")
         seconds = event.get("t_ms", 0) / 1000
-        if kind == "run_started":
+        if kind == "connection_started":
+            self._next_connection(event)
+        elif kind == "run_started":
             self._planned = float(event.get("planned_s") or self._planned)
-            self._run_id = event.get("run_id")
+            self._run_id = self._run_id or event.get("run_id")
         elif kind == "phase_started":
             phase = str(event.get("phase"))
             if phase in PHASE_TO_STEP:
@@ -258,8 +299,10 @@ class MeasuringPage(Page):
         elif kind == "context":
             self._show_context(event)
         elif kind == "finished":
-            self._status = event.get("status")
-            self._run_id = event.get("run_id") or self._run_id
+            # Of a test through several connections, the first run speaks for all: its result
+            # shows the others beside it.
+            self._status = self._status or event.get("status")
+            self._run_id = self._run_id or event.get("run_id")
 
     @property
     def _latency(self) -> list[tuple[float, float | None]]:
@@ -362,10 +405,11 @@ class MeasuringPage(Page):
             )
 
     def _tick(self) -> None:
-        elapsed = time.monotonic() - self._started
-        share = min(0.98, elapsed / max(1.0, self._planned))
-        self.bar.setValue(round(share * 1000))
-        left = max(0.0, self._planned - elapsed)
+        before = max(0, len(self._names) - 1) * self._planned
+        elapsed = before + min(self._planned, time.monotonic() - self._started)
+        total = self._planned * self._legs
+        self.bar.setValue(round(min(0.98, elapsed / max(1.0, total)) * 1000))
+        left = max(0.0, total - elapsed)
         if left > 2:
             self.time_left.setText(
                 tr("Cerca de {time} restantes").format(time=textfmt.seconds(left))

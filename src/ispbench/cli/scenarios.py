@@ -48,6 +48,7 @@ def resolve_scenario(db: Database, query: str | None, *, create_default: bool = 
             id=new_id(),
             title="Minha conexão",
             description="Criado na primeira medição. Edite com: ispbench scenario edit",
+            medium=Medium.ANY,
             created_at=now,
             updated_at=now,
         )
@@ -67,7 +68,13 @@ PlanDownOpt = Annotated[
 PlanUpOpt = Annotated[
     float | None, typer.Option("--plan-up", help="Upload contratado, em Mbps.", min=0)
 ]
-MediumOpt = Annotated[Medium | None, typer.Option("--medium", help="Meio de conexão.")]
+MediumOpt = Annotated[
+    Medium | None,
+    typer.Option(
+        "--medium",
+        help="Conexão que o cenário mede; any aceita todas, cada uma com os seus números (padrão).",
+    ),
+]
 StandardOpt = Annotated[WifiStandard | None, typer.Option("--wifi", help="Padrão do Wi-Fi.")]
 BandOpt = Annotated[Band | None, typer.Option("--band", help="Banda do Wi-Fi, em GHz.")]
 RouterOpt = Annotated[str | None, typer.Option("--router", help="Roteador, ex.: TP-Link AX55.")]
@@ -145,10 +152,10 @@ def scenario_add(
     tag: TagOpt = None,
     db_path: DbOption = None,
 ) -> None:
-    """Cria um cenário: uma operadora, um plano, um meio, um lugar."""
+    """Cria um cenário: uma operadora, um plano, um lugar."""
     now = utc_now()
     if medium is None:
-        medium = Medium.WIFI if (wifi or band) else Medium.OTHER
+        medium = Medium.WIFI if (wifi or band) else Medium.ANY
     values = _changes(
         description=description,
         isp_name=isp,

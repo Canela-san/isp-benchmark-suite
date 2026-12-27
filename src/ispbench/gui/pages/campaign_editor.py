@@ -7,6 +7,7 @@ from datetime import datetime
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QDialog,
     QFormLayout,
     QLineEdit,
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import (
 from ispbench import textfmt
 from ispbench.campaigns import plan, service
 from ispbench.campaigns.schedule import SchedulerError
-from ispbench.domain import Campaign, Profile
+from ispbench.domain import Campaign, Profile, Scenario
 from ispbench.gui import dialogs
 from ispbench.gui.context import AppContext
 from ispbench.gui.widgets import Card, Combo, NameCombo, button, label, row
@@ -93,6 +94,19 @@ class CampaignEditor(QDialog):
         self.speed = Combo()
         self.speed.setAccessibleName(tr("Testes de velocidade por dia"))
         form.addRow(tr("Testes de velocidade"), self.speed)
+        self.every_link = QCheckBox(tr("Medir por todas, uma depois da outra"))
+        self.every_link.setAccessibleName(
+            tr("Com mais de uma conexão ligada, medir por todas, uma depois da outra")
+        )
+        self.every_link.setToolTip(
+            tr(
+                "Com o cabo e o Wi-Fi ligados ao mesmo tempo, cada horário mede pelos dois e "
+                "mostra a diferença."
+            )
+        )
+        self.every_link.setChecked(len(ctx.connected.now or ()) > 1)
+        form.addRow(tr("Conexões"), self.every_link)
+        self.form = form
         layout.addLayout(form)
 
         cost = Card(role="quiet", margins=(16, 12, 16, 12))
@@ -113,6 +127,7 @@ class CampaignEditor(QDialog):
         self.times.textChanged.connect(self._times_changed)
         for combo in (self.scenario, self.length, self.profile, self.speed):
             combo.currentIndexChanged.connect(self._describe)
+        self.every_link.toggled.connect(self._describe)
         for option in self.templates.buttons():
             if option.property("template") == template_id:
                 option.setChecked(True)
@@ -167,6 +182,9 @@ class CampaignEditor(QDialog):
         times = self._chosen_times()
         scenario = self.ctx.db.scenarios.get(str(self.scenario.currentData()))
         self.start.setEnabled(bool(times) and scenario is not None)
+        self.form.setRowVisible(
+            self.every_link, scenario is not None and not scenario.only_one_medium
+        )
         if not times or scenario is None:
             self.summary.setText(tr("Escolha pelo menos um horário."))
             self.cost.setText("")
@@ -186,8 +204,12 @@ class CampaignEditor(QDialog):
             profile=Profile(self.profile.currentData()),
             speed_tests_per_day=int(self.speed.currentData() or 0),
             days=days,
+            links=2 if self._measures_all(scenario) else 1,
         )
         self.cost.setText(service.data_text(use))
+
+    def _measures_all(self, scenario: Scenario) -> bool:
+        return self.every_link.isChecked() and not scenario.only_one_medium
 
     # --- saving ---------------------------------------------------------------------------------
 
@@ -207,6 +229,7 @@ class CampaignEditor(QDialog):
                 days=self.length.currentData(),
                 speed_tests_per_day=int(self.speed.currentData() or 0),
                 profile=Profile(self.profile.currentData()),
+                every_link=self._measures_all(scenario),
                 db_path=ctx.db_path,
             )
         except SchedulerError as exc:

@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from ispbench.domain import Computer
+from ispbench.egress import Link
 from ispbench.netinfo import Around, NetContext
 from ispbench.netinfo.hardware import CpuTime, Moment
 from ispbench.netinfo.router import Router
@@ -52,6 +53,8 @@ class Toolkit:
     """How crowded the Wi-Fi is. It scans, so it is only asked when nothing is being measured."""
     cpu_time: Callable[[], CpuTime] | None = None
     interface_errors: Callable[[str | None], int | None] | None = None
+    links: Callable[[], list[Link]] = list
+    """The connections this computer could use now, the preferred one first."""
 
 
 def speed_provider(name: str) -> ThroughputProvider | None:
@@ -119,4 +122,5 @@ def system_toolkit(*, provider: str = "cloudflare") -> Toolkit:
         around=netinfo.look_around,
         cpu_time=hardware.cpu_time,
         interface_errors=hardware.interface_errors,
+        links=netinfo.links,
     )

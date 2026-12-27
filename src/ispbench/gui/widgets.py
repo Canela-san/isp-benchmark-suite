@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from PySide6.QtCore import QPoint, QPointF, QSize, Qt, QTimer
 from PySide6.QtGui import (
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLayout,
     QMenu,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -292,6 +293,62 @@ class HeroFrame(QFrame):
         self.field.setGeometry(self.width() - width, 0, width, self.height())
 
 
+class ChoiceTile(QPushButton):
+    """A button with a name, a number and its details: one of a few, the chosen one marked."""
+
+    def __init__(
+        self,
+        title: str,
+        value: str,
+        detail: str,
+        *,
+        share: float | None = None,
+        facts: Sequence[tuple[str, str]] = (),
+    ) -> None:
+        super().__init__()
+        self.setCheckable(True)
+        self.setProperty("role", "choice")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        body = QVBoxLayout(self)
+        body.setContentsMargins(18, 14, 18, 14)
+        body.setSpacing(2)
+        body.addWidget(label(title, "label"))
+        body.addWidget(tabular(label(value, "value" if facts else "value-small", wrap=False)))
+        if share is not None:
+            bar = QProgressBar()
+            bar.setRange(0, 1000)
+            bar.setValue(round(1000 * share))
+            bar.setTextVisible(False)
+            body.addSpacing(6)
+            body.addWidget(bar)
+            body.addSpacing(4)
+        body.addWidget(label(detail, "small"))
+        if facts:
+            body.addSpacing(8)
+            columns = grid(2, 14)
+            columns.setVerticalSpacing(8)
+            for index, (name, text) in enumerate(facts):
+                pair = column(
+                    label(name, "small"), tabular(label(text, "value-small", wrap=False)), spacing=0
+                )
+                columns.addLayout(pair, index // 2, index % 2)
+            body.addLayout(columns)
+        body.addStretch(1)
+        for child in self.findChildren(QWidget):
+            child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            child.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        spoken = [title, value, detail, *(f"{name}: {text}" for name, text in facts)]
+        self.setAccessibleName(". ".join(part for part in spoken if part))
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt
+        return self.minimumSizeHint()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt
+        inner = self.layout()
+        return super().minimumSizeHint() if inner is None else inner.minimumSize()
+
+
 class Card(QFrame):
     def __init__(
         self, role: str = "card", *, margins: tuple[int, int, int, int] = (20, 18, 20, 18)
@@ -457,6 +514,23 @@ class Page(QScrollArea):
         not fit is cut."""
         self._fits.append(arrange)
         arrange(self._room())
+
+    def flow(self, cards: Sequence[QWidget], *, most: int, spacing: int = 12) -> QGridLayout:
+        """The cards in as many columns as their words leave room for."""
+        layout = grid(most, spacing)
+
+        def arrange(room: int) -> None:
+            widest = max((card.minimumSizeHint().width() for card in cards), default=0)
+            columns = max(1, min(most, (room + spacing) // max(1, widest + spacing)))
+            if len(cards) % columns == 1 and columns > 2:
+                columns -= 1  # one alone on the last line looks like a mistake
+            for index, card in enumerate(cards):
+                layout.addWidget(card, index // columns, index % columns)
+            for index in range(most):
+                layout.setColumnStretch(index, 1 if index < columns else 0)
+
+        self.fit(arrange)
+        return layout
 
     def _room(self) -> int:
         margins = self.widget().layout().contentsMargins()  # type: ignore[union-attr]

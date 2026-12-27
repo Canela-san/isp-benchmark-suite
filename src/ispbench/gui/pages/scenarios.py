@@ -16,7 +16,7 @@ from ispbench.gui.pages.scenario_editor import ScenarioEditor, duplicate
 from ispbench.gui.theme import scenario_color
 from ispbench.gui.widgets import Card, Page, button, empty_state, grid, header, label, more, row
 from ispbench.i18n import tr, trn
-from ispbench.services import ScenarioInfo, scenario_infos
+from ispbench.services import ScenarioInfo, recheck_marks, scenario_infos
 
 
 def edit_scenario(
@@ -24,7 +24,14 @@ def edit_scenario(
 ) -> Scenario | None:
     """Open the editor; save and return the scenario, or ``None`` if the person gave up."""
     index = ctx.db.scenarios.count()
-    editor = ScenarioEditor(ctx.tokens, parent, scenario, color_index=index)
+    editor = ScenarioEditor(
+        ctx.tokens,
+        parent,
+        scenario,
+        color_index=index,
+        connected=ctx.connected,
+        ask_internet=ctx.may_ask_isp,
+    )
     if editor.exec() != ScenarioEditor.DialogCode.Accepted or editor.result_scenario is None:
         return None
     saved = editor.result_scenario
@@ -32,6 +39,7 @@ def edit_scenario(
         ctx.db.scenarios.add(saved)
     else:
         ctx.db.scenarios.update(saved)
+        recheck_marks(ctx.db, saved)  # it may now be about another connection
     ctx.data_changed.emit()
     return saved
 
@@ -57,8 +65,8 @@ class ScenariosPage(Page):
             header(
                 tr("Cenários"),
                 tr(
-                    "Cada cenário é uma situação que você mede: operadora, plano, cabo ou Wi-Fi, "
-                    "cômodo."
+                    "Cada cenário é uma situação que você mede: operadora, plano, cômodo. Cabo e "
+                    "Wi-Fi ficam no mesmo, cada um com os seus números."
                 ),
                 new,
             )
@@ -108,7 +116,9 @@ class ScenariosPage(Page):
         if s.archived:
             top.addWidget(label(tr("Arquivado"), "pill", wrap=False))
         card.add(top)
-        card.add(label(labels.describe(s), "muted"))
+        # What it was really measured through says more than "every connection".
+        used = None if s.only_one_medium else " + ".join(info.connections)
+        card.add(label(labels.describe(s, used or None), "muted"))
         if s.description:
             card.add(label(s.description, "small"))
         count = trn("{n} medição", "{n} medições", info.runs).format(n=info.runs)
@@ -135,7 +145,7 @@ class ScenariosPage(Page):
         actions.addWidget(more(menu, tr("Mais ações para {title}").format(title=s.title), t))
         actions.addStretch(1)
         card.add(actions)
-        card.setAccessibleName(f"{s.title}. {labels.describe(s)}. {count}")
+        card.setAccessibleName(f"{s.title}. {labels.describe(s, used or None)}. {count}")
         return card
 
     # --- actions --------------------------------------------------------------------------------
@@ -152,7 +162,13 @@ class ScenariosPage(Page):
 
     def duplicate(self, scenario: Scenario) -> None:
         copy = duplicate(scenario)
-        editor = ScenarioEditor(self.ctx.tokens, self, copy)
+        editor = ScenarioEditor(
+            self.ctx.tokens,
+            self,
+            copy,
+            connected=self.ctx.connected,
+            ask_internet=self.ctx.may_ask_isp,
+        )
         editor.setWindowTitle(tr("Duplicar cenário"))
         if editor.exec() == ScenarioEditor.DialogCode.Accepted and editor.result_scenario:
             self.ctx.db.scenarios.add(editor.result_scenario)

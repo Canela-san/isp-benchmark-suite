@@ -14,7 +14,10 @@ import sys
 import time
 from ctypes import wintypes
 
+import psutil
+
 from ispbench.domain import Medium
+from ispbench.egress import Link, current
 from ispbench.netinfo import NetContext, is_vpn_name
 from ispbench.netinfo.wifi import (
     Around,
@@ -502,6 +505,30 @@ def _in_sight(
         wlan.WlanFreeMemory(entries)
 
 
+def _usable(adapters: list[_Adapter]) -> list[_Adapter]:
+    """The cards with a way to the internet, the preferred one first."""
+    found = (a for a in adapters if a.up and a.gateway(4) and not a.is_vpn)
+    return sorted(found, key=lambda a: a.metric)
+
+
+def links_windows() -> list[Link]:
+    try:
+        usable = [a for a in _usable(_adapters()) if a.kind is not Medium.OTHER]
+        addresses = psutil.net_if_addrs()
+    except OSError:
+        return []
+
+    def own(adapter: _Adapter, family: int) -> str | None:
+        found = (a.address for a in addresses.get(adapter.name, ()) if a.family == family)
+        # Not the link-local one: with it nothing reaches the internet.
+        return next((a for a in found if not a.lower().startswith("fe80")), None)
+
+    return [
+        Link(a.name, a.kind, a.index, own(a, socket.AF_INET), own(a, socket.AF_INET6))
+        for a in usable
+    ]
+
+
 def collect_windows(os_name: str) -> NetContext:
     from ispbench.netinfo.hardware_windows import adapter_info
 
@@ -510,12 +537,11 @@ def collect_windows(os_name: str) -> NetContext:
         adapters = [a for a in _adapters() if a.up]
     except OSError:
         return NetContext(os=os_name, problems=("adapters",))
-    best_index = _best_interface("1.1.1.1")
+    link = current()
+    best_index = _best_interface("1.1.1.1") if link is None else link.index
     best = next((a for a in adapters if a.index == best_index), None)
     vpn = best is not None and best.is_vpn
-    physical = sorted(
-        (a for a in adapters if a.gateway(4) and not a.is_vpn), key=lambda a: a.metric
-    )
+    physical = [a for a in _usable(adapters) if link is None or a.index == link.index]
     chosen = physical[0] if physical else (best if best and not vpn else None)
     if chosen is None:
         return NetContext(os=os_name, vpn=vpn, problems=("no_default_route",))

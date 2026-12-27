@@ -9,18 +9,24 @@ import sqlite3
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from ispbench import config as config_module
-from ispbench import paths
+from ispbench import detect, paths
 from ispbench.campaigns import service
 from ispbench.campaigns.schedule import MemoryScheduler, Scheduler, SchedulerError, system_scheduler
+from ispbench.detect import Provider
 from ispbench.domain import Computer, Scenario
+from ispbench.gui.connected import Connected
 from ispbench.gui.theme import Tokens
-from ispbench.netinfo import Adapter
+from ispbench.netinfo import Adapter, NetContext
 from ispbench.services import empty_old_trash
 from ispbench.storage import Database
+
+if TYPE_CHECKING:
+    from ispbench.simnet import SimNetwork
 
 WATCH_MS = 5000
 
@@ -41,6 +47,7 @@ class AppContext(QObject):
         self.simulate = os.environ.get("ISPBENCH_SIMULATE", "") not in ("", "0")
         self.sim_preset = os.environ.get("ISPBENCH_SIM_PRESET") or None
         self.sim_scale = os.environ.get("ISPBENCH_SIM_SCALE") or None
+        self.connected = Connected(self._read_connections, self._ask_provider)
         self.scheduler: Callable[[], Scheduler] = system_scheduler
         """The system's scheduler, for the campaigns; raises ``SchedulerError`` without one."""
         if self.simulate:
@@ -81,14 +88,36 @@ class AppContext(QObject):
         self.config = settings
         config_module.save(settings)
 
+    @property
+    def may_ask_isp(self) -> bool:
+        """The ISP is told by the server of the speed test, only when the person uses it."""
+        return self.config.provider == "cloudflare" and not self.simulate
+
+    def _read_connections(self) -> list[NetContext]:
+        from ispbench import netinfo
+
+        if self.simulate:
+            network = self._simulated()
+            return netinfo.collect_all(network.links, network.context)
+        return netinfo.collect_all()
+
+    def _ask_provider(self, context: NetContext | None, ask_internet: bool) -> Provider:
+        if self.simulate:
+            return Provider("Operadora Simulada", "Simulada AX3000")
+        return detect.find_provider(context, ask_internet=ask_internet)
+
+    def _simulated(self) -> SimNetwork:
+        from ispbench.simnet import PRESETS, SimNetwork
+
+        make = PRESETS.get(self.sim_preset or "")
+        return SimNetwork(make() if make else None)
+
     # --- this computer --------------------------------------------------------------------------
 
     def this_computer(self) -> tuple[Computer, Adapter | None]:
         """This computer, by the name the person gave it, and the network card in use."""
         if self.simulate:
-            from ispbench.simnet import SimNetwork
-
-            network = SimNetwork()
+            network = self._simulated()
             found, card = network.computer()[0], network.context().adapter
         else:
             from ispbench import netinfo

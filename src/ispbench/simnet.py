@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 
 from ispbench.domain import Computer, Direction, Medium, ThroughputKind, WifiStandard
 from ispbench.domain.clock import utc_now
+from ispbench.egress import Link, current
 from ispbench.netinfo import Adapter, Around, NetContext, WifiInfo
 from ispbench.netinfo.hardware import CpuTime, Moment, digest
 from ispbench.netinfo.router import Router
@@ -99,6 +100,9 @@ class SimConfig:
     cpu_pct: float = 12.0
     link_mbps: float = 1000.0
     """Negotiated speed of the cable, when the medium is Ethernet."""
+    interface: str = "sim0"
+    also: tuple[SimConfig, ...] = ()
+    """Other connections on at the same time, each one with its own ``interface``."""
 
 
 def _weak_wifi() -> SimConfig:
@@ -120,6 +124,46 @@ def _weak_wifi() -> SimConfig:
             ssid="Rede simulada",
             bssid="02:00:00:00:00:01",
         ),
+    )
+
+
+def _cable_and_wifi() -> SimConfig:
+    """A notebook with the cable plugged in and the Wi-Fi on."""
+    card = Adapter(
+        key="pci:10ec:8168", maker="Realtek", model="RTL8111 Gigabit Ethernet", bus="pci",
+        driver="r8169", mtu=1500, duplex="full",
+    )  # fmt: skip
+    wifi = SimConfig(
+        interface="sim1",
+        gateway=SimLink(3.5, 1.6),
+        isp_edge=SimLink(10.0, 2.0),
+        default=SimLink(20.0, 3.0, loss=0.002),
+        bufferbloat_ms=26.0,
+        download_mbps=312.0,
+        upload_mbps=46.0,
+        wifi=WifiInfo(
+            standard=WifiStandard.WIFI6,
+            freq_mhz=5180,
+            channel=36,
+            width_mhz=80,
+            rssi_dbm=-58.0,
+            tx_mbps=864.0,
+            rx_mbps=816.0,
+            streams=2,
+            ssid="Rede simulada",
+            bssid="02:00:00:00:00:01",
+        ),
+    )
+    return SimConfig(
+        medium=Medium.ETHERNET,
+        gateway=SimLink(0.5, 0.1),
+        isp_edge=SimLink(7.0, 0.8),
+        default=SimLink(16.0, 1.2),
+        bufferbloat_ms=8.0,
+        download_mbps=498.0,
+        upload_mbps=49.0,
+        adapter=card,
+        also=(wifi,),
     )
 
 
@@ -149,6 +193,7 @@ PRESETS: dict[str, Callable[[], SimConfig]] = {
     "slow-cable": lambda: SimConfig(
         medium=Medium.ETHERNET, link_mbps=100.0, download_mbps=94.0, bufferbloat_ms=3.0
     ),
+    "cable-and-wifi": _cable_and_wifi,
     "offline": lambda: SimConfig(online=False),
     "isp-down": lambda: SimConfig(isp_down=True),
 }
@@ -168,12 +213,28 @@ class SimNetwork:
     """Also the ICMP backend of the simulation."""
 
     def __init__(self, config: SimConfig | None = None) -> None:
-        self.config = config or SimConfig()
+        self._config = config or SimConfig()
         self._t0: float | None = None
         self._loading = 0
         self._counts: dict[tuple[str, str], int] = defaultdict(int)
         self._bytes = 0
         self._bytes_t = time.perf_counter()
+
+    @property
+    def config(self) -> SimConfig:
+        """Of the connection in use: the chosen one, or the first."""
+        link = current()
+        for config in self._config.also:
+            if link is not None and config.interface == link.interface:
+                return config
+        return self._config
+
+    def links(self) -> list[Link]:
+        return [
+            Link(c.interface, c.medium, index, simulated=True)
+            for index, c in enumerate((self._config, *self._config.also), start=1)
+            if c.online
+        ]
 
     # --- time and randomness --------------------------------------------------------------------
 
@@ -291,7 +352,7 @@ class SimNetwork:
             return NetContext(os="Simulado", problems=("no_default_route",))
         return NetContext(
             os="Simulado",
-            interface="sim0",
+            interface=config.interface,
             iface_kind=config.medium,
             link_mbps=config.link_mbps if config.medium is Medium.ETHERNET else None,
             gateway_v4=GATEWAY,
@@ -348,6 +409,7 @@ class SimNetwork:
             around=lambda _: self.config.around,
             cpu_time=self.cpu_time,
             interface_errors=lambda _: 0,
+            links=self.links,
         )
 
     async def nat(self) -> str:

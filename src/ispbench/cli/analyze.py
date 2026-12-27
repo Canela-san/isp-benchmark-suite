@@ -10,13 +10,14 @@ from rich.table import Table
 
 from ispbench import textfmt
 from ispbench.analysis.compare import OUTCOME_LABELS, Outcome, compare
-from ispbench.analysis.metrics import run_metrics
 from ispbench.analysis.periods import HOURS
 from ispbench.analysis.periods import LABELS as PERIOD_LABELS
 from ispbench.analysis.verdicts import builtin_thresholds, verdicts
 from ispbench.cli.base import CliError, DbOption, app, console, write_json
 from ispbench.cli.scenarios import resolve_scenario
-from ispbench.domain import RunBundle
+from ispbench.domain import Scenario
+from ispbench.environment import connection_of
+from ispbench.services import Side, connections, sides
 from ispbench.storage import Database
 
 _OUTCOME_STYLE = {
@@ -37,44 +38,63 @@ _SHORT = {
 }
 
 
-def _counted(db: Database, scenario_id: str) -> list[RunBundle]:
-    """The runs of a scenario, without the ones the person set aside."""
-    runs = db.runs.select(scenario_id=scenario_id, ignored=False)
-    return db.runs.bundles([r.id for r in runs])
+ConnectionOption = Annotated[
+    str | None,
+    typer.Option("--connection", "-c", help='Só as medições de uma conexão, ex.: "Wi-Fi 6".'),
+]
+
+
+def _sides(db: Database, scenario: Scenario, connection: str | None) -> list[Side]:
+    """The connections of a scenario, each with its runs, or the only one asked for."""
+    found = sides(db, scenario, lan=True)
+    if connection is None:
+        return found
+    wanted = connection.casefold()
+    for side in found:
+        name = side.connection or (connections(side.items)[0].name if side.items else "")
+        if name.casefold().startswith(wanted):
+            return [side]
+    names = ", ".join(s.connection for s in found if s.connection) or "uma só"
+    raise CliError(f"“{scenario.title}” não tem medições por “{connection}”. Tem: {names}")
 
 
 @app.command("compare")
 def compare_command(
     first: Annotated[str, typer.Argument(help="Cenário A (ID ou título).")],
-    second: Annotated[str, typer.Argument(help="Cenário B (ID ou título).")],
+    second: Annotated[
+        str | None,
+        typer.Argument(
+            help="Cenário B (ID ou título). Sem ele, compara duas conexões do cenário A."
+        ),
+    ] = None,
+    connection: ConnectionOption = None,
+    against: Annotated[
+        str | None,
+        typer.Option("--against", help="Com um cenário só: a conexão do lado B."),
+    ] = None,
     as_json: Annotated[bool, typer.Option("--json", help="Saída em JSON.")] = False,
     db_path: DbOption = None,
 ) -> None:
-    """Compara dois cenários, métrica por métrica, com intervalo de confiança."""
+    """Compara dois cenários, ou duas conexões de um cenário (cabo e Wi-Fi), métrica por métrica,
+    com intervalo de confiança."""
     with Database.open(db_path) as db:
-        a = resolve_scenario(db, first)
-        b = resolve_scenario(db, second)
-        if a.id == b.id:
-            raise CliError("escolha dois cenários diferentes")
-        runs_a = [
-            run_metrics(x)
-            for x in db.runs.bundles(
-                [r.id for r in db.runs.select(scenario_id=a.id, ignored=False)]
-            )
-        ]
-        runs_b = [
-            run_metrics(x)
-            for x in db.runs.bundles(
-                [r.id for r in db.runs.select(scenario_id=b.id, ignored=False)]
-            )
-        ]
-    result = compare(runs_a, runs_b, name_a=a.title, name_b=b.title)
+        one = resolve_scenario(db, first)
+        other = resolve_scenario(db, second) if second is not None else one
+        if second is not None and one.id == other.id:
+            raise CliError("escolha dois cenários diferentes, ou um só para comparar as conexões")
+        if second is None:
+            a, b = _two_connections(db, one, connection, against)
+        else:
+            a, b = (_only_side(db, s, connection) for s in (one, other))
+    result = compare(
+        [m.metrics for m in a.items], [m.metrics for m in b.items], name_a=a.name, name_b=b.name
+    )
     if as_json:
         write_json(
             {
-                "a": {"id": a.id, "title": a.title, "runs": result.n_a},
-                "b": {"id": b.id, "title": b.title, "runs": result.n_b},
-                "summary": result.summary(a.title, b.title),
+                "a": _side_dict(a, result.n_a),
+                "b": _side_dict(b, result.n_b),
+                "summary": result.summary(a.name, b.name),
                 "period_warning": result.period_warning,
                 "method_warning": result.method_warning,
                 "metrics": [
@@ -98,9 +118,9 @@ def compare_command(
             }
         )
         return
-    console.print(f"[bold]A[/] {a.title} ({result.n_a} medições)", highlight=False)
-    console.print(f"[bold]B[/] {b.title} ({result.n_b} medições)", highlight=False)
-    console.print(f"\n[bold]{result.summary(a.title, b.title)}[/]\n", highlight=False)
+    console.print(f"[bold]A[/] {a.name} ({result.n_a} medições)", highlight=False)
+    console.print(f"[bold]B[/] {b.name} ({result.n_b} medições)", highlight=False)
+    console.print(f"\n[bold]{result.summary(a.name, b.name)}[/]\n", highlight=False)
     table = Table()
     table.add_column("Métrica")
     table.add_column("A", justify="right")
@@ -149,6 +169,50 @@ def compare_command(
         console.print(by_period)
 
 
+def _two_connections(
+    db: Database, scenario: Scenario, first: str | None, second: str | None
+) -> tuple[Side, Side]:
+    found = _sides(db, scenario, None)
+    if len(found) < 2:
+        raise CliError(
+            f"“{scenario.title}” só foi medido por uma conexão; meça também por outra, ou informe "
+            "um segundo cenário"
+        )
+    a = _sides(db, scenario, first)[0] if first else None
+    b = _sides(db, scenario, second)[0] if second else None
+    left = [s for s in found if s.key not in {x.key for x in (a, b) if x is not None}]
+    a = a or left.pop(0)
+    b = b or left.pop(0)
+    if a.key == b.key:
+        raise CliError("escolha duas conexões diferentes")
+    return a, b
+
+
+def _only_side(db: Database, scenario: Scenario, connection: str | None) -> Side:
+    found = _sides(db, scenario, connection)
+    if len(found) > 1 and scenario.only_one_medium:
+        # A run made by mistake on the Wi-Fi does not speak for a scenario about the cable.
+        media = [connection_of(s.items[0].run) for s in found]
+        own = [s for s, k in zip(found, media, strict=True) if k and k.medium is scenario.medium]
+        found = own if len(own) == 1 else found
+    if len(found) > 1:
+        names = ", ".join(s.connection for s in found if s.connection)
+        raise CliError(
+            f"“{scenario.title}” foi medido por mais de uma conexão ({names}): escolha uma com "
+            "--connection"
+        )
+    return found[0]
+
+
+def _side_dict(side: Side, runs: int) -> dict[str, object]:
+    return {
+        "id": side.scenario.id,
+        "title": side.scenario.title,
+        "connection": side.connection,
+        "runs": runs,
+    }
+
+
 def _signed(value: float, unit: str) -> str:
     return ("+" if value >= 0 else "\N{MINUS SIGN}") + textfmt.unit(abs(value), unit)
 
@@ -158,15 +222,21 @@ def verdict(
     scenario: Annotated[
         str | None, typer.Option("--scenario", "-s", help="Cenário (ID ou título).")
     ] = None,
+    connection: ConnectionOption = None,
     db_path: DbOption = None,
 ) -> None:
     """Diz se a conexão de um cenário serve para cada uso: navegar, vídeo, chamadas, jogos."""
     with Database.open(db_path) as db:
-        chosen = resolve_scenario(db, scenario)
-        bundles = db.runs.bundles(
-            [r.id for r in db.runs.select(scenario_id=chosen.id, ignored=False)]
-        )
-    runs = [run_metrics(b) for b in bundles]
+        found = _sides(db, resolve_scenario(db, scenario), connection)
+    for index, side in enumerate(found):
+        if index:
+            console.print()
+        _print_verdicts(side)
+
+
+def _print_verdicts(side: Side) -> None:
+    bundles = [m.bundle for m in side.items]
+    runs = [m.metrics for m in side.items]
     nat = next(
         (
             str(b.run.context["nat"]["type"])
@@ -176,7 +246,7 @@ def verdict(
         None,
     )
     thresholds = builtin_thresholds()
-    console.print(f"[bold]{chosen.title}[/] · {len(runs)} medições", highlight=False)
+    console.print(f"[bold]{side.name}[/] · {len(runs)} medições", highlight=False)
     for group, rules in (
         ("Por uso", thresholds.uses),
         ("Jogos", thresholds.games),

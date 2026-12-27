@@ -19,6 +19,7 @@ from pytestqt.qtbot import QtBot
 
 from ispbench import config as config_module
 from ispbench import i18n, paths
+from ispbench.detect import Provider
 from ispbench.domain import Medium, Profile, RunBundle, Scenario
 from ispbench.domain.clock import format_utc
 from ispbench.gui.context import AppContext
@@ -58,6 +59,8 @@ def simulated_computer(monkeypatch: pytest.MonkeyPatch) -> None:
     network = SimNetwork()
     monkeypatch.setattr("ispbench.netinfo.hardware.read_computer", network.computer)
     monkeypatch.setattr("ispbench.netinfo.collect", network.context)
+    monkeypatch.setattr("ispbench.netinfo.links", network.links)
+    monkeypatch.setattr("ispbench.detect.find_provider", lambda *_, **__: Provider())
 
 
 @pytest.fixture

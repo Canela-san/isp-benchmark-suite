@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import statistics
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 
@@ -20,7 +20,16 @@ from ispbench.analysis.verdicts import Level, Verdict, builtin_thresholds, verdi
 from ispbench.domain import Medium, Profile, Run, RunBundle, Scenario, WifiStandard
 from ispbench.domain import flags as run_flags
 from ispbench.domain.clock import format_utc, parse_utc
-from ispbench.environment import Change, Scene, band_text, changes, scene, signal_word
+from ispbench.environment import (
+    Change,
+    ConnectionKind,
+    Scene,
+    band_text,
+    changes,
+    connection_of,
+    scene,
+    signal_word,
+)
 from ispbench.i18n import tr
 from ispbench.labels import STANDARD_LABELS
 from ispbench.netinfo import NetContext
@@ -34,14 +43,21 @@ class ScenarioInfo:
     scenario: Scenario
     runs: int
     last_at: datetime | None
+    connections: tuple[str, ...] = ()
+    """What it was measured through: ``Cabo``, ``Wi-Fi 6 (5 GHz)``."""
 
 
 def scenario_infos(db: Database, *, include_archived: bool = False) -> list[ScenarioInfo]:
     stats = db.runs.stats()
+    used: dict[str, list[ConnectionKind]] = defaultdict(list)
+    for scenario_id, medium, standard, freq in db.runs.connections():
+        if medium is not Medium.OTHER:
+            used[scenario_id].append(ConnectionKind(medium, standard, band_of(freq)))
     found = []
     for scenario in db.scenarios.list(include_archived=include_archived):
         count, last = stats.get(scenario.id, (0, None))
-        found.append(ScenarioInfo(scenario, count, parse_utc(last) if last else None))
+        names = tuple(kind.name for kind in _distinct(used[scenario.id]))
+        found.append(ScenarioInfo(scenario, count, parse_utc(last) if last else None, names))
     return found
 
 
@@ -88,6 +104,98 @@ def _summarized(db: Database, runs: Sequence[Run]) -> list[Measured]:
     return found
 
 
+# --- one scenario, several connections --------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Connection:
+    """The runs of a scenario through the same kind of connection, newest first."""
+
+    key: str
+    name: str
+    items: tuple[Measured, ...]
+
+
+def _distinct(kinds: Iterable[ConnectionKind]) -> list[ConnectionKind]:
+    """Each one once, in the order the screens show them; one that knows less ("Wi-Fi 5 GHz")
+    is the one that knows more ("Wi-Fi 6, 5 GHz"), when there is only one it can be."""
+    every = sorted(set(kinds), key=lambda kind: kind.order)
+    return [k for k in every if _best_known(k, every) == k]
+
+
+def _best_known(kind: ConnectionKind, every: Sequence[ConnectionKind]) -> ConnectionKind:
+    better = [k for k in every if k != kind and k.covers(kind)]
+    # Only between the ones that know the most: "Wi-Fi" may be "Wi-Fi 5 GHz", and that, Wi-Fi 6.
+    full = [k for k in better if not any(o != k and o.covers(k) for o in better)]
+    return full[0] if len(full) == 1 else kind
+
+
+def connections(items: Sequence[Measured]) -> list[Connection]:
+    """The runs (newest first) of each connection apart: the average of the cable with the Wi-Fi
+    is the speed of nothing. A run that does not know its connection, like one made with the
+    network down, goes with the one before it."""
+    kinds = [connection_of(m.run) for m in items]
+    every = [k for k in dict.fromkeys(kinds) if k is not None]
+    groups: dict[ConnectionKind | None, list[Measured]] = defaultdict(list)
+    last: ConnectionKind | None = next((k for k in reversed(kinds) if k is not None), None)
+    for item, kind in zip(reversed(items), reversed(kinds), strict=True):
+        if kind is not None:
+            last = _best_known(kind, every)
+        groups[last].append(item)
+    ordered = sorted(groups.items(), key=lambda pair: pair[0].order if pair[0] else (9, 0, 0.0))
+    return [
+        Connection(
+            kind.key if kind else "",
+            kind.name if kind else tr("Conexão não registrada"),
+            tuple(reversed(found)),
+        )
+        for kind, found in ordered
+    ]
+
+
+def fastest_sentence(runs: Sequence[tuple[str, RunMetrics]]) -> str:
+    """Of runs made one after the other, each through its own connection, which was faster and by
+    how much. Empty without two speeds to compare."""
+    speeds = [(m.download_mbps, name) for name, m in runs if m.download_mbps]
+    if len(speeds) < 2:
+        return ""
+    speeds.sort(reverse=True)
+    top, best = speeds[0]
+    close = [name for speed, name in speeds if speed >= 0.95 * top]
+    if len(close) == len(speeds):
+        return tr("{names} empataram em velocidade nesta coleta.").format(names=listed(close))
+    others = [
+        tr("{name} ficou em {pct} disso").format(name=name, pct=textfmt.pct(100 * speed / top, 0))
+        for speed, name in speeds[1:]
+    ]
+    return tr("Mais rápida nesta coleta: {name}, com {speed}. {others}.").format(
+        name=best, speed=textfmt.mbps(top), others=listed(others)
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Side:
+    """One of the things a comparison or a report puts side by side: a scenario, or one of its
+    connections when it was measured through more than one."""
+
+    key: str
+    name: str
+    scenario: Scenario
+    connection: str | None
+    items: tuple[Measured, ...]
+
+
+def sides(db: Database, scenario: Scenario, *, lan: bool = False) -> list[Side]:
+    items = measured(db, scenario_id=scenario.id, lan=lan)
+    found = connections(items)
+    if len(found) < 2:
+        return [Side(scenario.id, scenario.title, scenario, None, tuple(items))]
+    return [
+        Side(f"{scenario.id}|{c.key}", f"{scenario.title} · {c.name}", scenario, c.name, c.items)
+        for c in found
+    ]
+
+
 TRASH_DAYS = 30
 
 
@@ -112,14 +220,31 @@ def empty_old_trash(db: Database, days: int = TRASH_DAYS) -> int:
 def move_runs(db: Database, run_ids: Sequence[str], scenario: Scenario) -> int:
     """Put runs in another scenario. The marks that compare a run with what its scenario declares
     ("this was 5 GHz, not 6") are made again for the new one. Returns how many moved."""
+    found = [db.runs.get(run_id) for run_id in run_ids]
+    marks = _marks(scenario, [r for r in found if r and r.scenario_id != scenario.id])
+    return _put(db, scenario, marks)
+
+
+def recheck_marks(db: Database, scenario: Scenario) -> int:
+    """After changing what a scenario declares: the same marks, made again for its own runs."""
+    runs = db.runs.select(scenario_id=scenario.id)
+    marks = _marks(scenario, runs)
+    before = {r.id: sorted(r.flags) for r in runs}
+    return _put(db, scenario, {k: v for k, v in marks.items() if v != before[k]})
+
+
+def _marks(scenario: Scenario, runs: Iterable[Run]) -> dict[str, list[str]]:
     declared = {run_flags.BAND_MISMATCH, run_flags.MEDIUM_MISMATCH}
-    marks = {}
-    for run_id in run_ids:
-        run = db.runs.get(run_id)
-        if run is None or run.scenario_id == scenario.id:
-            continue
-        found = run_flags.mismatches(scenario, run.iface_kind, band_of(run.wifi_freq_mhz))
-        marks[run_id] = sorted((set(run.flags) - declared) | found)
+    return {
+        run.id: sorted(
+            (set(run.flags) - declared)
+            | run_flags.mismatches(scenario, run.iface_kind, band_of(run.wifi_freq_mhz))
+        )
+        for run in runs
+    }
+
+
+def _put(db: Database, scenario: Scenario, marks: dict[str, list[str]]) -> int:
     db.runs.move(marks, scenario.id)
     for run_id in marks:
         db.summaries.pop(run_id, None)
@@ -240,8 +365,12 @@ def summary_parts(found: Sequence[Verdict]) -> tuple[str, str]:
 
 def _joined(found: Sequence[Verdict]) -> str:
     names = [tr(v.rule.label) for v in found]
-    names = [n[0].lower() + n[1:] for n in names]
-    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + tr(" e ") + names[-1]
+    return listed([n[0].lower() + n[1:] for n in names])
+
+
+def listed(names: Sequence[str]) -> str:
+    """``cabo, Wi-Fi 5 e Wi-Fi 6``."""
+    return ", ".join(names[:-1]) + tr(" e ") + names[-1] if len(names) > 1 else "".join(names)
 
 
 def plan_share(value: float | None, plan: float | None) -> float | None:
@@ -368,25 +497,32 @@ def suggest_title(
 
 
 __all__ = [
+    "Connection",
     "Day",
     "Discarded",
     "DnsNotice",
     "Measured",
     "NewScene",
     "ScenarioInfo",
+    "Side",
     "band_text",
     "connection_sentence",
+    "connections",
     "daily",
     "dns_notice",
     "empty_old_trash",
+    "fastest_sentence",
+    "listed",
     "measured",
     "move_runs",
     "nat_type",
     "new_scene",
     "plan_share",
+    "recheck_marks",
     "run_verdicts",
     "scenario_infos",
     "scenes",
+    "sides",
     "signal_word",
     "suggest_title",
     "summary_sentence",

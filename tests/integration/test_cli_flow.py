@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 
 from ispbench.cli import main
+from ispbench.domain import Medium
+from ispbench.storage import Database
 from tests.conftest import LEGACY
 
 
@@ -102,6 +104,41 @@ def test_compare_with_few_runs(tmp_path: Path, capsys: pytest.CaptureFixture[str
     result = json.loads(out)
     assert result["summary"].startswith("Poucos dados")
     assert {m["outcome"] for m in result["metrics"]} <= {"few_data", "no_data"}
+
+
+def test_two_connections_in_one_test(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The cable and then the Wi-Fi, in one command, compared inside the same scenario."""
+    db = str(tmp_path / "cli.db")
+    fast = ("--simulate", "--sim-preset", "cable-and-wifi", "-p", "quick", "--time-scale", "0.01")
+    assert run_cli(capsys, "scenario", "add", "Casa", "--db", db)[0] == 0
+    code, out = run_cli(capsys, "run", *fast, "--via", "all", "--progress", "json", "--db", db)
+    assert code == 0, out
+    events = [json.loads(line) for line in out.splitlines()]
+    kinds = [e["event"] for e in events]
+    assert kinds.count("finished") == kinds.count("summary") == 2
+    assert [e["name"] for e in events if e["event"] == "connection_started"] == ["Cabo", "Wi-Fi"]
+    with Database.open(Path(db)) as opened:
+        runs = opened.runs.select(newest_first=False)
+        assert [r.iface_kind for r in runs] == [Medium.ETHERNET, Medium.WIFI]
+        assert opened.runs.together(runs[1]) == [r.id for r in runs]
+        assert not any(set(r.flags) & {"medium_mismatch", "context_changed"} for r in runs)
+    code, out = run_cli(capsys, "run", *fast, "--via", "wifi", "--db", db)
+    assert code == 0 and "Medição concluída" in out
+    code, out = run_cli(capsys, "compare", "Casa", "--json", "--db", db)
+    assert code == 0, out
+    result = json.loads(out)
+    assert (result["a"]["connection"], result["a"]["runs"]) == ("Cabo", 1)
+    assert (result["b"]["connection"], result["b"]["runs"]) == ("Wi-Fi 6 (5 GHz)", 2)
+    code, out = run_cli(capsys, "verdict", "--connection", "cabo", "--db", db)
+    assert code == 0 and "Casa · Cabo" in out and "Wi-Fi" not in out
+    code, out = run_cli(capsys, "history", "--db", db)
+    assert "Conexão" in out and "Wi-Fi 6" in out
+    page = tmp_path / "r.html"
+    assert run_cli(capsys, "report", str(page), "--db", db)[0] == 0
+    html = page.read_text(encoding="utf-8")
+    assert "A: Casa · Cabo (1 medições) · B: Casa · Wi-Fi 6 (5 GHz)" in html
+    assert main(["run", *fast, "--via", "celular", "--db", db]) == 2
+    assert "Ligadas: sim0, sim1" in capsys.readouterr().err
 
 
 def test_unknown_scenario_is_a_clear_error(

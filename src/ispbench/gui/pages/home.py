@@ -3,15 +3,18 @@ for, and the last days (docs/plano/06-aplicativo.md, 6.4)."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import statistics
+from collections.abc import Callable, Sequence
 from datetime import date, datetime, timedelta
 from functools import partial
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QTimer, Signal
+from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QBoxLayout,
     QGridLayout,
     QHBoxLayout,
+    QLabel,
     QProgressBar,
     QVBoxLayout,
     QWidget,
@@ -27,12 +30,13 @@ from ispbench.gui.context import AppContext
 from ispbench.gui.dns_help import notice_card
 from ispbench.gui.widgets import (
     Card,
+    ChoiceTile,
     Combo,
     HeroFrame,
     Page,
     button,
+    clear_layout,
     column,
-    grid,
     label,
     level_badge,
     link,
@@ -40,10 +44,14 @@ from ispbench.gui.widgets import (
     tabular,
 )
 from ispbench.i18n import N_, tr, trn
+from ispbench.netinfo import NetContext
 from ispbench.services import (
+    Connection,
     Measured,
+    connections,
     daily,
     dns_notice,
+    listed,
     measured,
     move_runs,
     new_scene,
@@ -53,12 +61,42 @@ from ispbench.services import (
 )
 
 VERDICT_DAYS = 30
+LOOK_MS = 15_000
+"""How often the connections are looked at while the screen is open."""
 HERO_SIDE_BY_SIDE = 860
 """Room for the last result beside the buttons."""
 PROFILE_TEXT = {
     Profile.QUICK: (Profile.QUICK, N_("Rápido"), N_("cerca de 1 minuto")),
     Profile.STANDARD: (Profile.STANDARD, N_("Padrão"), N_("cerca de 4 minutos, com rota")),
 }
+
+
+def _titled(heading: QLabel, beside: QWidget) -> QHBoxLayout:
+    """The heading has all the room the other leaves, and only breaks when it needs to."""
+    line = row(heading, beside)
+    line.setStretch(0, 1)
+    return line
+
+
+def _field_name(text: str) -> QLabel:
+    """The names of the two choices of the test take the same room, so the fields line up."""
+    name = label(text, "small", wrap=False)
+    metrics = name.fontMetrics()
+    name.setMinimumWidth(max(metrics.horizontalAdvance(tr(x)) for x in ("Teste", "Por")) + 6)
+    return name
+
+
+def _median(values: Sequence[float | None]) -> float | None:
+    known = [v for v in values if v is not None]
+    return statistics.median(known) if known else None
+
+
+def _name(context: NetContext) -> str:
+    """``Cabo``, ``Wi-Fi 6 (5 GHz)``."""
+    wifi = context.wifi
+    return labels.medium_text(
+        context.iface_kind, wifi.standard if wifi else None, wifi.band_ghz if wifi else None
+    )
 
 
 def _midnight(day: date) -> float:
@@ -80,6 +118,8 @@ class HomePage(Page):
     create_scenario = Signal()
     open_campaigns = Signal()
     compare_dns = Signal()
+    compare_sides = Signal(str, str)
+    """Two connections of the scenario, as the compare screen calls them."""
     discarded = Signal(str)
     """The last run went to the trash."""
 
@@ -87,7 +127,24 @@ class HomePage(Page):
         super().__init__()
         self.ctx = ctx
         self._running = running
+        self._chosen: dict[str, str] = {}
+        """Of each scenario, the connection whose numbers are on the screen."""
+        self._via = QWidget()
+        ctx.connected.changed.connect(self._show_via)
+        self._look = QTimer(self)
+        self._look.setInterval(LOOK_MS)
+        self._look.timeout.connect(self._look_at_connections)
+        self._look.start()
         self.refresh()
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 - Qt
+        super().showEvent(event)
+        self._look_at_connections()
+
+    def _look_at_connections(self) -> None:
+        """A cable plugged in now is offered now."""
+        if self.isVisible() and not self._running():
+            self.ctx.connected.look()
 
     def refresh(self) -> None:
         self.clear()
@@ -97,11 +154,18 @@ class HomePage(Page):
             self._welcome()
             return
         recent = measured(ctx.db, scenario_id=scenario.id, days=VERDICT_DAYS)
+        found = connections(recent)
+        shown = self._shown(scenario, found, recent)
+        if shown is not None:
+            recent = list(shown.items)
         last_any = recent[0] if recent else None
         if last_any is None:
             older = measured(ctx.db, scenario_id=scenario.id, limit=1)
             last_any = older[0] if older else None
-        self.add(self._hero(scenario.title, labels.describe(scenario), last_any, scenario))
+        several = shown is not None and len(found) > 1
+        self.add(self._hero(scenario, last_any, shown.name if shown and several else None))
+        if several:
+            self.add(self._by_connection(scenario, found, shown))
         self.add(self._verdicts(recent))
         changed = self._scene_notice(recent, scenario)
         if changed is not None:
@@ -127,8 +191,9 @@ class HomePage(Page):
         layout.addWidget(
             label(
                 tr(
-                    "Crie um cenário para dizer o que está medindo: a operadora, o plano e se é "
-                    "por cabo ou Wi-Fi. Depois, um clique faz o teste."
+                    "Crie um cenário para dizer o que está medindo: a operadora, o plano e o "
+                    "cômodo. O app descobre sozinho se é cabo ou Wi-Fi. Depois, um clique faz o "
+                    "teste."
                 ),
                 "muted",
             )
@@ -140,10 +205,78 @@ class HomePage(Page):
         self.add(hero)
         self.body.addStretch(1)
 
-    def _hero(
-        self, title: str, description: str, last: Measured | None, scenario: Scenario
-    ) -> HeroFrame:
+    def _shown(
+        self, scenario: Scenario, found: list[Connection], recent: list[Measured]
+    ) -> Connection | None:
+        """The connection the person chose, or else the one of the last test; of the ones measured
+        together, the first."""
+        if not found:
+            return None
+        wanted = self._chosen.get(scenario.id)
+        last = recent[0]
+        together = last.run.context.get("collection")
+        ids = {
+            m.run.id
+            for m in recent
+            if m is last or (together and m.run.context.get("collection") == together)
+        }
+        return next(
+            (c for c in found if c.key == wanted),
+            next(c for c in found if any(m.run.id in ids for m in c.items)),
+        )
+
+    def _by_connection(
+        self, scenario: Scenario, found: list[Connection], shown: Connection | None
+    ) -> QWidget:
+        """The connections of the scenario side by side. Each has its own numbers: choosing one
+        changes what the rest of the screen is about."""
+        holder = QWidget()
+        layout = QVBoxLayout(holder)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        head = row(label(tr("Por conexão"), "h3"), None)
+        if len(found) > 1:
+            others = [c for c in found if c is not shown]
+            pair = [f"{scenario.id}|{c.key}" for c in ((shown or found[0]), others[0])]
+            compare = link(tr("Comparar"), lambda: self.compare_sides.emit(*pair))
+            compare.setAccessibleName(tr("Comparar as conexões deste cenário"))
+            head.addWidget(compare)
+        layout.addLayout(head)
+        speeds = [_median([m.metrics.download_mbps for m in c.items]) for c in found]
+        best = max((s for s in speeds if s is not None), default=None)
+        tiles = []
+        for connection, speed in zip(found, speeds, strict=True):
+            ping = _median([m.metrics.latency_ms for m in connection.items])
+            count = trn("{n} medição", "{n} medições", len(connection.items)).format(
+                n=len(connection.items)
+            )
+            tile = ChoiceTile(
+                connection.name,
+                textfmt.mbps(speed),
+                tr("ping de {ping} · {count}").format(ping=textfmt.ms(ping), count=count),
+                share=speed / best if speed is not None and best else None,
+            )
+            tile.setChecked(connection is shown)
+            tile.clicked.connect(partial(self._choose, scenario.id, connection.key))
+            tiles.append(tile)
+        layout.addLayout(self.flow(tiles, most=min(4, max(2, len(tiles))), spacing=12))
+        layout.addWidget(
+            label(
+                tr("Medianas dos últimos 30 dias. O que vem abaixo é da conexão escolhida."),
+                "small",
+            )
+        )
+        return holder
+
+    def _choose(self, scenario_id: str, key: str) -> None:
+        self._chosen[scenario_id] = key
+        place = self.verticalScrollBar().value()
+        self.refresh()
+        QTimer.singleShot(0, lambda: self.verticalScrollBar().setValue(place))
+
+    def _hero(self, scenario: Scenario, last: Measured | None, connection: str | None) -> HeroFrame:
         t = self.ctx.tokens
+        title, description = scenario.title, labels.describe(scenario)
         hero = HeroFrame(self.ctx.tokens)
         outer = QHBoxLayout(hero)
         outer.setContentsMargins(32, 28, 170, 28)
@@ -172,9 +305,14 @@ class HomePage(Page):
             )
         )
         slow.clicked.connect(lambda: self.test_requested.emit("diagnosis"))
-        left.addLayout(row(test, slow, None, spacing=14))
+        actions = row(test, slow, None, spacing=14)
+        actions_width = test.minimumSizeHint().width() + slow.minimumSizeHint().width() + 14
+        left.addLayout(actions)
         left.addSpacing(4)
         left.addLayout(self._profile_line())
+        self._via = QWidget()
+        left.addWidget(self._via)
+        self._show_via()
         left.addStretch(1)
         outer.addLayout(left, 3)
 
@@ -182,8 +320,14 @@ class HomePage(Page):
         right.setSpacing(4)
         if last is not None:
             m = last.metrics
+            when = textfmt.ago(m.local_time)
             right.addWidget(
-                label(tr("Última medição, {when}").format(when=textfmt.ago(m.local_time)), "small")
+                label(
+                    tr("{connection}, {when}").format(connection=connection, when=when)
+                    if connection
+                    else tr("Última medição, {when}").format(when=when),
+                    "small",
+                )
             )
             if m.download_mbps is not None:
                 big = textfmt.mbps(m.download_mbps)
@@ -245,14 +389,100 @@ class HomePage(Page):
         outer.addLayout(right, 2)
 
         def arrange(room: int) -> None:
-            narrow = room < HERO_SIDE_BY_SIDE
+            parts = [left.minimumSize().width(), right.minimumSize().width()]
+            narrow = room < max(HERO_SIDE_BY_SIDE, sum(parts) + 32 + 170 + 32)
+            tight = room < max(parts) + 32 + 170
             outer.setDirection(
                 QBoxLayout.Direction.TopToBottom if narrow else QBoxLayout.Direction.LeftToRight
             )
             outer.setSpacing(22 if narrow else 32)
+            outer.setContentsMargins(32, 28, 32 if tight else 170, 28)
+            hero.field.setVisible(not tight)
+            actions.setDirection(
+                QBoxLayout.Direction.TopToBottom
+                if room < actions_width + 64
+                else QBoxLayout.Direction.LeftToRight
+            )
 
         self.fit(arrange)
         return hero
+
+    def _show_via(self) -> None:
+        """By which connection the next test goes, and the choice when there is more than one."""
+        holder = self._via
+        old = holder.layout()
+        if old is not None:
+            clear_layout(old)
+            QWidget().setLayout(old)
+        scenario = self.ctx.active_scenario()
+        now = self.ctx.connected.now
+        line = row(spacing=8)
+        line.setContentsMargins(0, 0, 0, 0)
+        holder.setLayout(line)
+        holder.setVisible(scenario is not None and now is not None)
+        if scenario is None or now is None:
+            return
+        if not now:
+            line.addWidget(label(tr("Este computador está sem rede agora."), "small"), 1)
+            return
+        names = [_name(c) for c in now]
+        if scenario.only_one_medium:
+            here = next((n for c, n in zip(now, names, strict=True)
+                         if c.iface_kind is scenario.medium), None)  # fmt: skip
+            strangers = any(c.iface_kind is not scenario.medium for c in now)
+            text = (
+                tr("Mede por: {name}").format(name=here)
+                if here
+                else tr("Agora: {name}. O cenário é só de {medium}.").format(
+                    name=names[0], medium=tr(labels.MEDIUM_LABELS[scenario.medium])
+                )
+            )
+            line.addWidget(label(text, "small", wrap=not here))
+            if strangers:
+                every = link(tr("Aceitar todas as conexões"), partial(self._accept_all, scenario))
+                every.setToolTip(
+                    tr(
+                        "O cenário passa a guardar cabo e Wi-Fi, cada um com os seus próprios "
+                        "números, para comparar."
+                    )
+                )
+                every.setStyleSheet(f"color: {self.ctx.tokens.accent}; padding: 0;")
+                line.addWidget(every)
+            line.addStretch(1)
+            return
+        if len(now) == 1:
+            line.addWidget(label(tr("Mede por: {name}").format(name=names[0]), "small"), 1)
+            return
+        combo = Combo(on_dark=True)
+        combo.setAccessibleName(tr("Por qual conexão medir"))
+        kinds = [str(c.iface_kind) for c in now]
+        short = [tr(labels.MEDIUM_LABELS[c.iface_kind]) for c in now if c.iface_kind]
+        together = listed(short if len(set(short)) == len(now) else names)
+        combo.addItem(tr("{names}, um por vez").format(names=together), "all")
+        for context, name, kind in zip(now, names, kinds, strict=True):
+            data = kind if kinds.count(kind) == 1 else context.interface
+            combo.addItem(tr("Só {name}").format(name=name), data)
+        combo.setCurrentIndex(max(0, combo.findData(self.ctx.config.via)))
+        combo.currentIndexChanged.connect(
+            lambda index: self.ctx.save_config(
+                self.ctx.config.with_(via=str(combo.itemData(index)))
+            )
+        )
+        line.addWidget(_field_name(tr("Por")))
+        line.addWidget(combo)
+        line.addStretch(1)
+
+    def via(self) -> tuple[str, int]:
+        """What the next test measures: the choice, and by how many connections."""
+        now, scenario = self.ctx.connected.now or [], self.ctx.active_scenario()
+        if scenario is None or scenario.only_one_medium or len(now) < 2:
+            return "auto", 1
+        wanted = self.ctx.config.via
+        known = {str(c.iface_kind) for c in now} | {c.interface for c in now}
+        return (wanted, 1) if wanted in known else ("all", len(now))
+
+    def _accept_all(self, scenario: Scenario) -> None:
+        library.accept_every_connection(self.ctx, scenario)
 
     def _profile_line(self) -> QHBoxLayout:
         ctx = self.ctx
@@ -267,7 +497,7 @@ class HomePage(Page):
             ctx.save_config(ctx.config.with_(profile=str(combo.itemData(index))))
 
         combo.currentIndexChanged.connect(changed)
-        return row(label(tr("Teste"), "small"), combo, None, spacing=8)
+        return row(_field_name(tr("Teste")), combo, None, spacing=8)
 
     def _verdicts(self, items: list[Measured]) -> QWidget:
         holder = QWidget()
@@ -287,7 +517,6 @@ class HomePage(Page):
         found: list[Verdict] = (
             run_verdicts([m.metrics for m in items], [m.bundle for m in items]) if items else []
         )
-        cards = grid(5, 10)
         if not found:
             empty = Card()
             empty.add(
@@ -298,7 +527,8 @@ class HomePage(Page):
             )
             layout.addWidget(empty)
             return holder
-        for index, verdict in enumerate(found):
+        cards: list[QWidget] = []
+        for verdict in found:
             card = Card(margins=(14, 12, 14, 12))
             card.body.setSpacing(6)
             card.add(label(tr(verdict.rule.label), "label"))
@@ -310,8 +540,8 @@ class HomePage(Page):
             card.body.addStretch(1)
             card.setToolTip(verdict.sentence)
             card.setAccessibleName(verdict.sentence)
-            cards.addWidget(card, 0, index)
-        layout.addLayout(cards)
+            cards.append(card)
+        layout.addLayout(self.flow(cards, most=5, spacing=10))
         return holder
 
     def _discard(self, run_id: str) -> None:
@@ -484,9 +714,8 @@ class HomePage(Page):
         chart.set_series(series)
         left = Card()
         left.add(
-            row(
+            _titled(
                 label(tr("Últimos 7 dias"), "h3"),
-                None,
                 link(
                     tr("Ver como tabela"),
                     lambda: dialogs.show_table(self, tr("Últimos 7 dias"), chart),
@@ -501,9 +730,8 @@ class HomePage(Page):
         grid_chart.set_cells(cells)
         right = Card()
         right.add(
-            row(
+            _titled(
                 label(tr("Sua semana, hora a hora"), "h3"),
-                None,
                 link(
                     tr("Ver como tabela"),
                     lambda: dialogs.show_table(self, tr("Sua semana, hora a hora"), grid_chart),

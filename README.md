@@ -16,7 +16,8 @@
 
 ## O que ele faz
 
-- **Cenários com título e descrição.** "Claro 500 Mega · Wi-Fi 6E · Escritório" é um cenário; cada medição pertence a um e pode ter notas próprias. Assim dá para comparar operadoras (Claro × Vivo) e meios (cabo × Wi-Fi 5 × Wi-Fi 6E) sem misturar as duas coisas.
+- **Cenários com título e descrição.** "Claro 500 Mega · Escritório" é um cenário; cada medição pertence a um e pode ter notas próprias. Assim dá para comparar operadoras (Claro × Vivo), planos e cômodos.
+- **Cabo e cada Wi-Fi no mesmo cenário,** descobertos sozinhos e com os números separados. Com o cabo e o Wi-Fi ligados ao mesmo tempo, o app mede por um, depois pelo outro, e mostra quanto se perde.
 - **Medição honesta:** latência com a rede parada e durante o download, rajadas de perda, quedas, DNS e velocidade, separando o trecho até o roteador, até a operadora e até a internet. Falha fica registrada como falha, nunca como zero.
 - **Veredictos por uso:** navegação, vídeo em 4K, chamadas, jogos e trabalho remoto, de ótimo a ruim, dizendo o que pesou.
 - **Está lento agora?** Um teste de um minuto diz se o problema é o Wi-Fi, o cabo, a operadora, o DNS ou outro programa usando a internet, e o que fazer.
@@ -49,14 +50,16 @@ Depois o ISP Bench aparece no menu de aplicativos, e as versões novas chegam pe
 
 ```bash
 ispbench doctor                                    # verifica se este computador está pronto para medir
-ispbench scenario add "Casa · Wi-Fi 6E" --plan-down 500 --wifi wifi6e --band 6
+ispbench scenario add "Casa" --isp Claro --plan-down 500
 ispbench run --profile standard                    # mede (cerca de 4 minutos)
+ispbench run --via all                             # cabo e Wi-Fi ligados: mede por um e depois pelo outro
 ispbench campaign add --template week              # mede sozinho, 5 vezes por dia, por uma semana
 ispbench history                                   # as medições, da mais nova para a mais antiga
 ispbench history --computer notebook               # só as de um computador (ou --adapter, --network)
 ispbench delete 7f3a91c2                           # vai para a lixeira; ispbench trash restore traz de volta
 ispbench verdict                                   # serve para vídeo, chamadas, jogos?
-ispbench compare "Casa · Wi-Fi 6E" "Casa · cabo"   # qual é melhor, com margem de erro
+ispbench compare "Casa"                            # cabo ou Wi-Fi: qual é melhor, com margem de erro
+ispbench compare "Casa" "Escritório"               # dois cenários
 ispbench report relatorio.html                     # relatório para abrir em qualquer navegador
 ispbench export dados.ispbench                     # backup; também .csv e .jsonl
 ispbench serve                                     # no computador do cabo: vira o parceiro

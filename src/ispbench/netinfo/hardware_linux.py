@@ -11,6 +11,7 @@ import struct
 import sys
 from pathlib import Path
 
+from ispbench.egress import current
 from ispbench.netinfo.hardware import Adapter, Facts, meaningful, short_maker
 
 assert sys.platform == "linux"  # noqa: S101 - see netinfo.linux
@@ -172,9 +173,13 @@ def driver_info(name: str) -> tuple[str | None, str | None, str | None]:
 
 
 def mac_of(address: str | None) -> str | None:
-    """The hardware address of a neighbour (the router), from the system's own table."""
+    """The hardware address of a neighbor (the router), from the system's own table. Two networks
+    may have a router at the same address: the card tells them apart."""
+    link = current()
     for line in (_read(Path("/proc/net/arp")) or "").splitlines()[1:]:
         fields = line.split()
-        if len(fields) >= 4 and fields[0] == address and fields[3] != "00:00:00:00:00:00":
+        if len(fields) < 6 or fields[0] != address or fields[3] == "00:00:00:00:00:00":
+            continue
+        if link is None or fields[5] == link.interface:
             return fields[3].lower()
     return None

@@ -64,6 +64,8 @@ def contrast(image: QImage, area: QRect) -> float:
 
 def unreadable(root: QWidget) -> list[str]:
     """Labels and buttons under ``root`` whose text does not stand out, or is cut."""
+    for _ in range(3):  # a new size of a part asks for a new layout of what holds it, and so on
+        QApplication.processEvents()
     image = root.grab().toImage()
     scale = image.devicePixelRatio()
     found = []
@@ -71,7 +73,7 @@ def unreadable(root: QWidget) -> list[str]:
         if not isinstance(widget, QLabel | QAbstractButton) or not widget.isVisibleTo(root):
             continue
         text = widget.text().strip()
-        if not text or not widget.isEnabled() or widget.width() < 4:
+        if not text or not widget.isEnabled() or widget.width() < 4 or _scrolled_away(widget, root):
             continue
         if isinstance(widget, QLabel):
             wraps = widget.wordWrap()
@@ -87,6 +89,19 @@ def unreadable(root: QWidget) -> list[str]:
         if value < READABLE:
             found.append(f"{text[:40]!r}: {value:.1f}")
     return found
+
+
+def _scrolled_away(widget: QWidget, root: QWidget) -> bool:
+    """Below the fold of a list inside ``root``: not in its image. The list is checked whole."""
+    parent = widget.parentWidget()
+    while parent is not None and parent is not root:
+        area = parent.parentWidget()
+        if isinstance(area, QScrollArea) and area.viewport() is parent:
+            place = QRect(widget.mapTo(parent, QPoint(0, 0)), widget.size())
+            if not parent.rect().contains(place):
+                return True
+        parent = area
+    return False
 
 
 def unreadable_lists(root: QWidget) -> list[str]:
@@ -138,6 +153,9 @@ def test_every_text_can_be_read(
     qtbot.addWidget(editor)
     editor.show()
     problems += [f"editor: {p}" for p in unreadable(editor) + unreadable_lists(editor)]
+    form = editor.findChild(QScrollArea)
+    assert form is not None
+    problems += [f"editor's form: {p}" for p in unreadable(form.widget())]
     window.show_wizard(0)
     assert window.wizard is not None
     for step in range(6):

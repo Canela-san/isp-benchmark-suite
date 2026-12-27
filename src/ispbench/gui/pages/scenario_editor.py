@@ -3,12 +3,10 @@ standard, the band) and only asks what it cannot know (plan, room)."""
 
 from __future__ import annotations
 
-import contextlib
-import threading
 from dataclasses import replace
 from typing import Any
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -23,40 +21,31 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ispbench.detect import Provider
 from ispbench.domain import AccessTech, Medium, Scenario, WifiStandard, new_id
 from ispbench.domain.clock import utc_now
+from ispbench.gui.connected import Connected
 from ispbench.gui.theme import SCENARIO_COLORS, Tokens
-from ispbench.gui.widgets import Combo, HelpButton, SpeedBox, button, label
+from ispbench.gui.widgets import Combo, HelpButton, SpeedBox, button, label, row
 from ispbench.i18n import N_, tr
 from ispbench.labels import ACCESS_LABELS, STANDARD_LABELS
-from ispbench.netinfo import NetContext
-from ispbench.services import connection_sentence, suggest_title
+from ispbench.services import connection_sentence, listed, suggest_title
 
 COLOR_NAMES = (N_("azul"), N_("laranja"), N_("verde"), N_("rosa"), N_("azul-claro"), N_("vermelho"))
 MEDIUM_CHOICES = (
-    (Medium.ETHERNET, N_("Cabo de rede")),
-    (Medium.WIFI, N_("Wi-Fi")),
-    (Medium.CELLULAR, N_("Celular")),
-    (Medium.OTHER, N_("Outro")),
+    (Medium.ANY, N_("Todas")),
+    (Medium.ETHERNET, N_("Só cabo")),
+    (Medium.WIFI, N_("Só Wi-Fi")),
+    (Medium.CELLULAR, N_("Só celular")),
+)
+MEDIUM_HELP = (
+    N_(
+        "O app descobre sozinho por onde está medindo. Cabo e cada Wi-Fi ficam neste cenário, com "
+        "os seus próprios números, para comparar."
+    ),
+    N_("Medições por outra conexão ficam marcadas como fora do cenário."),
 )
 BANDS = ((None, N_("Não sei")), (2.4, "2,4 GHz"), (5.0, "5 GHz"), (6.0, "6 GHz"))
-
-
-class _Detector(QObject):
-    found = Signal(object)
-
-    def run(self) -> None:
-        from ispbench import netinfo
-
-        def work() -> None:
-            try:
-                context: NetContext | None = netinfo.collect()
-            except Exception:  # what the system refuses to tell must not break the editor
-                context = None
-            with contextlib.suppress(RuntimeError):  # the editor closed before the answer
-                self.found.emit(context)
-
-        threading.Thread(target=work, daemon=True).start()
 
 
 def _swatch(color: str) -> QIcon:
@@ -73,7 +62,11 @@ class ScenarioEditor(QDialog):
         scenario: Scenario | None = None,
         *,
         color_index: int = 0,
+        connected: Connected | None = None,
+        ask_internet: bool = False,
     ) -> None:
+        """``connected``: to fill in what the computer can tell by itself; ``ask_internet``, also
+        the ISP, which only the other side sees."""
         super().__init__(parent)
         self.tokens = tokens
         self.original = scenario
@@ -97,12 +90,23 @@ class ScenarioEditor(QDialog):
         layout.addWidget(
             label(
                 tr(
-                    "Um cenário diz o que você está medindo. Para comparar, crie um para cada "
-                    "situação: o mesmo plano por cabo e por Wi-Fi, ou duas operadoras."
+                    "Um cenário diz o que você está medindo: a operadora, o plano, o cômodo. "
+                    "Cabo e Wi-Fi cabem no mesmo; para outra operadora ou outro cômodo, crie "
+                    "outro."
                 ),
                 "muted",
             )
         )
+
+        self.detect = button(
+            tr("Preencher sozinho"), icon_name="router", tokens=tokens, on_click=self._detect
+        )
+        self.detect.setToolTip(tr("Descobre a operadora, o roteador e a conexão em uso agora."))
+        self.detected = label("", "small")
+        self.detect.setVisible(connected is not None)
+        found = row(self.detect, spacing=12)
+        found.addWidget(self.detected, 1)
+        layout.addLayout(found)
 
         form = QFormLayout()
         form.setHorizontalSpacing(16)
@@ -155,15 +159,12 @@ class ScenarioEditor(QDialog):
             radio.setProperty("medium", str(medium))
             self.medium_group.addButton(radio, index)
             media.addWidget(radio)
-        self.detect = button(tr("Detectar agora"), on_click=self._detect)
         media.addStretch(1)
-        media.addWidget(self.detect)
         self.medium_group.buttonToggled.connect(self._medium_changed)
         form.addRow(tr("Conexão"), media)
-        self.detected = label("", "small")
-        form.addRow("", self.detected)
+        self.medium_help = label("", "small")
+        form.addRow("", self.medium_help)
         self.form = form
-        form.setRowVisible(self.detected, False)
 
         self.standard = Combo()
         self.standard.setAccessibleName(tr("Padrão do Wi-Fi"))
@@ -233,15 +234,18 @@ class ScenarioEditor(QDialog):
         footer.addWidget(save)
         outer.addLayout(footer)
 
-        self._detector = _Detector()
-        self._detector.found.connect(self._apply_detection)
+        self.connected = connected
+        self.ask_internet = ask_internet
+        if connected is not None:
+            connected.looked.connect(self._connection_read)
+            connected.provider_found.connect(self._apply_provider)
         self._load(scenario, color_index)
 
     # --- fields ---------------------------------------------------------------------------------
 
     def _load(self, scenario: Scenario | None, color_index: int) -> None:
         s = scenario
-        medium = s.medium if s else Medium.WIFI
+        medium = s.medium if s and s.only_one_medium else Medium.ANY
         for radio in self.medium_group.buttons():
             radio.setChecked(radio.property("medium") == str(medium))
         if s is not None:
@@ -270,12 +274,13 @@ class ScenarioEditor(QDialog):
 
     def _medium(self) -> Medium:
         checked = self.medium_group.checkedButton()
-        return Medium(checked.property("medium")) if checked else Medium.OTHER
+        return Medium(checked.property("medium")) if checked else Medium.ANY
 
     def _medium_changed(self, *_: object) -> None:
         wifi = self._medium() is Medium.WIFI
         self.wifi_row.setEnabled(wifi)
         self.form.setRowVisible(self.wifi_row, wifi)
+        self.medium_help.setText(tr(MEDIUM_HELP[0 if self._medium() is Medium.ANY else 1]))
         self._suggest()
 
     def _title_touched(self, text: str) -> None:
@@ -297,28 +302,47 @@ class ScenarioEditor(QDialog):
         )
 
     def _detect(self) -> None:
-        self.detect.setEnabled(False)
-        self.form.setRowVisible(self.detected, True)
-        self.detected.setText(tr("Lendo a conexão deste computador…"))
-        self._detector.run()
-
-    def _apply_detection(self, context: object) -> None:
-        self.detect.setEnabled(True)
-        if not isinstance(context, NetContext):
-            self.detected.setText(tr("Não consegui ler a conexão. Preencha à mão."))
+        if self.connected is None:
             return
-        self.detected.setText(connection_sentence(context))
-        if context.iface_kind is not None:
-            for radio in self.medium_group.buttons():
-                radio.setChecked(radio.property("medium") == str(context.iface_kind))
-        wifi = context.wifi
-        if wifi is not None:
+        self.detect.setEnabled(False)
+        self.detected.setText(tr("Lendo a conexão deste computador…"))
+        self.connected.look()
+        self.connected.ask_provider(ask_internet=self.ask_internet)
+
+    def _connection_read(self) -> None:
+        if self.detect.isEnabled() or self.connected is None:
+            return  # nobody asked: the app looks at the connection now and then
+        self._tell_connections()
+
+    def _tell_connections(self) -> list[str]:
+        now = (self.connected.now if self.connected is not None else None) or []
+        sentences = [connection_sentence(c) for c in now]
+        self.detected.setText(" ".join(sentences))
+        return sentences
+
+    def _apply_provider(self, found: object) -> None:
+        """Only what is empty is filled in: what the person wrote stays."""
+        if self.detect.isEnabled() or not isinstance(found, Provider):
+            return
+        self.detect.setEnabled(True)
+        filled = []
+        for field, value in ((self.isp, found.isp), (self.router, found.router)):
+            if value and not field.text().strip():
+                field.setText(value)
+                filled.append(value)
+        now = (self.connected.now if self.connected is not None else None) or []
+        wifi = next((c.wifi for c in now if c.wifi is not None), None)
+        if wifi is not None and self._medium() is Medium.WIFI:
             if wifi.standard is not None:
                 self.standard.setCurrentIndex(max(0, self.standard.findData(str(wifi.standard))))
             if wifi.band_ghz is not None:
                 self.band.setCurrentIndex(max(0, self.band.findData(wifi.band_ghz)))
-            elif wifi.problem:
-                self.detected.setText(self.detected.text() + " " + wifi.problem)
+        sentences = self._tell_connections()
+        if filled:
+            sentences.append(tr("Preenchi: {what}.").format(what=listed(filled)))
+        elif not (found.isp or found.router):
+            sentences.append(tr("A operadora e o roteador não se identificaram."))
+        self.detected.setText(" ".join(sentences))
         self._suggest()
 
     def _accept(self) -> None:

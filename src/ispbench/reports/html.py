@@ -30,7 +30,7 @@ from ispbench.domain import Profile, RunBundle, Scenario
 from ispbench.domain import flags as run_flags
 from ispbench.labels import describe
 from ispbench.reports import charts
-from ispbench.services import week_cells
+from ispbench.services import sides, week_cells
 from ispbench.storage import Database
 
 
@@ -65,6 +65,8 @@ class Number:
 @dataclass(slots=True)
 class ScenarioSection:
     scenario: Scenario
+    title: str
+    """Of the scenario, or of one of its connections."""
     summary: str
     runs: list[RunMetrics]
     period: str
@@ -183,7 +185,9 @@ def _nat(bundles: Sequence[RunBundle]) -> str | None:
     return kinds.most_common(1)[0][0] if kinds else None
 
 
-def section(scenario: Scenario, bundles: Sequence[RunBundle]) -> ScenarioSection:
+def section(
+    scenario: Scenario, bundles: Sequence[RunBundle], connection: str | None = None
+) -> ScenarioSection:
     runs = sorted((run_metrics(b) for b in bundles), key=lambda m: m.started_at)
     thresholds = builtin_thresholds()
     nat = _nat(bundles)
@@ -197,7 +201,8 @@ def section(scenario: Scenario, bundles: Sequence[RunBundle]) -> ScenarioSection
     ]
     return ScenarioSection(
         scenario=scenario,
-        summary=describe(scenario),
+        title=f"{scenario.title} · {connection}" if connection else scenario.title,
+        summary=describe(scenario, connection),
         runs=runs,
         period=_period(runs),
         numbers=_numbers(scenario, runs),
@@ -219,8 +224,8 @@ def section(scenario: Scenario, bundles: Sequence[RunBundle]) -> ScenarioSection
 
 @dataclass(slots=True)
 class ComparisonView:
-    a: Scenario
-    b: Scenario
+    a: str
+    b: str
     result: Comparison
     name_a: str = "A"
     name_b: str = "B"
@@ -274,22 +279,19 @@ def build(
     generated_at: datetime | None = None,
 ) -> str:
     sections = []
-    everything: dict[str, list[RunMetrics]] = {}
-    for scenario in scenarios:
-        kept = db.runs.select(scenario_id=scenario.id, newest_first=False, ignored=False)
-        run_ids = [r.id for r in kept]
-        bundles = db.runs.bundles(run_ids, routes=False)
+    everything: list[list[RunMetrics]] = []
+    for side in (side for scenario in scenarios for side in sides(db, scenario, lan=True)):
+        bundles = [m.bundle for m in side.items]
         # Tests against a partner computer say nothing about the internet: only the comparison
-        # between scenarios takes them.
+        # takes them.
         internet = [b for b in bundles if b.run.profile is not Profile.LAN]
-        sections.append(section(scenario, internet))
-        everything[scenario.id] = [run_metrics(b) for b in bundles]
+        sections.append(section(side.scenario, internet, side.connection))
+        everything.append([m.metrics for m in side.items])
     comparisons = []
     if len(sections) >= 2:
         first = sections[0]
-        for other in sections[1:]:
-            names = {"name_a": first.scenario.title, "name_b": other.scenario.title}
-            result = compare(everything[first.scenario.id], everything[other.scenario.id], **names)
-            comparisons.append(ComparisonView(first.scenario, other.scenario, result))
+        for other, runs in zip(sections[1:], everything[1:], strict=True):
+            result = compare(everything[0], runs, name_a=first.title, name_b=other.title)
+            comparisons.append(ComparisonView(first.title, other.title, result))
     moment = generated_at or datetime.now().astimezone()
     return render(sections, comparisons, title=title, generated_at=moment)

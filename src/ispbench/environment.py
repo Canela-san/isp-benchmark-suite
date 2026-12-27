@@ -7,13 +7,13 @@ and tells two scenes apart, so "what changed since the last time?" has the same 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
 from ispbench import textfmt
-from ispbench.domain import Computer, Medium, Run, RunBundle, RunPrivate, flags
+from ispbench.domain import Computer, Medium, Run, RunBundle, RunPrivate, WifiStandard, flags
 from ispbench.i18n import N_, tr, trn
 from ispbench.labels import STANDARD_LABELS, medium_text
 from ispbench.netinfo.hardware import joined
@@ -72,6 +72,68 @@ SIGNAL_WORDS = (
     (-67.0, N_("bom")),
     (-75.0, N_("fraco")),
 )
+
+
+# --- the connection of a run ----------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class ConnectionKind:
+    """What makes two runs of one scenario comparable: cable with cable, Wi-Fi 6 at 5 GHz with
+    Wi-Fi 6 at 5 GHz. Averaged together, they describe a connection that does not exist."""
+
+    medium: Medium
+    standard: WifiStandard | None = None
+    band_ghz: float | None = None
+
+    @property
+    def key(self) -> str:
+        return f"{self.medium}/{self.standard or ''}/{self.band_ghz or ''}"
+
+    @property
+    def name(self) -> str:
+        return medium_text(self.medium, self.standard, self.band_ghz)
+
+    @property
+    def short(self) -> str:
+        """For a narrow column: ``Wi-Fi 6``. The band only when it is all that is known."""
+        return medium_text(self.medium, self.standard, None if self.standard else self.band_ghz)
+
+    @property
+    def order(self) -> tuple[int, int, float]:
+        """Cable first, then the newest Wi-Fi: where a list of them stays in the same order."""
+        media = (Medium.ETHERNET, Medium.WIFI, Medium.CELLULAR)
+        first = media.index(self.medium) if self.medium in media else len(media)
+        newest = -list(WifiStandard).index(self.standard) if self.standard else 1
+        return first, newest, -(self.band_ghz or 0.0)
+
+    def covers(self, other: ConnectionKind) -> bool:
+        """Whether ``other``, which knows less, may be this one. A card that is resting does not
+        always say which standard it is using."""
+        return (
+            self.medium is other.medium
+            and other.standard in (None, self.standard)
+            and other.band_ghz in (None, self.band_ghz)
+        )
+
+
+def connection_of(run: Run) -> ConnectionKind | None:
+    if run.iface_kind in (None, Medium.OTHER):
+        return None
+    assert run.iface_kind is not None  # noqa: S101 - for the type checker
+    return ConnectionKind(run.iface_kind, run.wifi_standard, band_of(run.wifi_freq_mhz))
+
+
+def connection_names(runs: Sequence[Run]) -> list[str]:
+    """A name for each run of one test. Two of the same kind (two cables) also say the card."""
+    names = []
+    for run in runs:
+        kind = connection_of(run)
+        names.append(kind.name if kind else tr("Conexão não registrada"))
+    return [
+        f"{name} · {_part(run, 'netinfo').get('interface') or n}" if names.count(name) > 1 else name
+        for n, (name, run) in enumerate(zip(names, runs, strict=True), start=1)
+    ]
 
 
 # --- the facts of one run -------------------------------------------------------------------------
@@ -377,10 +439,8 @@ class Scene:
         return None if key is None else (key, run.adapter_name or key)
 
     def _connection(self, run: Run) -> tuple[str, str] | None:
-        if run.iface_kind in (None, Medium.OTHER):
-            return None
-        text = medium_text(run.iface_kind, run.wifi_standard, band_of(run.wifi_freq_mhz))
-        return text, text
+        kind = connection_of(run)
+        return None if kind is None else (kind.key, kind.name)
 
     def _network(self, run: Run) -> tuple[str, str] | None:
         private = self.private.get(run.id)

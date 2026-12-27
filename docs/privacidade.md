@@ -29,6 +29,7 @@ O ISP Bench mede a sua internet no seu computador, para você. Não há conta, n
 | Em cada medição | o DNS que você usa e o da Cloudflare | o nome de alguns sites famosos e de 10 sorteados de uma lista fixa do app. Nunca os sites que você visita |
 | Em cada medição | o seu roteador | uma pergunta sobre a marca e o modelo dele, que não sai da sua casa |
 | No teste de velocidade | Cloudflare | dados aleatórios |
+| Ao criar um cenário, quando o app preenche a operadora | Cloudflare e o seu roteador | uma pergunta sem dados seus: a resposta diz qual é a operadora e o modelo do roteador. Não acontece se você usa outro teste de velocidade |
 | No teste de velocidade do M-Lab, só se você aceitar antes | M-Lab | dados aleatórios. **O M-Lab publica cada resultado com o IP de quem testou** |
 | Ao saber o tipo de NAT | servidores STUN públicos | uma pergunta sem conteúdo |
 | Nas Ferramentas | o endereço que você digitar e os DNS comparados | a consulta que você pediu |

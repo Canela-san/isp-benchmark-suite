@@ -4,7 +4,16 @@ Esta página explica o que o ISP Bench mede, como transforma as medições em n�
 
 ## O que é uma medição
 
-Uma medição é uma sequência de testes feita de uma vez, sempre na mesma ordem e com a mesma duração. Ela pertence a um **cenário**: a combinação que você quer avaliar, como "Operadora X, plano de 500 Mega, Wi-Fi 6E na sala". Tudo o que o app conclui vem de várias medições de um cenário, nunca de uma só.
+Uma medição é uma sequência de testes feita de uma vez, sempre na mesma ordem e com a mesma duração. Ela pertence a um **cenário**: a combinação que você quer avaliar, como "Operadora X, plano de 500 Mega, na sala". Tudo o que o app conclui vem de várias medições de um cenário, nunca de uma só.
+
+### Cabo e Wi-Fi no mesmo cenário
+
+Um cenário aceita todas as conexões, e o app descobre sozinho por qual está medindo. **Os números de cada uma ficam separados:** a média do cabo com o Wi-Fi não descreve nada. O que separa é o meio, o padrão e a banda observados na hora (cabo, Wi-Fi 5 em 5 GHz, Wi-Fi 6 em 5 GHz); os veredictos, a comparação e o relatório tratam cada conexão por si.
+
+- **Duas ligadas ao mesmo tempo.** Com o cabo e o Wi-Fi ligados, o app mede por uma e depois pela outra, e o resultado mostra as duas lado a lado. Uma de cada vez, porque juntas elas dividiriam a mesma internet. Também dá para escolher só uma.
+- **Por onde o tráfego sai.** Todas as sondas e o teste de velocidade são presos à placa escolhida, sem mudar a rede do computador e sem administrador. Com uma VPN ligada, escolher a placa mede por fora da VPN.
+- **Placa que não diz o padrão.** Uma placa de Wi-Fi parada às vezes não informa o padrão. A medição entra na única conexão que ela pode ser; se houver dúvida entre duas, fica à parte.
+- **Cenário de uma conexão só.** Continua possível, por exemplo "só o Wi-Fi do quarto": o app mede por ela mesmo com o cabo ligado, e marca o que for medido por outra.
 
 Há quatro perfis:
 
@@ -22,6 +31,7 @@ O perfil Padrão é a unidade das campanhas: é o que dá números comparáveis 
 Uma campanha mede um cenário sozinha, em horários marcados, por alguns dias. É ela que mostra como a internet se comporta de verdade.
 
 - **Horários.** Os modelos cobrem madrugada, manhã, tarde e noite, com mais medições no horário de pico (das 19h às 23h). Cada uma começa até 15 minutos depois da hora marcada, por sorteio, para não cair sempre no mesmo minuto.
+- **Todas as conexões.** Com o cabo e o Wi-Fi ligados, cada horário pode medir pelos dois, um depois do outro. Conta como um horário só, e gasta o dobro de dados.
 - **Computador desligado.** O que passou da hora é medido quando ele volta, uma vez só, e vale pelo horário que substitui. O mapa da campanha mostra o que foi medido, perdido e pulado.
 - **Medições puladas.** Se o computador está em outra rede Wi-Fi, sem rede ou num meio diferente do cenário (no Wi-Fi, quando o cenário é o cabo), a medição é pulada, com o motivo. Medir a internet do escritório dentro do cenário da casa estragaria a comparação.
 - **Internet fora do ar não é pulada.** Com o computador na rede certa e a internet sem responder, a medição é feita e registrada como falha: é o que uma campanha precisa mostrar.
@@ -95,7 +105,7 @@ Cada medição leva observações quando algo pode ter afetado o resultado:
 
 - outro programa usando a internet durante a medição;
 - VPN ligada;
-- o computador estava em outro meio (cabo, Wi-Fi) ou em outra banda de Wi-Fi do que o cenário diz;
+- o cenário é de uma conexão só, e o computador estava em outra (cabo, Wi-Fi) ou em outra banda de Wi-Fi;
 - a conexão mudou no meio da medição;
 - o destino limitou o ping;
 - o processador ficou no limite durante o teste de velocidade (90% do computador, ou 95% de um núcleo só com o app): o número pode ser do computador, e não da internet;
@@ -120,7 +130,7 @@ O que o sistema ou o roteador não informam fica sem registro, nunca adivinhado.
 
 - **Filtrar.** O Histórico filtra por computador, placa de rede, tipo de conexão e rede, e a tela Comparar põe lado a lado dois computadores, duas placas ou duas redes.
 - **O que mudou.** O resultado mostra o que está diferente da medição anterior do mesmo cenário.
-- **Mudança de cenário.** Trocar de roteador, computador, placa, rede, operadora ou DNS, passar do cabo ao Wi-Fi, ou mudar o padrão ou a largura do canal faz outra conexão: juntar as duas numa média só não descreve nenhuma. O Início avisa e oferece separar as medições novas em outro cenário. Mudar só de banda ou de canal não conta, porque o Wi-Fi faz isso sozinho.
+- **Mudança de cenário.** Dentro de uma mesma conexão, trocar de roteador, computador, placa, rede, operadora ou DNS, ou mudar a largura do canal, faz outra situação: juntar as duas numa média só não descreve nenhuma. O Início avisa e oferece separar as medições novas em outro cenário. Mudar só de canal não conta, porque o Wi-Fi faz isso sozinho.
 - **Mover.** Uma medição passada para outro cenário mantém os números e é conferida de novo contra o cenário que a recebe (cabo ou Wi-Fi, e a banda).
 
 ## Veredictos
@@ -137,7 +147,9 @@ O app diz, para cada uso, se a conexão está **Ótima**, **Boa**, **Regular** o
 
 **Tipo de NAT.** Para jogos, o app pergunta a dois servidores STUN que endereço e porta eles veem. Mesma porta nos dois é um NAT que facilita (cone); portas diferentes é um NAT estrito (simétrico), o que mais atrapalha jogos com outras pessoas. O endereço público que os servidores devolvem só existe na memória durante o teste e nunca é gravado.
 
-## Comparar dois cenários
+## Comparar
+
+Os dois lados podem ser dois cenários ou duas conexões do mesmo cenário (cabo e Wi-Fi 6, por exemplo). A conta é a mesma:
 
 - **A unidade é a medição, não a sonda.** As sondas de uma mesma medição não são independentes: tratar 1.800 pings como 1.800 observações daria uma certeza falsa.
 - Para cada número, o app compara as medianas das medições de A e de B e calcula um intervalo de confiança de 95% para a diferença, reamostrando as medições (bootstrap, 2.000 reamostras, sempre com a mesma semente: os mesmos dados dão sempre o mesmo resultado).

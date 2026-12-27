@@ -13,6 +13,8 @@ class Medium(StrEnum):
     WIFI = "wifi"
     CELLULAR = "cellular"
     OTHER = "other"
+    ANY = "any"
+    """Only of a scenario: whatever the computer is on, each connection with its own numbers."""
 
 
 class AccessTech(StrEnum):

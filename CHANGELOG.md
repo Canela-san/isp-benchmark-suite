@@ -4,10 +4,14 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
-Medições ruins saem com um clique, e cada medição guarda o computador, a placa e a rede em que foi feita.
+Cabo e cada Wi-Fi cabem no mesmo cenário, medidos um depois do outro. Medições ruins saem com um clique, e cada medição guarda o computador, a placa e a rede em que foi feita.
 
 ### Adicionado
 
+- **Várias conexões num cenário só.** O app descobre se é cabo, Wi-Fi 5, 6 ou 7 e guarda cada uma com os seus próprios números, sem misturar as médias. O Início mostra todas lado a lado, e a comparação e o relatório tratam cada uma como um lado ([detalhes](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#cabo-e-wi-fi-no-mesmo-cenário)).
+- **Cabo e Wi-Fi na mesma coleta:** com os dois ligados, o app mede por um, depois pelo outro, e mostra quanto se perde. Também dá para escolher um só, e as campanhas podem medir por todos. Na linha de comando: `ispbench run --via all`, `--via cabo`, `--via wifi` e `ispbench campaign add --every-link`.
+- **Menos para configurar:** o app preenche sozinho a operadora e o roteador, no assistente e em "Preencher sozinho" no cenário.
+- `ispbench compare CENÁRIO` compara as conexões de um cenário, e `ispbench verdict` diz para que cada uma serve.
 - **Apagar medições** direto no Histórico, no resultado e no Início. Não pergunta nada: dá para desfazer na hora, e o que foi apagado fica 30 dias na lixeira. Na linha de comando: `ispbench delete` e `ispbench trash`.
 - **Desconsiderar** uma medição: ela continua no histórico, mas sai das médias, dos veredictos, das comparações e do relatório. Na linha de comando: `ispbench ignore`.
 - **Mover** medições para outro cenário, já existente ou criado na hora. Na linha de comando: `ispbench move`.
@@ -24,6 +28,8 @@ Medições ruins saem com um clique, e cada medição guarda o computador, a pla
 
 ### Mudado
 
+- Cenários novos aceitam todas as conexões. Os que já existem continuam como estavam; "Aceitar todas as conexões", no Início, muda.
+- Um cenário só de Wi-Fi é medido pelo Wi-Fi mesmo com o cabo ligado. Antes, a medição ia pelo cabo e ficava marcada.
 - No Wi-Fi, a medição leva alguns segundos a mais, para contar as redes em volta.
 - O banco passa para a versão 3, com cópia de segurança antes. Os arquivos `.ispbench` das versões anteriores continuam sendo lidos; os novos precisam desta versão.
 

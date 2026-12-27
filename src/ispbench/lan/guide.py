@@ -25,6 +25,8 @@ def signature(scenario: Scenario) -> tuple[object, ...]:
 def tells_apart(first: Scenario, second: Scenario) -> bool:
     """Whether the change from one to the other is visible to the computer. Two rooms on the same
     Wi-Fi are not: then the person says when it is done."""
+    if not (first.only_one_medium and second.only_one_medium):
+        return False  # one of them takes any connection: seeing one proves nothing
     return signature(first) != signature(second)
 
 

@@ -12,7 +12,6 @@ from rich.table import Table
 
 from ispbench import config as config_module
 from ispbench import textfmt
-from ispbench.analysis.metrics import run_metrics
 from ispbench.campaigns import plan, service
 from ispbench.campaigns.notify import notify
 from ispbench.campaigns.plan import SlotState, Stage
@@ -95,6 +94,13 @@ def campaign_add(
     profile: Annotated[
         CampaignProfile, typer.Option("--profile", "-p", help="quick ou standard.")
     ] = CampaignProfile.STANDARD,
+    every_link: Annotated[
+        bool,
+        typer.Option(
+            "--every-link",
+            help="Com o cabo e o Wi-Fi ligados ao mesmo tempo, mede por um e depois pelo outro.",
+        ),
+    ] = False,
     db_path: DbOption = None,
 ) -> None:
     """Agenda medições automáticas de um cenário. O computador precisa estar ligado e com você
@@ -111,6 +117,11 @@ def campaign_add(
     scheduler = _scheduler()
     with Database.open(db_path) as db:
         target = resolve_scenario(db, scenario)
+        if every_link and target.only_one_medium:
+            raise CliError(
+                "este cenário é de uma conexão só. Para guardar várias nele: "
+                "ispbench scenario edit CENÁRIO --medium any"
+            )
         try:
             made = service.create(
                 db,
@@ -121,12 +132,18 @@ def campaign_add(
                 days=length,
                 speed_tests_per_day=speed,
                 profile=Profile(profile.value),
+                every_link=every_link,
                 db_path=db_path,
             )
         except SchedulerError as exc:
             raise CliError(f"o sistema não aceitou o agendamento: {exc}", code=4) from exc
         use = service.estimate(
-            db, target, profile=made.profile, speed_tests_per_day=speed, days=length
+            db,
+            target,
+            profile=made.profile,
+            speed_tests_per_day=speed,
+            days=length,
+            links=2 if every_link else 1,
         )
         first = plan.next_run(made, datetime.now().astimezone())
     console.print(f"Campanha criada: “{made.title}” (ID {textfmt.short_id(made.id)})")
@@ -173,6 +190,7 @@ def _as_dict(item: service.CampaignInfo) -> dict[str, object]:
         "profile": str(c.profile),
         "times": list(c.times),
         "speed_tests_per_day": c.speed_tests_per_day,
+        "every_link": c.every_link,
         "starts_on": c.starts_on,
         "days": c.days,
         "stage": str(item.stage),
@@ -286,7 +304,7 @@ def run_scheduled(
         context = service.wait_for_network(
             toolkit.context, wait_s=0.0 if simulate else service.NETWORK_WAIT_S
         )
-        reason = service.reason_to_skip(db, scenario, context)
+        links, reason = service.links_to_measure(db, campaign, scenario, toolkit, context)
         if reason is not None:
             _tell(service.record_skip(db, campaign, reason), settings.notify)
             return
@@ -300,7 +318,7 @@ def run_scheduled(
             _tell(service.record_skip(db, campaign, SkipReason.BUSY), settings.notify)
             return
         try:
-            bundle = measure(
+            bundles = measure(
                 db,
                 toolkit,
                 spec,
@@ -308,11 +326,12 @@ def run_scheduled(
                 progress=progress,
                 campaign_id=campaign.id,
                 simulate=simulate,
+                links=links,
             )
         finally:
             lock.release()
         _tell(
-            service.message_after(db, campaign, bundle, run_metrics(bundle)),
+            service.message_after(db, campaign, bundles),
             settings.notify,
             ending=plan.next_run(campaign, datetime.now().astimezone()) is None,
         )

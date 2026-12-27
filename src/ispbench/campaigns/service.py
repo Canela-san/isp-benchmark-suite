@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from ispbench import paths, textfmt
-from ispbench.analysis.metrics import RunMetrics
+from ispbench.analysis.metrics import run_metrics
 from ispbench.campaigns import plan
 from ispbench.campaigns.plan import Coverage, DataUse, Stage
 from ispbench.campaigns.schedule import Scheduler
@@ -25,8 +25,11 @@ from ispbench.domain import (
     new_id,
 )
 from ispbench.domain.clock import format_utc, utc_now
+from ispbench.egress import Link, through
 from ispbench.i18n import N_, tr, trn
 from ispbench.netinfo import NetContext
+from ispbench.runner.connections import ALL, AUTO, pick
+from ispbench.runner.toolkit import Toolkit
 from ispbench.storage import Database
 
 NETWORK_WAIT_S = 90.0
@@ -61,6 +64,7 @@ def create(
     days: int | None,
     speed_tests_per_day: int,
     profile: Profile = Profile.STANDARD,
+    every_link: bool = False,
     starts_on: str | None = None,
     db_path: Path | None = None,
 ) -> Campaign:
@@ -75,6 +79,7 @@ def create(
         speed_tests_per_day=speed_tests_per_day,
         starts_on=starts_on or first_useful_day(times).isoformat(),
         days=days,
+        every_link=every_link,
         created_at=now,
         updated_at=now,
     )
@@ -197,8 +202,10 @@ def estimate(
     profile: Profile,
     speed_tests_per_day: int,
     days: int | None,
+    links: int = 1,
 ) -> DataUse | None:
-    """From what the scenario measured lately, else from its plan."""
+    """From what the scenario measured lately, else from its plan. ``links``: how many
+    connections are measured each time."""
     from ispbench.services import measured
 
     recent = [m.metrics for m in measured(db, scenario_id=scenario.id, limit=20)]
@@ -206,7 +213,7 @@ def estimate(
     uploads = [v for m in recent if (v := m.upload_mbps) is not None]
     return plan.data_use(
         profile=profile,
-        speed_tests_per_day=speed_tests_per_day,
+        speed_tests_per_day=speed_tests_per_day * links,
         days=days,
         down_mbps=max(downloads, default=scenario.plan_down_mbps),
         up_mbps=max(uploads, default=scenario.plan_up_mbps),
@@ -265,6 +272,30 @@ def reason_to_skip(db: Database, scenario: Scenario, context: NetContext) -> Ski
     return None
 
 
+def links_to_measure(
+    db: Database, campaign: Campaign, scenario: Scenario, toolkit: Toolkit, context: NetContext
+) -> tuple[list[Link | None], SkipReason | None]:
+    """By which connections to measure now, or why not to. With several on, each one answers for
+    itself: the cable of the house counts even when the Wi-Fi is on another network."""
+    chosen = pick(
+        toolkit.links(), scenario, ALL if campaign.every_link and not scenario.only_one_medium
+        else AUTO
+    )  # fmt: skip
+    kept, reasons = [], []
+    for link in chosen:
+        if link is None:
+            here = context
+        else:
+            with through(link):
+                here = toolkit.context()
+        reason = reason_to_skip(db, scenario, here)
+        if reason is None:
+            kept.append(link)
+        else:
+            reasons.append(reason)
+    return kept, None if kept else reasons[0]
+
+
 @dataclass(frozen=True, slots=True)
 class Message:
     title: str
@@ -291,11 +322,11 @@ def record_skip(db: Database, campaign: Campaign, reason: SkipReason) -> Message
     )
 
 
-def message_after(
-    db: Database, campaign: Campaign, bundle: RunBundle, metrics: RunMetrics
-) -> Message:
+def message_after(db: Database, campaign: Campaign, bundles: Sequence[RunBundle]) -> Message:
     """What to tell at the end of a scheduled run: the end of the campaign, else a problem, else
-    the numbers."""
+    the numbers. Of several connections, the one in trouble speaks first."""
+    bundle = min(bundles, key=lambda b: (b.run.status is not RunStatus.FAILED, b.run.started_at))
+    metrics = run_metrics(bundle)
     if plan.next_run(campaign, _now()) is None:
         item = info(db, campaign)
         return Message(

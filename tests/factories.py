@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime
 from typing import Any
 
 from ispbench.domain import (
+    Campaign,
     Medium,
     Profile,
     Run,
@@ -44,6 +46,22 @@ def make_run(scenario_id: str | None = None, **changes: Any) -> Run:
     }
     values.update(changes)
     return Run(**values)
+
+
+def make_campaign(scenario_id: str, **changes: Any) -> Campaign:
+    values: dict[str, Any] = {
+        "id": new_id(),
+        "scenario_id": scenario_id,
+        "title": "Uma semana",
+        "times": ("08:00", "20:00"),
+        "speed_tests_per_day": 2,
+        "starts_on": datetime.now().astimezone().date().isoformat(),
+        "days": 7,
+        "created_at": NOW,
+        "updated_at": NOW,
+    }
+    values.update(changes)
+    return Campaign(**values)
 
 
 def add_old_run(conn: sqlite3.Connection, run: Run) -> None:

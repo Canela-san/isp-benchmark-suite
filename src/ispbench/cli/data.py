@@ -23,7 +23,15 @@ from ispbench.cli.scenarios import resolve_scenario
 from ispbench.domain import Profile, Run, RunBundle, Scenario
 from ispbench.domain import flags as run_flags
 from ispbench.domain.clock import parse_utc
-from ispbench.environment import GROUP_TITLES, Fact, Scene, Trait, computer_name, scene
+from ispbench.environment import (
+    GROUP_TITLES,
+    Fact,
+    Scene,
+    Trait,
+    computer_name,
+    connection_of,
+    scene,
+)
 from ispbench.labels import describe
 from ispbench.services import empty_old_trash, move_runs, scenes
 from ispbench.storage import Database
@@ -77,10 +85,13 @@ def history(
         return
     by_id = {r.id: r for r in runs}
     rows = [_history_row(m, by_id[m.run_id], titles) for m in metrics]
-    console.print(_history_table(rows, hidden={"Cenário"} if chosen else set()))
+    hidden = {"Cenário"} if chosen else set()
+    if len({str(row["Conexão"]) for row in rows}) < 2:
+        hidden.add("Conexão")  # every one the same: it says nothing
+    console.print(_history_table(rows, hidden=hidden))
 
 
-LEAST_WANTED = ("Jitter", "Perfil", "Perda", "Upload")
+LEAST_WANTED = ("Jitter", "Perfil", "Perda", "Upload", "Conexão")
 """What leaves the history first in a narrow terminal. The ID never does: it is what ``show``,
 ``delete`` and ``move`` ask for."""
 SCENARIO_WIDTH = (12, 28)
@@ -94,6 +105,7 @@ def _history_row(m: RunMetrics, run: Run, titles: Mapping[str, str]) -> dict[str
     return {
         "Quando": Text(textfmt.when(m.local_time, year=m.local_time.year != this_year)),
         "Cenário": Text(titles.get(m.scenario_id, "?")),
+        "Conexão": Text(kind.short if (kind := connection_of(run)) else "—"),
         "Perfil": Text(_profile_label(run.profile)),
         "Download": Text(textfmt.mbps(m.download_mbps)),
         "Upload": Text(textfmt.mbps(m.upload_mbps)),

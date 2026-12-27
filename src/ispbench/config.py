@@ -36,6 +36,9 @@ class Config:
     """Where the app's manual measurements go."""
     profile: str = "quick"
     """Profile of the app's "Testar agora" button."""
+    via: str = "all"
+    """With more than one connection on, by which the app measures: ``all``, a kind (``ethernet``,
+    ``wifi``) or a card."""
     dns_notice_off: str = ""
     """Address of the DNS whose notice the person hid from the home screen."""
     scene_notice_off: str = ""
@@ -86,6 +89,7 @@ def _from_dict(data: dict[str, Any]) -> Config:
         onboarded=bool(app.get("onboarded", False)),
         active_scenario=str(active) if active else None,
         profile=profile if profile in PROFILES else "quick",
+        via=str(app.get("via", "all")) or "all",
         dns_notice_off=str(app.get("dns_notice_off", "")),
         scene_notice_off=str(app.get("scene_notice_off", "")),
         notify=notify if notify in NOTIFY else "problems",
@@ -110,6 +114,7 @@ def save(config: Config, path: Path | None = None) -> Path:
             "onboarded": config.onboarded,
             "active_scenario": config.active_scenario,
             "profile": config.profile,
+            "via": config.via,
             "dns_notice_off": config.dns_notice_off or None,
             "scene_notice_off": config.scene_notice_off or None,
         },

@@ -15,6 +15,7 @@ import time
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from ispbench.egress import tie
 from ispbench.netinfo.hardware import joined, short_maker
 
 PORT = 1900
@@ -56,12 +57,14 @@ def _location(gateway: str, timeout: float) -> str | None:
         contextlib.suppress(OSError),
         socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as handle,
     ):
+        tie(handle, gateway)
         handle.connect((gateway, PORT))
         own = handle.getsockname()[0]
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as search:
             # By the card that leads to the router, even with a VPN or a second network.
             search.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(own))
             search.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+            tie(search, gateway)
             search.bind((own, 0))
             for destination in (GROUP, (gateway, PORT)):
                 with contextlib.suppress(OSError):
@@ -92,6 +95,7 @@ def _description(gateway: str, location: str, timeout: float) -> str | None:
     path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
     connection = http.client.HTTPConnection(gateway, port, timeout=timeout)
     try:
+        connection.sock = _connected(gateway, port, timeout)
         connection.request("GET", path)
         answer = connection.getresponse()
         if answer.status != 200:
@@ -101,6 +105,18 @@ def _description(gateway: str, location: str, timeout: float) -> str | None:
         return None
     finally:
         connection.close()
+
+
+def _connected(gateway: str, port: int, timeout: float) -> socket.socket:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.settimeout(timeout)
+        tie(sock, gateway)
+        sock.connect((gateway, port))
+    except OSError:
+        sock.close()
+        raise
+    return sock
 
 
 def parse_description(text: str) -> Router | None:

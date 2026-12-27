@@ -134,6 +134,8 @@ class MainWindow(QMainWindow):
         self.run_page.test_again.connect(self._test_again)
         self.run_page.back.connect(self._back_from_run)
         self.run_page.compare_dns.connect(self._compare_dns)
+        self.run_page.compare_sides.connect(self._compare_pair)
+        self.home.compare_sides.connect(self._compare_pair)
         self.run_page.deleted.connect(self._run_discarded)
         self.screens: dict[str, QWidget] = {
             "home": self.home,
@@ -344,7 +346,9 @@ class MainWindow(QMainWindow):
             scenario = saved
         profile = Profile.QUICK if purpose == "diagnosis" else Profile(self.ctx.config.profile)
         try:
-            self.measuring.start(scenario, profile, purpose)
+            # "Is it slow now?" is about the connection in use, whichever it is.
+            via, legs = ("auto", 1) if purpose == "diagnosis" else self.home.via()
+            self.measuring.start(scenario, profile, purpose, via=via, legs=legs)
         except OSError as exc:
             dialogs.inform(self, tr("A medição não começou"), str(exc), error=True)
             return

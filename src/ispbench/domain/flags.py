@@ -72,7 +72,7 @@ def mismatches(scenario: Scenario, kind: Medium | None, band_ghz: float | None) 
     """Where a run was not what its scenario declares. Moving a run to another scenario asks
     again."""
     found = set()
-    if scenario.medium is not Medium.OTHER and kind not in (None, scenario.medium):
+    if scenario.only_one_medium and kind not in (None, scenario.medium):
         found.add(MEDIUM_MISMATCH)
     if None not in (scenario.wifi_band_ghz, band_ghz) and scenario.wifi_band_ghz != band_ghz:
         found.add(BAND_MISMATCH)

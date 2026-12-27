@@ -56,7 +56,7 @@ CREATE TABLE scenario (
     access_tech     TEXT,                       -- fiber | cable | dsl | fwa_4g | fwa_5g | satellite | radio | other
     plan_down_mbps  REAL,
     plan_up_mbps    REAL,
-    medium          TEXT NOT NULL,              -- ethernet | wifi | cellular | other
+    medium          TEXT NOT NULL,              -- any (todas) | ethernet | wifi | cellular | other
     wifi_standard   TEXT,                       -- wifi4 | wifi5 | wifi6 | wifi6e | wifi7
     wifi_band_ghz   REAL,                       -- 2.4 | 5 | 6
     router_label    TEXT,                       -- "TP-Link Archer AX55"
@@ -207,7 +207,7 @@ Demais tabelas, no mesmo estilo:
 
 A tela de comparação funciona de dois jeitos:
 
-- **Cenário contra cenário:** "Claro · Cabo" × "Claro · Wi-Fi 6E · Escritório".
+- **Lado contra lado:** dois cenários ("Claro" × "Vivo") ou duas conexões do mesmo ("Claro · Cabo" × "Claro · Wi-Fi 6E"). A conexão é a observada em cada medição, e as medições feitas em sequência num mesmo teste levam o mesmo código em `context_json` (`collection`).
 - **Agrupar por dimensão**, juntando medições de vários cenários: por operadora, tecnologia de acesso, meio, padrão de Wi-Fi, banda, roteador, cômodo, computador, período do dia, dia útil × fim de semana, IPv4 × IPv6.
 
 Já estão no app: computador, placa de rede, tipo de conexão e rede, na tela Comparar e nos filtros do Histórico.

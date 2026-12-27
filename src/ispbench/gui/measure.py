@@ -27,6 +27,7 @@ def run_arguments(
     scenario_id: str,
     profile: Profile,
     db_path: Path,
+    via: str = "auto",
     simulate: bool = False,
     sim_preset: str | None = None,
     sim_scale: str | None = None,
@@ -43,6 +44,8 @@ def run_arguments(
         "--db",
         str(db_path),
     ]
+    if via != "auto":
+        args += ["--via", via]
     if simulate:
         args.append("--simulate")
         if sim_preset:

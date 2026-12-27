@@ -13,6 +13,7 @@ import signal
 import sys
 import threading
 import time
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from enum import StrEnum
 from pathlib import Path
@@ -31,9 +32,15 @@ from ispbench.analysis.dns_advice import dns_advice
 from ispbench.analysis.metrics import RunMetrics, run_metrics
 from ispbench.cli.base import CliError, DbOption, app, console
 from ispbench.cli.scenarios import resolve_scenario
-from ispbench.domain import Profile, RunBundle, RunStatus, Scenario, Trigger
+from ispbench.domain import Profile, RunBundle, RunStatus, Scenario, Trigger, new_id
 from ispbench.domain import flags as run_flags
+from ispbench.egress import Link, through
+from ispbench.egress import run as run_through
+from ispbench.environment import connection_names
+from ispbench.i18n import tr
+from ispbench.labels import MEDIUM_LABELS
 from ispbench.lan.protocol import LanError
+from ispbench.runner.connections import AUTO, NoSuchConnectionError, pick
 from ispbench.runner.lock import RunInProgressError, RunLock
 from ispbench.runner.profiles import PROFILES, ProfileSpec
 from ispbench.runner.toolkit import Toolkit
@@ -87,6 +94,8 @@ class _LiveView:
     """What the terminal shows while measuring."""
 
     def __init__(self, title: str, planned_s: float) -> None:
+        self.heading = title
+        self.planned_s = max(1.0, planned_s)
         self.progress = Progress(
             TextColumn("{task.description}"),
             BarColumn(bar_width=None),
@@ -104,7 +113,11 @@ class _LiveView:
 
     def handle(self, event: dict[str, Any]) -> None:
         kind = event["event"]
-        if kind == "phase_started":
+        if kind == "connection_started":
+            self.title = f"{self.heading} · {event['name']} ({event['index']} de {event['of']})"
+            self.start = time.monotonic()
+            self.last, self.lost, self.mbps, self.direction = {}, 0, None, None
+        elif kind == "phase_started":
             label = PHASE_LABELS.get(event["phase"], event["phase"])
             self.progress.update(self.task, description=label)
             if event["phase"] in ("download", "upload"):
@@ -167,6 +180,29 @@ def print_summary(bundle: RunBundle, metrics: RunMetrics, elapsed_s: float) -> N
     if advice is not None:
         console.print(f"[yellow]![/] {advice.title}. {advice.text}")
         console.print("  Para comparar com outros: ispbench tool dns")
+
+
+def print_side_by_side(bundles: Sequence[RunBundle]) -> None:
+    """The same test through each connection, one column for each."""
+    found = [run_metrics(b) for b in bundles]
+    table = Table(box=None, pad_edge=False, padding=(0, 3, 0, 0))
+    table.add_column("")
+    for name in connection_names([b.run for b in bundles]):
+        table.add_column(name, justify="right")
+    rows: list[tuple[str, Callable[[RunMetrics], str]]] = [
+        ("Download", lambda m: textfmt.mbps(m.download_mbps)),
+        ("Upload", lambda m: textfmt.mbps(m.upload_mbps)),
+        ("Latência", lambda m: textfmt.ms(m.latency_ms)),
+        ("Jitter", lambda m: textfmt.ms(m.jitter_ms)),
+        ("Perda", lambda m: textfmt.pct(m.loss_pct)),
+        ("Bufferbloat", lambda m: m.bufferbloat_grade or "—"),
+        ("Até o roteador", lambda m: textfmt.ms(m.gateway_ms)),
+        ("ID", lambda m: textfmt.short_id(m.run_id)),
+    ]
+    for name, text in rows:
+        table.add_row(f"[dim]{name}[/]", *(text(m) for m in found))
+    console.print()
+    console.print(table)
 
 
 def _print_lan(m: RunMetrics) -> None:
@@ -243,6 +279,14 @@ def run(
     code: Annotated[
         str, typer.Option("--code", help="Perfil lan: código mostrado no parceiro.")
     ] = "",
+    via: Annotated[
+        str,
+        typer.Option(
+            "--via",
+            help="Por onde medir, com mais de uma conexão ligada: cabo, wifi, o nome da placa ou "
+            "all (cada uma, uma depois da outra). Sem ela, a do cenário ou a que o sistema usa.",
+        ),
+    ] = AUTO,
     campaign: Annotated[
         str | None,
         typer.Option(
@@ -305,7 +349,10 @@ def run(
             target = resolve_scenario(db, scenario, create_default=True)
             if db.migration.backup is not None:
                 console.print(f"Backup do banco antes de atualizá-lo: {db.migration.backup}")
-            bundle = measure(
+            links: list[Link | None] = [None]
+            if against is None:
+                links = pick(toolkit.links(), target, via)
+            bundles = measure(
                 db,
                 toolkit,
                 spec,
@@ -316,12 +363,15 @@ def run(
                 simulate=simulate,
                 control=control,
                 against=against,
+                links=links,
             )
+    except NoSuchConnectionError as exc:
+        raise CliError(str(exc)) from exc
     except LanError as exc:
         raise CliError(str(exc), code=5) from exc
     finally:
         lock.release()
-    if bundle.run.status is RunStatus.FAILED:
+    if all(b.run.status is RunStatus.FAILED for b in bundles):
         raise typer.Exit(1)
 
 
@@ -358,10 +408,11 @@ def measure(
     simulate: bool = False,
     control: bool = False,
     against: tuple[str | None, str] | None = None,
-) -> RunBundle:
-    """Run, save and show one measurement. Interrupted, it saves what it has and exits 130.
-    ``against`` is the partner computer of a test of the home network: its address, or ``None`` to
-    look for it, and its code."""
+    links: Sequence[Link | None] = (None,),
+) -> list[RunBundle]:
+    """Run, save and show one measurement, or one for each of ``links``, in order. Interrupted, it
+    saves what it has and exits 130. ``against`` is the partner computer of a test of the home
+    network: its address, or ``None`` to look for it, and its code."""
     from ispbench.cli.lan import partner_session
     from ispbench.lan.measure import LanRunner
     from ispbench.runner.core import Runner
@@ -402,16 +453,22 @@ def measure(
         "sink": sink,
     }
     saved: list[RunBundle] = []
+    collection = new_id() if len(links) > 1 else None
+    """What the runs of one test, each through its own connection, have in common."""
 
     def save(bundle: RunBundle) -> None:
+        extra: dict[str, Any] = {}
         if simulate:
-            context = dict(bundle.run.context)
-            context["simulated"] = True
+            extra["simulated"] = True
+        if collection is not None:
+            extra["collection"] = collection
+        if extra:
+            context = {**bundle.run.context, **extra}
             bundle = replace(bundle, run=replace(bundle.run, context=context))
         db.runs.add(bundle)
         saved.append(bundle)
 
-    async def work() -> RunBundle:
+    async def work() -> None:
         loop, task = asyncio.get_running_loop(), asyncio.current_task()
         if control:
             _watch_stdin(loop, task)
@@ -419,20 +476,34 @@ def measure(
             # Signing out or shutting down ends a scheduled run: keep what it measured.
             with contextlib.suppress(NotImplementedError, RuntimeError, ValueError):
                 loop.add_signal_handler(signal.SIGTERM, task.cancel)
-        if against is None:
-            return await Runner(toolkit, spec, scenario, **options).run(save)
-        async with partner_session(*against) as (speed, echo):
-            toolkit.speed = speed
-            toolkit.catalog = Catalog(version=toolkit.catalog.version, targets=())
-            return await LanRunner(toolkit, spec, scenario, echo=echo, **options).run(save)
+        if against is not None:
+            async with partner_session(*against) as (speed, echo):
+                toolkit.speed = speed
+                toolkit.catalog = Catalog(version=toolkit.catalog.version, targets=())
+                await LanRunner(toolkit, spec, scenario, echo=echo, **options).run(save)
+            return
+        for index, link in enumerate(links, start=1):
+            if link is not None and collection is not None:
+                sink(
+                    {
+                        "event": "connection_started",
+                        "index": index,
+                        "of": len(links),
+                        "interface": link.interface,
+                        "medium": str(link.medium),
+                        "name": tr(MEDIUM_LABELS[link.medium]),
+                    }
+                )
+            with through(link):
+                await Runner(toolkit, spec, scenario, **options).run(save)
 
     start = time.monotonic()
     try:
         if view is not None:
             with Live(view, console=console, refresh_per_second=4, transient=True):
-                asyncio.run(work())
+                run_through(work())
         else:
-            asyncio.run(work())
+            run_through(work())
     except KeyboardInterrupt, asyncio.CancelledError:
         if saved and progress is not ProgressMode.JSON:
             console.print(
@@ -440,14 +511,17 @@ def measure(
                 f"(ID {textfmt.short_id(saved[0].run.id)})."
             )
         raise typer.Exit(130) from None
-    bundle = saved[0]
-    metrics = run_metrics(bundle)
     if progress is ProgressMode.JSON:
-        summary = metrics_dict(metrics)
-        sys.stdout.write(json.dumps({"event": "summary", **summary}, ensure_ascii=False) + "\n")
+        for bundle in saved:
+            summary = metrics_dict(run_metrics(bundle))
+            line = json.dumps({"event": "summary", **summary}, ensure_ascii=False)
+            sys.stdout.write(line + "\n")
     elif progress is ProgressMode.TEXT:
-        print_summary(bundle, metrics, time.monotonic() - start)
-    return bundle
+        if len(saved) == 1:
+            print_summary(saved[0], run_metrics(saved[0]), time.monotonic() - start)
+        else:
+            print_side_by_side(saved)
+    return saved
 
 
 def _watch_stdin(loop: asyncio.AbstractEventLoop, task: asyncio.Task[Any] | None) -> None:

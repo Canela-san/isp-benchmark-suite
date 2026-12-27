@@ -4,9 +4,8 @@ connection it detects, the plan, the first scenario and the first test."""
 from __future__ import annotations
 
 import sys
-import threading
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -20,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ispbench.detect import Provider
 from ispbench.domain import AccessTech, Medium, Scenario, new_id
 from ispbench.domain.clock import utc_now
 from ispbench.gui import charts, icons
@@ -33,22 +33,6 @@ from ispbench.services import connection_sentence, suggest_title
 
 STEPS = (N_("Boas-vindas"), N_("Privacidade"), N_("Sua conexão"), N_("Seu plano"),
          N_("Primeiro cenário"), N_("Primeiro teste"))  # fmt: skip
-
-
-class _Detector(QObject):
-    found = Signal(object)
-
-    def run(self) -> None:
-        from ispbench import netinfo
-
-        def work() -> None:
-            try:
-                context: NetContext | None = netinfo.collect()
-            except Exception:  # the assistant goes on without it
-                context = None
-            self.found.emit(context)
-
-        threading.Thread(target=work, daemon=True).start()
 
 
 class _Side(QFrame):
@@ -112,8 +96,10 @@ class Wizard(QWidget):
         main_layout.addLayout(row(self.back, None, self.skip, self.next))
         outer.addWidget(main, 1)
 
-        self._detector = _Detector()
-        self._detector.found.connect(self._detected)
+        self._waiting = False
+        self._router: str | None = None
+        ctx.connected.looked.connect(self._read_once)
+        ctx.connected.provider_found.connect(self._provider_found)
         for build in (
             self._welcome,
             self._privacy,
@@ -182,7 +168,8 @@ class Wizard(QWidget):
             label(
                 tr(
                     "O teste de velocidade usa servidores da Cloudflare, que ficam sabendo que um "
-                    "teste aconteceu, como em qualquer site."
+                    "teste aconteceu, como em qualquer site. Eles também dizem ao app qual é a sua "
+                    "operadora."
                 ),
                 "muted",
             )
@@ -238,6 +225,9 @@ class Wizard(QWidget):
         self.isp.setAccessibleName(tr("Operadora"))
         self.isp.textChanged.connect(self._suggest)
         form.addRow(tr("Operadora"), self.isp)
+        self.isp_note = label("", "small")
+        self.isp_note.hide()
+        form.addRow("", self.isp_note)
         self.down = SpeedBox(tr("Download do plano"))
         self.up = SpeedBox(tr("Upload do plano"))
         self.down.valueChanged.connect(self._suggest)
@@ -256,8 +246,8 @@ class Wizard(QWidget):
         layout.addWidget(
             label(
                 tr(
-                    "O cenário diz o que está sendo medido. Depois você cria outros para comparar, "
-                    "como o mesmo plano por cabo ou em outro cômodo."
+                    "O cenário diz o que está sendo medido. Cabo e Wi-Fi ficam no mesmo, cada um "
+                    "com os seus números. Para outro cômodo ou outra operadora, crie outro depois."
                 ),
                 "lead",
             )
@@ -359,42 +349,62 @@ class Wizard(QWidget):
     def _detect(self) -> None:
         self.connection.setText(tr("Lendo a conexão deste computador…"))
         self.connection_hint.setText("")
-        self._detector.run()
+        self._waiting = True
+        self.ctx.connected.look()
 
-    def _detected(self, context: object) -> None:
-        if not isinstance(context, NetContext):
-            self.connection.setText(tr("Não consegui ler a conexão; tudo bem, dá para seguir."))
+    def _read_once(self) -> None:
+        """The answer of the button, even when it is the same as before."""
+        if self._waiting:
+            self._waiting = False
+            self._detected()
+
+    def _detected(self) -> None:
+        now = self.ctx.connected.now
+        if now is None:
             return
-        self.context = context
-        self.connection.setText(connection_sentence(context))
+        self.context = now[0] if now else None
+        if not now:
+            self.connection.setText(tr("Não encontrei uma conexão de rede ativa."))
+            return
+        self.connection.setText("\n".join(connection_sentence(c) for c in now))
         hints = []
-        if context.vpn:
+        if any(c.vpn for c in now):
             hints.append(tr("Há uma VPN ativa: as medições vão incluir a VPN."))
-        if context.wifi is not None and context.wifi.problem:
-            hints.append(context.wifi.problem)
-        if context.iface_kind is Medium.WIFI:
+        hints += [c.wifi.problem for c in now if c.wifi is not None and c.wifi.problem]
+        if len(now) > 1:
             hints.append(
-                tr("Dica: um cenário por cabo ao lado mostra quanto o Wi-Fi tira da velocidade.")
+                tr(
+                    "Com as duas ligadas, cada teste mede por uma e depois pela outra, e mostra a "
+                    "diferença."
+                )
+            )
+        elif now[0].iface_kind is Medium.WIFI:
+            hints.append(
+                tr(
+                    "Dica: ligue também o cabo. O app mede pelos dois e mostra quanto o Wi-Fi tira "
+                    "da velocidade."
+                )
             )
         self.connection_hint.setText(" ".join(hints))
-        self._suggest()
+        self.ctx.connected.ask_provider(ask_internet=self.ctx.may_ask_isp)
 
-    def _medium(self) -> Medium:
-        if self.context is not None and self.context.iface_kind is not None:
-            return self.context.iface_kind
-        return Medium.OTHER
+    def _provider_found(self, found: object) -> None:
+        if not isinstance(found, Provider):
+            return
+        self._router = found.router
+        if found.isp and not self.isp.text().strip():
+            self.isp.setText(found.isp)
+            self.isp_note.setText(tr("Descobri pela sua conexão. Corrija se não for."))
+            self.isp_note.show()
 
     def _suggest(self, *_: object) -> None:
         if self._title_edited or not hasattr(self, "title"):
             return
-        wifi = self.context.wifi if self.context else None
         self.title.setText(
             suggest_title(
                 isp=self.isp.text(),
                 plan_down_mbps=self.down.value() or None,
-                medium=self._medium(),
-                standard=wifi.standard if wifi else None,
-                band_ghz=wifi.band_ghz if wifi else None,
+                medium=Medium.ANY,
                 location=self.location.text(),
             )
         )
@@ -402,8 +412,6 @@ class Wizard(QWidget):
     def _finish(self, test_now: bool) -> None:
         ctx = self.ctx
         self._suggest()
-        wifi = self.context.wifi if self.context else None
-        medium = self._medium()
         tech = self.tech.currentData()
         now = utc_now()
         scenario = Scenario(
@@ -414,9 +422,8 @@ class Wizard(QWidget):
             access_tech=AccessTech(tech) if tech else None,
             plan_down_mbps=self.down.value() or None,
             plan_up_mbps=self.up.value() or None,
-            medium=medium,
-            wifi_standard=wifi.standard if wifi and medium is Medium.WIFI else None,
-            wifi_band_ghz=wifi.band_ghz if wifi and medium is Medium.WIFI else None,
+            medium=Medium.ANY,
+            router_label=self._router,
             location_label=self.location.text().strip() or None,
             color=SCENARIO_COLORS[0],
             created_at=now,

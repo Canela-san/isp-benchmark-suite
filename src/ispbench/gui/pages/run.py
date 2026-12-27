@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from functools import partial
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -35,13 +35,21 @@ from ispbench.domain import (
     Scenario,
 )
 from ispbench.domain import flags as run_flags
-from ispbench.environment import GROUP_TITLES, Change, changes, scene
+from ispbench.environment import (
+    GROUP_TITLES,
+    Change,
+    changes,
+    connection_names,
+    connection_of,
+    scene,
+)
 from ispbench.gui import charts, dialogs, library
 from ispbench.gui.context import AppContext
 from ispbench.gui.dns_help import notice_card
 from ispbench.gui.pages.lan import lan_sentence
 from ispbench.gui.widgets import (
     Card,
+    ChoiceTile,
     MetricTile,
     Page,
     button,
@@ -56,7 +64,13 @@ from ispbench.gui.widgets import (
     row,
 )
 from ispbench.i18n import N_, tr
-from ispbench.services import plan_share, run_verdicts, summary_parts
+from ispbench.services import (
+    fastest_sentence,
+    plan_share,
+    run_verdicts,
+    sides,
+    summary_parts,
+)
 
 STATUS_PILLS = {
     RunStatus.PARTIAL: N_("Concluída em parte"),
@@ -97,6 +111,7 @@ FIRST_THINGS = {
 class RunPage(Page):
     test_again = Signal(str)
     compare_dns = Signal()
+    compare_sides = Signal(str, str)
     back = Signal()
     deleted = Signal(str)
     """This run went to the trash; its id, to offer the way back."""
@@ -132,6 +147,9 @@ class RunPage(Page):
         self.add(self._top(bundle, scenario, metrics))
         if bundle.run.ignored:
             self.add(self._ignored())
+        together = db.runs.together(bundle.run)
+        if together:
+            self.add(self._together(together, scenario))
         if bundle.run.profile is Profile.LAN:
             self.add(label(lan_sentence(metrics), "h2"))
             self.add(self._lan_tiles(metrics))
@@ -166,6 +184,70 @@ class RunPage(Page):
         self.verticalScrollBar().setValue(0)
         return True
 
+    def _together(self, ids: list[str], scenario: Scenario | None) -> QWidget:
+        """The same test through each connection. The rest of the screen is about the chosen
+        one."""
+        bundles = self.ctx.db.runs.bundles(ids, routes=False)
+        names = connection_names([b.run for b in bundles])
+        found = [run_metrics(b) for b in bundles]
+        best = max((m.download_mbps or 0.0 for m in found), default=0.0)
+        holder = QWidget()
+        layout = QVBoxLayout(holder)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        head = row(label(tr("Cada conexão, no mesmo teste"), "h3", wrap=False), None)
+        layout.addLayout(head)
+        sentence = fastest_sentence(list(zip(names, found, strict=True)))
+        if sentence:
+            layout.addWidget(label(sentence, "lead"))
+        tiles = []
+        for name, m in zip(names, found, strict=True):
+            share = plan_share(m.download_mbps, scenario.plan_down_mbps if scenario else None)
+            detail = tr("de download")
+            if share is not None:
+                detail = tr("de download, {pct} do plano").format(pct=textfmt.pct(share, 0))
+            tile = ChoiceTile(
+                name,
+                textfmt.mbps(m.download_mbps),
+                detail,
+                share=(m.download_mbps or 0.0) / best if best else None,
+                facts=(
+                    (tr("Upload"), textfmt.mbps(m.upload_mbps)),
+                    (tr("Ping"), textfmt.ms(m.latency_ms)),
+                    (tr("Perda"), textfmt.pct(m.loss_pct)),
+                    (tr("Bufferbloat"), m.bufferbloat_grade or textfmt.DASH),
+                ),
+            )
+            tile.setChecked(m.run_id == self.run_id)
+            tile.clicked.connect(partial(self._look_at, m.run_id))
+            tiles.append(tile)
+        layout.addLayout(self.flow(tiles, most=min(3, len(tiles)), spacing=12))
+        layout.addWidget(
+            label(
+                tr(
+                    "Um teste de cada só mostra este momento. O resto desta tela é da conexão "
+                    "escolhida."
+                ),
+                "small",
+            )
+        )
+        if len({n.split(" · ")[0] for n in names}) > 1:
+            compare = link(tr("Comparar com todas as medições"), self._compare_connections)
+            head.addWidget(compare)
+        return holder
+
+    def _look_at(self, run_id: str) -> None:
+        place = self.verticalScrollBar().value()
+        self.show_run(run_id, self.mode)
+        QTimer.singleShot(0, lambda: self.verticalScrollBar().setValue(place))
+
+    def _compare_connections(self) -> None:
+        if self.scenario is None:
+            return
+        found = sides(self.ctx.db, self.scenario)
+        if len(found) > 1:
+            self.compare_sides.emit(found[0].key, found[1].key)
+
     # --- parts ----------------------------------------------------------------------------------
 
     def _top(self, bundle: RunBundle, scenario: Scenario | None, m: RunMetrics) -> QHBoxLayout:
@@ -177,8 +259,16 @@ class RunPage(Page):
         }.get(self.mode, tr("Resultado"))
         when = textfmt.when(m.local_time, year=True)
         profile = tr(PROFILE_NAMES.get(str(run.profile), str(run.profile)))
+        kind = connection_of(run)
         subtitle = " · ".join(
-            part for part in (scenario.title if scenario else "", when, profile) if part
+            part
+            for part in (
+                scenario.title if scenario else "",
+                kind.name if kind else "",
+                when,
+                profile,
+            )
+            if part
         )
         actions: list[QWidget] = []
         if self.mode == "detail":
@@ -448,9 +538,8 @@ class RunPage(Page):
                     if keys[index] == "isp_edge"
                     else tr("até a internet"),
                     "small",
-                    wrap=False,
                 )
-                caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                caption.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
                 segment.addWidget(text)
                 segment.addWidget(bar)
                 segment.addWidget(caption)

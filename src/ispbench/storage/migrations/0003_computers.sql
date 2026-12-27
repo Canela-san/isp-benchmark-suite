@@ -31,5 +31,9 @@ ALTER TABLE run ADD COLUMN deleted_at TEXT;
 -- Tells a changed router from the same one. Never exported, like the rest of this table.
 ALTER TABLE run_private ADD COLUMN gateway_mac TEXT;
 
+-- With the cable and the Wi-Fi on at the same time, measure by one and then by the other.
+ALTER TABLE campaign ADD COLUMN every_link INTEGER NOT NULL DEFAULT 0
+    CHECK (every_link IN (0, 1));
+
 CREATE INDEX run_by_computer ON run (computer_id) WHERE computer_id IS NOT NULL;
 CREATE INDEX run_in_trash ON run (deleted_at) WHERE deleted_at IS NOT NULL;

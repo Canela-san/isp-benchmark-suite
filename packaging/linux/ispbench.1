@@ -16,7 +16,10 @@ abre o aplicativo com janelas. Toda opção de cada comando aparece com
 .SH MEDIR
 .TP
 .BR run " [" \-\-profile " quick|standard|stability|lan] [" \-\-scenario " CENÁRIO]"
-Mede agora e guarda o resultado.
+Mede agora e guarda o resultado. Com mais de uma conexão ligada,
+.BR "\-\-via cabo" ", " "\-\-via wifi" " ou o nome da placa escolhe por qual medir, e"
+.B \-\-via all
+mede por cada uma, uma depois da outra.
 .TP
 .B serve
 Liga este computador como parceiro, para outro medir a rede de casa contra ele com
@@ -24,14 +27,16 @@ Liga este computador como parceiro, para outro medir a rede de casa contra ele c
 .TP
 .BR "campaign add" | list | show | pause | resume | remove
 Campanhas: o computador mede sozinho, em horários marcados.
+.B \-\-every\-link
+mede por todas as conexões ligadas.
 .TP
 .BR "scenario add" | list | show | edit | archive | remove
 O que está sendo avaliado.
 .SH ANALISAR
 .TP
 .BR history ", " show ", " verdict ", " compare ", " report
-A lista das medições, uma em detalhe, para que a conexão serve, dois cenários com margem de erro e o
-relatório em HTML.
+A lista das medições, uma em detalhe, para que a conexão serve, dois cenários (ou duas conexões de um
+só) com margem de erro e o relatório em HTML.
 .B history
 aceita
 .BR \-\-computer ", " \-\-adapter " e " \-\-network ,

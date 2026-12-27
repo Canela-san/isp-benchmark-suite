@@ -8,22 +8,27 @@ from __future__ import annotations
 
 import platform
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 import psutil
 
 from ispbench.domain import Medium
+from ispbench.egress import Link, through
 from ispbench.netinfo.hardware import Adapter
 from ispbench.netinfo.wifi import Around, WifiInfo
 
 __all__ = [
     "Adapter",
     "Around",
+    "Link",
     "NetContext",
     "WifiInfo",
     "collect",
+    "collect_all",
     "interface_bytes",
+    "links",
     "look_around",
     "neighbor_mac",
 ]
@@ -112,8 +117,24 @@ def _battery() -> bool | None:
     return None if battery is None else not battery.power_plugged
 
 
+def links() -> list[Link]:
+    """The connections this computer could use now, the one the system prefers first. A VPN is not
+    one of them: it goes over one of these."""
+    if sys.platform == "win32":
+        from ispbench.netinfo.windows import links_windows
+
+        return links_windows()
+    elif sys.platform == "linux":
+        from ispbench.netinfo.linux import links_linux
+
+        return links_linux()
+    else:
+        return []
+
+
 def collect() -> NetContext:
-    """Read the context of this computer now."""
+    """Read the context of this computer now: the connection the system uses, or the one chosen
+    with ``egress.through``."""
     os_name = f"{platform.system()} {platform.release()}"
     if sys.platform == "win32":
         from ispbench.netinfo.windows import collect_windows
@@ -126,6 +147,21 @@ def collect() -> NetContext:
     else:
         context = NetContext(os=os_name, problems=("unsupported_system",))
     return NetContext(**{**_fields(context), "on_battery": _battery()})
+
+
+def collect_all(
+    find: Callable[[], list[Link]] | None = None, read: Callable[[], NetContext] | None = None
+) -> list[NetContext]:
+    """The context of each connection that is on, the one the system prefers first."""
+    find, read = find or links, read or collect
+    found = find()
+    if len(found) < 2:
+        return [read()]
+    contexts = []
+    for link in found:
+        with through(link):
+            contexts.append(read())
+    return contexts
 
 
 def look_around(context: NetContext) -> Around | None:

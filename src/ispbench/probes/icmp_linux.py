@@ -22,6 +22,7 @@ import struct
 import sys
 import time
 
+from ispbench.egress import tie
 from ispbench.probes.base import (
     TIMED_OUT,
     TIMEOUT_S,
@@ -83,6 +84,7 @@ class LinuxIcmp:
         loop = asyncio.get_running_loop()
         try:
             sock.setblocking(False)
+            tie(sock)
             if v6:
                 sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_RECVERR, 1)
                 if ttl is not None:

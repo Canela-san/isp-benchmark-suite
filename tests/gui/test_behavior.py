@@ -64,10 +64,15 @@ def test_scrolling_the_page_never_changes_a_value(
     assert after == before
 
 
+@pytest.mark.parametrize("letters", ["", "* { letter-spacing: 1.2px; }"], ids=["usual", "wide"])
 def test_every_screen_fits_the_smallest_window(
-    window: MainWindow, ctx: AppContext, two_scenarios: tuple[Scenario, Scenario]
-) -> None:
-    """Nothing scrolls sideways: what does not fit is cut, and nobody knows it is there."""
+    qapp: QApplication, window: MainWindow, ctx: AppContext,
+    two_scenarios: tuple[Scenario, Scenario], letters: str, request: pytest.FixtureRequest,
+) -> None:  # fmt: skip
+    """Nothing scrolls sideways: what does not fit is cut, and nobody knows it is there. The
+    letters of another system may be wider than the ones of this one."""
+    request.addfinalizer(lambda: qapp.setStyleSheet(""))
+    qapp.setStyleSheet(letters)
     window.resize(window.minimumSize())
     window.show_screen("history")
     window.history.more.click()
@@ -161,7 +166,7 @@ def test_test_again_measures_the_same_scenario(
 ) -> None:
     cable, wifi = two_scenarios
     measured: list[str] = []
-    monkeypatch.setattr(window.measuring, "start", lambda s, *_: measured.append(s.id))
+    monkeypatch.setattr(window.measuring, "start", lambda s, *_, **__: measured.append(s.id))
     window.open_run(ctx.db.runs.select(scenario_id=wifi.id, limit=1)[0].id, "detail")
     assert ctx.active_scenario() == cable
     window.run_page.test_again.emit("test")

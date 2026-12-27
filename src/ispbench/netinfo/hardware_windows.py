@@ -12,6 +12,7 @@ import sys
 import winreg
 from ctypes import wintypes
 
+from ispbench.egress import current
 from ispbench.netinfo.hardware import Adapter, Facts, meaningful
 
 assert sys.platform == "win32"  # noqa: S101 - see netinfo.windows
@@ -111,17 +112,20 @@ def _card(guid: str) -> dict[str, str]:
 
 
 def mac_of(address: str | None) -> str | None:
-    """The hardware address of a neighbour (the router)."""
+    """The hardware address of a neighbor (the router)."""
     if address is None:
         return None
+    link = current()
+    own = link.source_v4 if link is not None and link.source_v4 else "0.0.0.0"  # noqa: S104 - any
     try:
         destination = struct.unpack("<I", socket.inet_aton(address))[0]
+        source = struct.unpack("<I", socket.inet_aton(own))[0]
     except OSError:
         return None
     raw = (ctypes.c_ubyte * 8)()
     size = wintypes.ULONG(8)
     result = ctypes.WinDLL("iphlpapi").SendARP(
-        wintypes.DWORD(destination), wintypes.DWORD(0), ctypes.byref(raw), ctypes.byref(size)
+        wintypes.DWORD(destination), wintypes.DWORD(source), ctypes.byref(raw), ctypes.byref(size)
     )
     if result != 0 or size.value != 6:
         return None

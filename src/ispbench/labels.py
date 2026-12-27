@@ -11,6 +11,7 @@ MEDIUM_LABELS = {
     Medium.WIFI: N_("Wi-Fi"),
     Medium.CELLULAR: N_("Celular"),
     Medium.OTHER: N_("Outro"),
+    Medium.ANY: N_("Todas as conexões"),
 }
 STANDARD_LABELS = {
     WifiStandard.WIFI4: "Wi-Fi 4",
@@ -31,8 +32,9 @@ ACCESS_LABELS = {
 }
 
 
-def describe(scenario: Scenario) -> str:
-    """One line with what the scenario declares, in the current language."""
+def describe(scenario: Scenario, connection: str | None = None) -> str:
+    """One line with what the scenario declares, in the current language. ``connection``: the one
+    in question, instead of the one declared."""
     parts = []
     if scenario.isp_name:
         parts.append(scenario.isp_name)
@@ -43,7 +45,9 @@ def describe(scenario: Scenario) -> str:
         parts.append(tr("plano {plan} Mbps").format(plan=plan))
     if scenario.access_tech:
         parts.append(tr(ACCESS_LABELS[scenario.access_tech]))
-    parts.append(medium_text(scenario.medium, scenario.wifi_standard, scenario.wifi_band_ghz))
+    parts.append(
+        connection or medium_text(scenario.medium, scenario.wifi_standard, scenario.wifi_band_ghz)
+    )
     for extra in (scenario.router_label, scenario.location_label, scenario.device_label):
         if extra:
             parts.append(extra)

@@ -4,17 +4,19 @@ to another scenario. The history, a result and the home screen all do it through
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from ispbench.domain import Scenario
+from ispbench.domain import Medium, Scenario
+from ispbench.domain.clock import utc_now
 from ispbench.gui import icons
 from ispbench.gui.context import AppContext
 from ispbench.gui.pages.scenario_editor import ScenarioEditor, duplicate
 from ispbench.gui.theme import Tokens
 from ispbench.gui.widgets import NameCombo, button, label, row
 from ispbench.i18n import tr, trn
-from ispbench.services import TRASH_DAYS, move_runs
+from ispbench.services import TRASH_DAYS, move_runs, recheck_marks
 
 
 class NoticeBar(QFrame):
@@ -81,9 +83,30 @@ def set_ignored(ctx: AppContext, run_ids: Sequence[str], ignored: bool) -> None:
     ctx.data_changed.emit()
 
 
+def accept_every_connection(ctx: AppContext, scenario: Scenario) -> None:
+    """From now on the scenario keeps the cable and each Wi-Fi, apart. The runs it has stop being
+    marked as "another connection than the one of the scenario"."""
+    changed = replace(
+        scenario,
+        medium=Medium.ANY,
+        wifi_standard=None,
+        wifi_band_ghz=None,
+        updated_at=utc_now(),
+    )
+    ctx.db.scenarios.update(changed)
+    recheck_marks(ctx.db, changed)
+    ctx.data_changed.emit()
+
+
 def new_scenario_from(ctx: AppContext, parent: QWidget, scenario: Scenario) -> Scenario | None:
     """A copy of ``scenario`` for the person to say what is different in it. Saved when accepted."""
-    editor = ScenarioEditor(ctx.tokens, parent, duplicate(scenario))
+    editor = ScenarioEditor(
+        ctx.tokens,
+        parent,
+        duplicate(scenario),
+        connected=ctx.connected,
+        ask_internet=ctx.may_ask_isp,
+    )
     editor.setWindowTitle(tr("Novo cenário"))
     if editor.exec() != ScenarioEditor.DialogCode.Accepted or editor.result_scenario is None:
         return None

@@ -184,7 +184,7 @@ class ScenarioRepository:
 class CampaignRepository:
     _COLUMNS = (
         "id", "scenario_id", "title", "profile", "runs_per_day", "speed_tests_per_day",
-        "starts_on", "days", "active", "created_at", "updated_at", "times",
+        "starts_on", "days", "active", "created_at", "updated_at", "times", "every_link",
     )  # fmt: skip
 
     def __init__(self, conn: sqlite3.Connection) -> None:
@@ -195,6 +195,7 @@ class CampaignRepository:
         return (
             c.id, c.scenario_id, c.title, str(c.profile), len(c.times), c.speed_tests_per_day,
             c.starts_on, c.days, int(c.active), c.created_at, c.updated_at, _json_list(c.times),
+            int(c.every_link),
         )  # fmt: skip
 
     @staticmethod
@@ -209,6 +210,7 @@ class CampaignRepository:
             starts_on=row["starts_on"],
             days=row["days"],
             active=bool(row["active"]),
+            every_link=bool(row["every_link"]),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -270,9 +272,11 @@ class CampaignRepository:
         return cursor.rowcount == 1
 
     def runs(self, campaign_id: str) -> builtins.list[tuple[str, str, RunStatus]]:
-        """``(run id, start, status)`` of what the campaign measured, oldest first."""
+        """``(run id, start, status)`` of what the campaign measured, oldest first. Measured by
+        two connections, a moment still counts once, by the first of them."""
         rows = self._conn.execute(
-            "SELECT id, started_at, status FROM run WHERE campaign_id = ? ORDER BY started_at",
+            """SELECT id, min(started_at), status FROM run WHERE campaign_id = ?
+               GROUP BY coalesce(json_extract(context_json, '$.collection'), id) ORDER BY 2""",
             (campaign_id,),
         )
         return [(r[0], r[1], RunStatus(r[2])) for r in rows]
@@ -540,6 +544,20 @@ class RunRepository:
         ).fetchone()
         return None if row is None else str(row[0])
 
+    def together(self, run: Run) -> builtins.list[str]:
+        """The ids of the runs measured one after the other in the same test, one for each
+        connection, this one included; empty when it was measured alone."""
+        collection = run.context.get("collection")
+        if not collection:
+            return []
+        rows = self._conn.execute(
+            """SELECT id FROM run WHERE scenario_id = ? AND deleted_at IS NULL
+               AND json_extract(context_json, '$.collection') = ? ORDER BY started_at, id""",
+            (run.scenario_id, collection),
+        )
+        found = [str(r[0]) for r in rows]
+        return found if len(found) > 1 else []
+
     def list_for_scenario(self, scenario_id: str) -> list[Run]:
         rows = self._conn.execute(
             """SELECT * FROM run WHERE scenario_id = ? AND deleted_at IS NULL
@@ -556,6 +574,16 @@ class RunRepository:
             (scenario_id,),
         )
         return {str(r[0]) for r in rows}
+
+    def connections(
+        self,
+    ) -> builtins.list[tuple[str, Medium, WifiStandard | None, int | None]]:
+        """``(scenario, medium, standard, frequency)``: what each scenario was measured through."""
+        rows = self._conn.execute(
+            """SELECT DISTINCT scenario_id, iface_kind, wifi_standard, wifi_freq_mhz FROM run
+               WHERE deleted_at IS NULL AND iface_kind IS NOT NULL"""
+        )
+        return [(str(r[0]), Medium(r[1]), WifiStandard(r[2]) if r[2] else None, r[3]) for r in rows]
 
     def stats(self) -> dict[str, tuple[int, str | None]]:
         """Per scenario: how many runs and when the newest one started."""

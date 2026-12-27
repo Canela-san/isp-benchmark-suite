@@ -18,6 +18,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 
+from ispbench.egress import Link, current
 from ispbench.probes.base import (
     TIMED_OUT,
     TIMEOUT_S,
@@ -109,6 +110,21 @@ class WindowsIcmp:
             wintypes.DWORD,  # ReplySize
             wintypes.DWORD,  # Timeout (ms)
         )
+        lib.IcmpSendEcho2Ex.restype = wintypes.DWORD
+        lib.IcmpSendEcho2Ex.argtypes = (
+            wintypes.HANDLE,
+            wintypes.HANDLE,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_uint32,  # SourceAddress: the card it leaves by
+            ctypes.c_uint32,  # DestinationAddress
+            ctypes.c_void_p,
+            wintypes.WORD,
+            ctypes.POINTER(IP_OPTION_INFORMATION),
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+        )
         lib.Icmp6SendEcho2.restype = wintypes.DWORD
         lib.Icmp6SendEcho2.argtypes = (
             wintypes.HANDLE,
@@ -135,9 +151,11 @@ class WindowsIcmp:
         self, address: str, *, timeout: float = TIMEOUT_S, ttl: int | None = None
     ) -> ProbeResult:
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(self._pool, self._echo, address, timeout, ttl)
+        return await loop.run_in_executor(self._pool, self._echo, address, timeout, ttl, current())
 
-    def _echo(self, address: str, timeout: float, ttl: int | None) -> ProbeResult:
+    def _echo(
+        self, address: str, timeout: float, ttl: int | None, link: Link | None = None
+    ) -> ProbeResult:
         ip = ipaddress.ip_address(address)
         v6 = ip.version == 6
         lib = self._lib
@@ -152,6 +170,9 @@ class WindowsIcmp:
             start = time.perf_counter_ns()
             if v6:
                 source = SOCKADDR_IN6(sin6_family=_AF_INET6)
+                if link is not None and link.source_v6:
+                    own = ipaddress.ip_address(link.source_v6)
+                    ctypes.memmove(source.sin6_addr, own.packed, 16)
                 target = SOCKADDR_IN6(sin6_family=_AF_INET6)
                 ctypes.memmove(target.sin6_addr, ip.packed, 16)
                 count = lib.Icmp6SendEcho2(
@@ -160,10 +181,15 @@ class WindowsIcmp:
                 )  # fmt: skip
             else:
                 destination = struct.unpack("<I", ip.packed)[0]
-                count = lib.IcmpSendEcho2(
-                    handle, None, None, None, destination, request, len(_PAYLOAD),
-                    ctypes.byref(options), reply, _REPLY_SIZE, timeout_ms,
+                rest = (
+                    destination, request, len(_PAYLOAD), ctypes.byref(options), reply, _REPLY_SIZE,
+                    timeout_ms,
                 )  # fmt: skip
+                if link is not None and link.source_v4:
+                    origin = struct.unpack("<I", socket.inet_aton(link.source_v4))[0]
+                    count = lib.IcmpSendEcho2Ex(handle, None, None, None, origin, *rest)
+                else:
+                    count = lib.IcmpSendEcho2(handle, None, None, None, *rest)
             elapsed_us = (time.perf_counter_ns() - start) // 1000
             last_error = ctypes.get_last_error() if count == 0 else 0
         finally:

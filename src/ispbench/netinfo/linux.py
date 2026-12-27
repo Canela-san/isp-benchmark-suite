@@ -13,6 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from ispbench.domain import Medium
+from ispbench.egress import Link, current
 from ispbench.netinfo import NetContext, is_vpn_name
 from ispbench.netinfo.wifi import (
     Around,
@@ -133,6 +134,31 @@ def link_speed(name: str, sys_net: Path = SYS_NET) -> float | None:
     return float(speed) if speed > 0 else None
 
 
+def links_linux() -> list[Link]:
+    found: dict[str, Link] = {}
+    for name, _, _ in default_routes_v4():
+        if name in found or is_vpn_name(name):
+            continue
+        kind = iface_kind(name)
+        if kind is not Medium.OTHER:
+            found[name] = Link(name, kind)
+    return list(found.values())
+
+
+def link_dns(name: str) -> tuple[str, ...]:
+    """The resolvers of one connection, when systemd-resolved keeps them apart."""
+    text = _run("resolvectl", "dns", name) or ""
+    servers = []
+    for word in text.partition("):")[2].split():
+        address = word.partition("%")[0].partition("#")[0]
+        try:
+            ipaddress.ip_address(address)
+        except ValueError:
+            continue
+        servers.append(address)
+    return tuple(servers)
+
+
 def dns_servers() -> tuple[str, ...]:
     """The resolvers the system really asks. With systemd-resolved, /etc/resolv.conf points to a
     local stub (127.0.0.53); the upstream servers are in /run/systemd/resolve/resolv.conf."""
@@ -189,9 +215,10 @@ def collect_linux(os_name: str) -> NetContext:
     from ispbench.netinfo.hardware_linux import adapter_info
 
     problems: list[str] = []
-    routes4 = default_routes_v4()
+    link = current()
+    routes4 = [r for r in default_routes_v4() if link is None or r[0] == link.interface]
     routes6 = default_routes_v6()
-    device, via = route_device("1.1.1.1")
+    device, via = route_device("1.1.1.1") if link is None else (link.interface, None)
     vpn_interface = device if device and is_vpn_name(device) else None
     physical = [r for r in routes4 if not is_vpn_name(r[0])]
     if physical:
@@ -208,6 +235,7 @@ def collect_linux(os_name: str) -> NetContext:
         return NetContext(os=os_name, problems=tuple(problems), dns_servers=dns_servers())
     kind = iface_kind(interface)
     wifi = wifi_info(interface) if kind is Medium.WIFI else None
+    resolvers = (link_dns(interface) if link is not None else ()) or dns_servers()
     if wifi is not None and wifi.problem:
         problems.append(f"wifi:{wifi.problem}")
     return NetContext(
@@ -221,6 +249,6 @@ def collect_linux(os_name: str) -> NetContext:
         vpn_interface=vpn_interface,
         wifi=wifi,
         adapter=adapter_info(interface),
-        dns_servers=dns_servers(),
+        dns_servers=resolvers,
         problems=tuple(problems),
     )

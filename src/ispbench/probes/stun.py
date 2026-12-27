@@ -17,6 +17,8 @@ import socket
 import struct
 from enum import StrEnum
 
+from ispbench.egress import tie
+
 STUN_SERVERS = (("stun.l.google.com", 19302), ("stun.cloudflare.com", 3478))
 _MAGIC = 0x2112A442
 _BINDING_REQUEST = 0x0001
@@ -142,6 +144,7 @@ def _local_address(server: tuple[str, int]) -> str | None:
     """The address of this computer on the way to ``server`` (no packet is sent)."""
     probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
+        tie(probe)
         probe.connect(server)
         return str(probe.getsockname()[0])
     except OSError:
