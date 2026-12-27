@@ -4,6 +4,8 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+## [0.4.0] - 2026-12-27
+
 Cabo e cada Wi-Fi cabem no mesmo cenário, medidos um depois do outro. Medições ruins saem com um clique, e cada medição guarda o computador, a placa e a rede em que foi feita.
 
 ### Adicionado
@@ -28,7 +30,7 @@ Cabo e cada Wi-Fi cabem no mesmo cenário, medidos um depois do outro. Mediçõe
 
 ### Mudado
 
-- Cenários novos aceitam todas as conexões. Os que já existem continuam como estavam; "Aceitar todas as conexões", no Início, muda.
+- Cenários novos aceitam todas as conexões. Os que já existem continuam como estavam: para mudar um, edite o cenário e escolha "Todas", ou clique em "Aceitar todas as conexões" no Início, que aparece quando há outra ligada.
 - Um cenário só de Wi-Fi é medido pelo Wi-Fi mesmo com o cabo ligado. Antes, a medição ia pelo cabo e ficava marcada.
 - No Wi-Fi, a medição leva alguns segundos a mais, para contar as redes em volta.
 - O banco passa para a versão 3, com cópia de segurança antes. Os arquivos `.ispbench` das versões anteriores continuam sendo lidos; os novos precisam desta versão.
@@ -141,7 +143,8 @@ A base do aplicativo: instala, abre, verifica o computador e importa as mediçõ
 
 - Os dados de medição (`datasets/` e `relatórios/`) saíram de todo o histórico do Git, porque tinham IP público, coordenadas e o nome da máquina.
 
-[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.3.0...HEAD
+[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.1.0...v0.2.0
