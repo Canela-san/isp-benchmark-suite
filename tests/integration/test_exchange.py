@@ -16,7 +16,15 @@ from pathlib import Path
 import jsonschema
 import pytest
 
-from ispbench.domain import Campaign, Profile, RunBundle, Scenario, new_id
+from ispbench.domain import (
+    Campaign,
+    Computer,
+    Profile,
+    RunBundle,
+    RunPrivate,
+    Scenario,
+    new_id,
+)
 from ispbench.exchange.ispbench_file import (
     ExportOptions,
     InvalidExportError,
@@ -28,12 +36,13 @@ from ispbench.exchange.tables import CsvStyle, iter_json_lines, schema_path, wri
 from ispbench.legacy import import_files
 from ispbench.runner.core import Runner
 from ispbench.runner.profiles import PROFILES
+from ispbench.services import move_runs
 from ispbench.simnet import SimNetwork
 from ispbench.storage import Database, migrations
 from ispbench.storage.database import connect
-from ispbench.storage.repositories import RunRepository, ScenarioRepository
+from ispbench.storage.repositories import ScenarioRepository
 from tests.conftest import LEGACY
-from tests.factories import make_run, make_scenario
+from tests.factories import NOW, add_old_run, make_run, make_scenario
 
 EXACT = ExportOptions(trim_route_hops=0)
 
@@ -268,21 +277,22 @@ def test_a_run_whose_campaign_did_not_come_is_kept(filled: Database, tmp_path: P
         assert all(r.campaign_id is None for r in other.runs.select())
 
 
-def test_backups_of_the_first_versions_are_still_read(tmp_path: Path) -> None:
-    """A .ispbench made by the 0.2 series, whose database had no campaigns."""
+@pytest.mark.parametrize("version", [1, 2], ids=["0.2", "0.3"])
+def test_backups_of_older_versions_are_still_read(tmp_path: Path, version: int) -> None:
+    """A .ispbench made before campaigns (0.2) or before the computers were known (0.3)."""
     old = tmp_path / "antigo.ispbench"
     scenario = make_scenario(title="De antes")
+    run = make_run(scenario.id)
     conn = connect(old)
     try:
-        migrations.migrate(conn, backup_dir=None, up_to=1)
+        migrations.migrate(conn, backup_dir=None, up_to=version)
         conn.execute("PRAGMA journal_mode = DELETE")
         ScenarioRepository(conn).add(scenario)
-        run = make_run(scenario.id)
-        RunRepository(conn).add(RunBundle(run=run))
+        add_old_run(conn, run)
         conn.execute(
             "CREATE TABLE export_meta (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL) STRICT"
         )
-        meta = {"format_version": "1", "schema_version": "1", "app_version": "0.2.1"}
+        meta = {"format_version": "1", "schema_version": str(version), "app_version": "0.2.1"}
         conn.executemany("INSERT INTO export_meta VALUES (?, ?)", meta.items())
     finally:
         conn.close()
@@ -292,3 +302,53 @@ def test_backups_of_the_first_versions_are_still_read(tmp_path: Path) -> None:
         assert db.scenarios.get(scenario.id) == scenario
         assert db.runs.get(run.id) == run
     assert old.read_bytes() == before  # the person's file is never touched
+
+
+def _with_computer(name: str | None = None) -> Computer:
+    return Computer(id="a" * 32, name=name, maker="Exemplo", model="X1", created_at=NOW,
+                    updated_at=NOW)  # fmt: skip
+
+
+def test_the_computer_goes_along_and_the_private_part_does_not(tmp_path: Path) -> None:
+    scenario = make_scenario()
+    run = make_run(scenario.id, computer_id="a" * 32, adapter_name="Placa", router_name="Roteador")
+    thrown = make_run(scenario.id)
+    private = RunPrivate(run_id=run.id, ssid="Rede da casa", gateway_mac="02:00:00:00:00:77")
+    with Database.open(tmp_path / "a.db") as db:
+        db.scenarios.add(scenario)
+        db.runs.add(RunBundle(run=run, computer=_with_computer("PC da Ana"), private=private))
+        db.runs.add(RunBundle(run=thrown))
+        db.runs.discard([thrown.id])
+        whole = export_file(db, tmp_path / "whole.ispbench")
+        export_file(db, tmp_path / "bare.ispbench", ExportOptions(include_notes=False))
+        lines = list(iter_json_lines([(db.runs.bundles([run.id])[0], scenario)]))
+    assert whole.runs == 1  # what is in the trash stays home
+    for name in ("whole", "bare"):
+        raw = (tmp_path / f"{name}.ispbench").read_bytes()
+        assert b"Rede da casa" not in raw and b"02:00:00:00:00:77" not in raw
+    assert "Rede da casa" not in lines[0] and "00:77" not in lines[0]
+    jsonschema.validate(json.loads(lines[0]), json.loads(schema_path().read_text("utf-8")))
+    with Database.open(tmp_path / "b.db") as db:
+        import_file(db, tmp_path / "bare.ispbench")
+        bundle = db.runs.bundle(run.id)
+        assert bundle is not None and bundle.computer is not None
+        assert bundle.computer.name is None and bundle.computer.model == "X1"
+        assert (bundle.run.adapter_name, bundle.run.router_name) == ("Placa", "Roteador")
+
+
+def test_a_run_moved_out_of_its_campaign_can_be_exported(tmp_path: Path) -> None:
+    """Its campaign belongs to a scenario that is not going along."""
+    first, second = make_scenario(title="Antes"), make_scenario(title="Depois")
+    campaign = Campaign(id=new_id(), scenario_id=first.id, title="Semana", times=("08:00",),
+                        speed_tests_per_day=1, starts_on="2026-12-01", days=7, created_at=NOW,
+                        updated_at=NOW)  # fmt: skip
+    run = make_run(first.id, campaign_id=campaign.id)
+    with Database.open(tmp_path / "a.db") as db:
+        db.scenarios.add(first)
+        db.scenarios.add(second)
+        db.campaigns.add(campaign)
+        db.runs.add(RunBundle(run=run))
+        assert move_runs(db, [run.id], second) == 1
+        only = ExportOptions(scenario_ids=(second.id,))
+        assert export_file(db, tmp_path / "x.ispbench", only).runs == 1
+        assert db.campaigns.runs(campaign.id)  # the campaign still knows that hour was measured

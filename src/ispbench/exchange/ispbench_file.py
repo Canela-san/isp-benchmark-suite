@@ -96,12 +96,15 @@ def _is_public(address: str) -> bool:
 
 
 def anonymize(bundle: RunBundle, options: ExportOptions) -> RunBundle:
-    run = bundle.run
+    run, computer = bundle.run, bundle.computer
     if not options.include_notes:
         run = dataclasses.replace(run, title=None, notes="")
+        if computer is not None:  # its name is also something the person wrote
+            computer = dataclasses.replace(computer, name=None)
     return dataclasses.replace(
         bundle,
         run=run,
+        computer=computer,
         private=None,
         routes=tuple(trim_route(t, options.trim_route_hops) for t in bundle.routes),
     )
@@ -121,16 +124,24 @@ def export_file(db: Database, path: Path, options: ExportOptions | None = None) 
         with Database.open(temporary) as target:
             conn = target.conn
             conn.execute("PRAGMA journal_mode = DELETE")
+            campaigns: set[str] = set()
             with transaction(conn):
                 for scenario in scenarios:
                     target.scenarios.insert(scenario)
                     for campaign in db.campaigns.list(scenario_id=scenario.id):
                         target.campaigns.insert(campaign)
+                        campaigns.add(campaign.id)
+                for scenario in scenarios:
                     for run in db.runs.select(scenario_id=scenario.id, newest_first=False):
                         bundle = db.runs.bundle(run.id, samples=True)
-                        if bundle is not None:
-                            target.runs.insert(anonymize(bundle, options))
-                            runs += 1
+                        if bundle is None:
+                            continue
+                        if bundle.run.campaign_id not in campaigns:
+                            # A run moved here from a scenario that is not going along.
+                            run = dataclasses.replace(run, campaign_id=None)
+                            bundle = dataclasses.replace(bundle, run=run)
+                        target.runs.insert(anonymize(bundle, options))
+                        runs += 1
                 conn.execute(
                     "CREATE TABLE export_meta "
                     "(key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL) STRICT"
@@ -306,6 +317,8 @@ def read_file(path: Path) -> ExportContents:
             conn.close()
     if orphans:
         raise InvalidExportError("há medições sem cenário no arquivo")
+    if any(b.run.computer_id is not None and b.computer is None for b in bundles):
+        raise InvalidExportError("há medições de um computador que não está no arquivo")
     if {c.scenario_id for c in campaigns} - {s.id for s in scenarios}:
         raise InvalidExportError("há campanhas sem cenário no arquivo")
     return ExportContents(meta, scenarios, campaigns, bundles)

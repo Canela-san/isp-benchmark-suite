@@ -7,6 +7,7 @@ HE is Wi-Fi 6, or 6E when the frequency is in the 6 GHz band, and EHT is Wi-Fi 7
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from ispbench.domain import WifiStandard
@@ -21,6 +22,8 @@ class WifiInfo:
     rssi_dbm: float | None = None
     tx_mbps: float | None = None
     rx_mbps: float | None = None
+    streams: int | None = None
+    """Spatial streams in use: how many antennas carry data at once. One halves the top speed."""
     power_save: bool | None = None
     ssid: str | None = None
     """Private: kept only in ``run_private``, never exported."""
@@ -72,6 +75,62 @@ def freq_of(channel: int, band_ghz: float) -> int | None:
     return None
 
 
+# --- the other networks around --------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Around:
+    """How crowded the air is. Counts only: the names of the neighbours' networks are not read."""
+
+    networks: int
+    """Networks in sight, besides the one in use."""
+    same_channel: int
+    overlapping: int
+    """On any of the channels this connection uses, the main one included."""
+    strongest_dbm: float | None = None
+    """The loudest of the overlapping ones."""
+
+
+def channel_block(freq_mhz: int, width_mhz: int) -> tuple[float, int, int]:
+    """Two access points with the same block share the air. In 5 and 6 GHz the channels are grouped
+    in fixed blocks of 40, 80 and 160 MHz."""
+    band, channel = band_of(freq_mhz) or 0.0, channel_of(freq_mhz) or 0
+    first = 1 if band == 6.0 else (149 if channel >= 149 else 36)
+    size = max(20, width_mhz) // 5
+    return band, first, (channel - first) // size
+
+
+def crowding(others: Sequence[tuple[int, float]], freq_mhz: int, width_mhz: int | None) -> Around:
+    """``others``: frequency and signal of each network in sight, without the one in use."""
+    width = width_mhz or 20
+
+    def overlaps(other: int) -> bool:
+        if band_of(freq_mhz) != band_of(other):
+            return False
+        if band_of(freq_mhz) == 2.4:
+            return abs(other - freq_mhz) < 20  # channels 5 MHz apart, each 20 MHz wide
+        return channel_block(other, width) == channel_block(freq_mhz, width)
+
+    sharing = [signal for other, signal in others if overlaps(other)]
+    return Around(
+        networks=len(others),
+        same_channel=sum(1 for other, _ in others if other == freq_mhz),
+        overlapping=len(sharing),
+        strongest_dbm=max(sharing, default=None),
+    )
+
+
+def parse_nmcli_list(text: str) -> list[tuple[bool, int, float]]:
+    """``nmcli -t -f IN-USE,FREQ,SIGNAL dev wifi list``: in use, frequency and signal in dBm."""
+    found = []
+    for line in text.splitlines():
+        match = re.fullmatch(r"([* ]?):(\d+) MHz:(\d+)", line.strip("\n"))
+        if match:
+            # NetworkManager turns -100 to -50 dBm into 0 to 100.
+            found.append((match[1] == "*", int(match[2]), int(match[3]) / 2 - 100))
+    return found
+
+
 def standard_from_modulation(modulation: str | None, freq_mhz: float | None) -> WifiStandard | None:
     """From the modulation family that ``iw`` prints with the bit rate (HT, VHT, HE, EHT)."""
     if modulation is None:
@@ -99,19 +158,26 @@ def standard_from_windows_phy(phy_type: int, freq_mhz: float | None) -> WifiStan
 _BITRATE = re.compile(r"(?P<rate>[\d.]+)\s*MBit/s(?P<rest>.*)")
 _MODULATION = re.compile(r"\b(EHT|HE|VHT)-MCS\b|\b(MCS)\s+\d+")
 _WIDTH = re.compile(r"(\d+)\s*MHz")
+_STREAMS = re.compile(r"-NSS\s+(\d+)")
 
 
-def _bitrate(text: str) -> tuple[float | None, str | None, int | None]:
+def _bitrate(text: str) -> tuple[float | None, str | None, int | None, int | None]:
+    """Rate, modulation, width and spatial streams of a ``bitrate:`` line."""
     match = _BITRATE.search(text)
     if not match:
-        return None, None, None
+        return None, None, None, None
     rest = match["rest"]
     family = _MODULATION.search(rest)
     modulation = None
     if family:
         modulation = family.group(1) or "HT"
     width = _WIDTH.search(rest)
-    return float(match["rate"]), modulation, int(width.group(1)) if width else None
+    streams = None
+    if nss := _STREAMS.search(rest):
+        streams = int(nss[1])
+    elif modulation == "HT" and (index := re.search(r"\bMCS\s+(\d+)", rest)):
+        streams = int(index[1]) // 8 + 1  # Wi-Fi 4 numbers its rates 0-7 for each stream
+    return float(match["rate"]), modulation, int(width.group(1)) if width else None, streams
 
 
 def parse_iw_link(text: str) -> WifiInfo | None:
@@ -121,6 +187,7 @@ def parse_iw_link(text: str) -> WifiInfo | None:
     info: dict[str, object] = {}
     modulations: list[str] = []
     widths: list[int] = []
+    streams: list[int] = []
     for raw in text.splitlines():
         line = raw.strip()
         if line.startswith("Connected to"):
@@ -134,12 +201,14 @@ def parse_iw_link(text: str) -> WifiInfo | None:
         elif line.startswith("signal:"):
             info["rssi_dbm"] = float(line.split()[1])
         elif line.startswith(("rx bitrate:", "tx bitrate:")):
-            rate, modulation, width = _bitrate(line)
+            rate, modulation, width, antennas = _bitrate(line)
             info["rx_mbps" if line.startswith("rx") else "tx_mbps"] = rate
             if modulation:
                 modulations.append(modulation)
             if width:
                 widths.append(width)
+            if antennas:
+                streams.append(antennas)
     freq = info.get("freq_mhz")
     freq_mhz = freq if isinstance(freq, int) else None
     order = ("EHT", "HE", "VHT", "HT")
@@ -152,6 +221,7 @@ def parse_iw_link(text: str) -> WifiInfo | None:
         rssi_dbm=_float(info.get("rssi_dbm")),
         tx_mbps=_float(info.get("tx_mbps")),
         rx_mbps=_float(info.get("rx_mbps")),
+        streams=max(streams) if streams else None,
         ssid=_str(info.get("ssid")),
         bssid=_str(info.get("bssid")),
     )

@@ -32,6 +32,26 @@ O que está sendo avaliado.
 .BR history ", " show ", " verdict ", " compare ", " report
 A lista das medições, uma em detalhe, para que a conexão serve, dois cenários com margem de erro e o
 relatório em HTML.
+.B history
+aceita
+.BR \-\-computer ", " \-\-adapter " e " \-\-network ,
+com parte do nome.
+.SH ORGANIZAR
+.TP
+.BR delete " ID..."
+Manda medições para a lixeira, onde ficam 30 dias.
+.TP
+.BR trash " [" restore " | " empty ]
+Mostra a lixeira, traz de volta ou apaga de vez.
+.TP
+.BR ignore " ID... [" \-\-undo ]
+Deixa medições fora das médias e das comparações, sem apagar.
+.TP
+.BR move " ID... " \-\-to " CENÁRIO"
+Passa medições para outro cenário.
+.TP
+.BR computer " [" \-\-name " NOME]"
+O que fica guardado sobre este computador, e como chamá\-lo.
 .SH DADOS
 .TP
 .BR export ", " import ", " import-legacy

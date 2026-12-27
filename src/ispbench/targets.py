@@ -7,6 +7,7 @@ ISP's first public hop (``isp-edge``).
 
 from __future__ import annotations
 
+import ipaddress
 import tomllib
 from dataclasses import dataclass
 from enum import StrEnum
@@ -28,6 +29,26 @@ PUBLIC_DNS = "1.1.1.1"
 DNS_SYSTEM_NEW = "dns-system-new"
 """The same servers, asked for sites few people open (``ispbench.probes.names``)."""
 DNS_PUBLIC_NEW = "dns-cloudflare-new"
+DNS_OWNERS = {
+    "cloudflare": ("1.1.1.", "1.0.0.", "2606:4700:4700:"),
+    "google": ("8.8.8.8", "8.8.4.4", "2001:4860:4860:"),
+    "quad9": ("9.9.9.", "149.112.112.", "2620:fe:"),
+    "opendns": ("208.67.222.", "208.67.220.", "2620:119:"),
+    "adguard": ("94.140.14.", "94.140.15.", "2a10:50c0:"),
+}
+
+
+def dns_owner(address: str | None, gateway: str | None) -> str | None:
+    """Who answers for the DNS in use: ``router``, one of ``DNS_OWNERS`` or ``other`` (most often
+    the ISP)."""
+    if address is None:
+        return None
+    for owner, starts in DNS_OWNERS.items():
+        if address.startswith(starts):
+            return owner
+    if address == gateway or not ipaddress.ip_address(address).is_global:
+        return "router"
+    return "other"
 
 
 class Category(StrEnum):

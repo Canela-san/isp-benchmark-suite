@@ -238,7 +238,8 @@ def button(
         if kind == "danger":
             color = tokens.error
         widget.setIcon(icons.icon(icon_name, color, 16))
-        widget.setText(f" {text}")  # Qt glues the icon to the text
+        if text:
+            widget.setText(f" {text}")  # Qt glues the icon to the text
     if on_click is not None:
         widget.clicked.connect(lambda: on_click())
     return widget
@@ -438,6 +439,7 @@ class Page(QScrollArea):
         self.body.setContentsMargins(0, 0, 0, 0)
         self.body.setSpacing(20)
         self.setWidget(holder)
+        self._fits: list[Callable[[int], None]] = []
 
     def add(self, item: QWidget | QLayout, stretch: int = 0) -> None:
         if isinstance(item, QLayout):
@@ -446,7 +448,25 @@ class Page(QScrollArea):
             self.body.addWidget(item, stretch)
 
     def clear(self) -> None:
+        self._fits.clear()
         clear_layout(self.body)
+
+    def fit(self, arrange: Callable[[int], None]) -> None:
+        """``arrange`` is told the room there is, now and whenever it changes, to put the parts of
+        the screen side by side or one below the other. Nothing here scrolls sideways: what does
+        not fit is cut."""
+        self._fits.append(arrange)
+        arrange(self._room())
+
+    def _room(self) -> int:
+        margins = self.widget().layout().contentsMargins()  # type: ignore[union-attr]
+        room = self.viewport().width() - margins.left() - margins.right()
+        return min(CONTENT_WIDTH, room)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 - Qt
+        for arrange in self._fits:
+            arrange(self._room())
+        super().resizeEvent(event)
 
 
 def header(title: str, subtitle: str = "", *actions: QWidget) -> QHBoxLayout:

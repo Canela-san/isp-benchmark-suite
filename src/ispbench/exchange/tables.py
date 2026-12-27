@@ -21,6 +21,7 @@ from typing import Any, TextIO
 
 from ispbench.analysis.metrics import RunMetrics, run_metrics
 from ispbench.domain import RunBundle, Scenario
+from ispbench.environment import computer_name
 from ispbench.exchange.ispbench_file import ExportOptions, anonymize
 
 JSON_FORMAT_VERSION = 1
@@ -35,10 +36,25 @@ CSV_COLUMNS: tuple[tuple[str, str], ...] = (
     ("profile", "perfil"),
     ("status", "estado"),
     ("method_version", "versão da metodologia"),
+    ("ignored", "desconsiderada"),
+    ("computer", "computador"),
+    ("cpu", "processador"),
+    ("system", "sistema"),
+    ("adapter", "placa de rede"),
+    ("adapter_driver", "driver da placa"),
+    ("router", "roteador"),
     ("iface_kind", "meio"),
+    ("link_mbps", "velocidade do cabo (Mbps)"),
     ("wifi_standard", "padrão do Wi-Fi"),
     ("wifi_freq_mhz", "frequência (MHz)"),
+    ("wifi_channel", "canal"),
+    ("wifi_width_mhz", "largura do canal (MHz)"),
     ("wifi_rssi_dbm", "sinal (dBm)"),
+    ("wifi_networks_around", "redes em volta"),
+    ("wifi_networks_sharing", "redes no mesmo canal"),
+    ("on_battery", "na bateria"),
+    ("cpu_load_pct", "uso do processador no teste (%)"),
+    ("dns_owner", "DNS em uso"),
     ("isp_name_seen", "operadora vista"),
     ("isp_asn", "ASN"),
     ("download_mbps", "download (Mbps)"),
@@ -75,7 +91,12 @@ class CsvStyle(StrEnum):
 
 
 def _row(bundle: RunBundle, scenario: Scenario, metrics: RunMetrics) -> dict[str, Any]:
-    run = bundle.run
+    run, computer = bundle.run, bundle.computer
+
+    def seen(block: str, name: str) -> Any:
+        found = run.context.get(block)
+        return found.get(name) if isinstance(found, dict) else None
+
     return {
         "run_id": run.id,
         "scenario_id": scenario.id,
@@ -86,7 +107,22 @@ def _row(bundle: RunBundle, scenario: Scenario, metrics: RunMetrics) -> dict[str
         "profile": str(run.profile),
         "status": str(run.status),
         "method_version": run.method_version,
+        "ignored": run.ignored,
+        "computer": None if computer is None else computer_name(computer),
+        "cpu": None if computer is None else computer.cpu,
+        "system": seen("computer", "system") or run.os,
+        "adapter": run.adapter_name,
+        "adapter_driver": seen("adapter", "driver"),
+        "router": run.router_name,
         "iface_kind": None if run.iface_kind is None else str(run.iface_kind),
+        "link_mbps": run.link_mbps,
+        "wifi_channel": run.wifi_channel,
+        "wifi_width_mhz": run.wifi_width_mhz,
+        "wifi_networks_around": seen("around", "networks"),
+        "wifi_networks_sharing": seen("around", "overlapping"),
+        "on_battery": seen("netinfo", "on_battery"),
+        "cpu_load_pct": seen("computer", "cpu_load_pct"),
+        "dns_owner": run.context.get("dns"),
         "wifi_standard": None if run.wifi_standard is None else str(run.wifi_standard),
         "wifi_freq_mhz": run.wifi_freq_mhz,
         "wifi_rssi_dbm": run.wifi_rssi_dbm,
@@ -197,6 +233,9 @@ def run_document(
         "isp_asn": run.isp_asn,
         "isp_name_seen": run.isp_name_seen,
         "background_mbps": run.background_mbps,
+        "adapter_key": run.adapter_key,
+        "adapter_name": run.adapter_name,
+        "router_name": run.router_name,
     }
     metric_values = _as_dict(metrics, drop=("run_id", "scenario_id", "started_at", "local_time"))
     metric_values["local_time"] = metrics.local_time.isoformat()
@@ -217,6 +256,8 @@ def run_document(
             "app_version": run.app_version,
             "method_version": run.method_version,
             "os": run.os,
+            "ignored": run.ignored,
+            "computer": None if bundle.computer is None else _as_dict(bundle.computer),
             "observed": observed,
             "throughput": [
                 _as_dict(t, drop=() if samples else ("samples",)) for t in bundle.throughput

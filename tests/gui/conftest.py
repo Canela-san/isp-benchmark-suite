@@ -52,6 +52,14 @@ def quiet_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("ispbench.gui.pages.lan.discover", nobody)
 
 
+@pytest.fixture(autouse=True)
+def simulated_computer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nor is the computer of whoever runs the tests read: the screens show the simulated one."""
+    network = SimNetwork()
+    monkeypatch.setattr("ispbench.netinfo.hardware.read_computer", network.computer)
+    monkeypatch.setattr("ispbench.netinfo.collect", network.context)
+
+
 @pytest.fixture
 def ctx(isolated_data_dir: Path) -> Iterator[AppContext]:
     settings = config_module.Config(onboarded=True)

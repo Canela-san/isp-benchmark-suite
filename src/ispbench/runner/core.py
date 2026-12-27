@@ -13,16 +13,16 @@ import contextlib
 import itertools
 import time
 from collections.abc import Awaitable, Callable, Coroutine, Iterator
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from ispbench import METHOD_VERSION, __version__
 from ispbench.analysis.stats import summarize_rtts
 from ispbench.domain import (
+    Computer,
     Direction,
     EventKind,
     LatencySeries,
-    Medium,
     Phase,
     ProbeKind,
     ResultStatus,
@@ -41,7 +41,9 @@ from ispbench.domain import (
 )
 from ispbench.domain.clock import utc_now
 from ispbench.localtz import local_zone_name
-from ispbench.netinfo import NetContext
+from ispbench.netinfo import Around, NetContext
+from ispbench.netinfo.hardware import CpuTime, Moment
+from ispbench.netinfo.router import Router
 from ispbench.probes import ProbeResult, ReplyKind
 from ispbench.probes.names import less_visited
 from ispbench.probes.net import next_dns_name
@@ -58,6 +60,7 @@ from ispbench.targets import (
     PUBLIC_DNS,
     Category,
     Target,
+    dns_owner,
 )
 from ispbench.throughput import ProviderUnavailableError, ServerInfo, speed_test
 
@@ -69,6 +72,9 @@ LOAD_TARGET = "cloudflare"
 GATEWAY_TCP_PORTS = (80, 443, 53)
 BACKGROUND_SHARE = 0.10
 BACKGROUND_IDLE_MBPS = 5.0
+CPU_LIMIT_PCT = 90.0
+OWN_CORE_LIMIT_PCT = 95.0
+"""One core is all this program can use: past this, it is the program that cannot go faster."""
 PROTOCOL_OVERHEAD = 1.06
 """Headers and acknowledgements on top of the payload a speed test counts."""
 
@@ -166,6 +172,14 @@ class Runner:
         self._context: dict[str, Any] = {}
         self._background_idle: float | None = None
         self._background_load: list[float] = []
+        self._computer: Computer | None = None
+        self._moment: Moment | None = None
+        self._router: Router | None = None
+        self._router_task: asyncio.Task[None] | None = None
+        self._around: Around | None = None
+        self._cpu_idle: tuple[float, float] | None = None
+        self._cpu_load: list[tuple[float, float]] = []
+        self._errors_at_start: int | None = None
         self._tasks: set[asyncio.Task[Any]] = set()
 
     # --- events ---------------------------------------------------------------------------------
@@ -324,6 +338,8 @@ class Runner:
                 await self._phase("dns", self._dns_and_web())
             if self.spec.route:
                 await self._phase("route", self._trace_routes(Phase.END))
+            if self._can_look_around():
+                await self._phase("surroundings", self._look_around())
         except asyncio.CancelledError:
             cancelled = True
             for task in list(self._tasks):
@@ -346,11 +362,45 @@ class Runner:
             self._warn("phase_error", f"{type(exc).__name__}: {exc}", failed_phase=name)
         self._emit("phase_finished", phase=name)
 
-    async def _prepare(self) -> None:
+    async def _read_scene(self) -> NetContext:
+        """The connection and the computer, before anything is measured. The router is asked
+        meanwhile: it may take a second to say who it is."""
         kit = self.kit
         context = await asyncio.to_thread(kit.context)
         self._ctx_start = context
+        if kit.interface_errors is not None:
+            self._errors_at_start = kit.interface_errors(context.interface)
+        if kit.computer is not None:
+            try:
+                self._computer, self._moment = await asyncio.to_thread(kit.computer)
+            except Exception as exc:  # knowing the computer is a bonus: never lose a run for it
+                self._context["computer_problem"] = type(exc).__name__
+        if kit.router is not None and context.gateway_v4 is not None:
+            self._router_task = self._spawn(self._ask_router(kit.router, context.gateway_v4))
         self._emit("context", **context.public())
+        return context
+
+    async def _ask_router(self, ask: Callable[[str], Router | None], gateway: str) -> None:
+        with contextlib.suppress(Exception):
+            self._router = await asyncio.to_thread(ask, gateway)
+
+    def _can_look_around(self) -> bool:
+        context = self._ctx_start
+        return self.kit.around is not None and context is not None and context.wifi is not None
+
+    async def _look_around(self) -> None:
+        assert self.kit.around is not None and self._ctx_start is not None  # noqa: S101
+        try:
+            self._around = await asyncio.to_thread(self.kit.around, self._ctx_start)
+        except Exception as exc:  # everything was already measured: not worth a warning
+            self._context["around_problem"] = type(exc).__name__
+
+    def _cpu(self) -> CpuTime | None:
+        return self.kit.cpu_time() if self.kit.cpu_time is not None else None
+
+    async def _prepare(self) -> None:
+        kit = self.kit
+        context = await self._read_scene()
         if kit.icmp is None:
             self._flags.add(flags.ICMP_UNAVAILABLE)
             self._warn("icmp_unavailable", kit.icmp_problem or "ping indisponível")
@@ -567,6 +617,7 @@ class Runner:
     async def _idle(self, phase: Phase) -> None:
         interface = self._ctx_start.interface if self._ctx_start else None
         before = self.kit.interface_bytes(interface)
+        cpu = self._cpu()
         start = time.perf_counter()
         await self._run_series(
             self._idle_plans,
@@ -576,6 +627,8 @@ class Runner:
         )
         after = self.kit.interface_bytes(interface)
         elapsed = time.perf_counter() - start
+        if cpu is not None and (now := self._cpu()) is not None:
+            self._cpu_idle = now.use_since(cpu)
         if before is not None and after is not None and elapsed > 0:
             self._background_idle = round(max(0, after - before) * 8 / elapsed / 1e6, 3)
 
@@ -616,6 +669,7 @@ class Runner:
             )
         )
         before = self.kit.interface_bytes(interface)
+        cpu = self._cpu()
 
         def sample(direction: Direction, mbps: float, t_ms: int) -> None:
             self._emit("throughput", direction=str(direction), mbps=mbps)
@@ -636,6 +690,12 @@ class Runner:
             stop.set()
             await probes
         after = self.kit.interface_bytes(interface)
+        if cpu is not None and (now := self._cpu()) is not None:
+            use = now.use_since(cpu)
+            if use is not None:
+                self._cpu_load.append(use)
+                if use[0] >= CPU_LIMIT_PCT or use[1] >= OWN_CORE_LIMIT_PCT:
+                    self._flags.add(flags.CPU_BUSY)
         self._tests.append(test)
         if test.status is not ResultStatus.OK:
             self._warn("speed_failed", test.error or "falhou")
@@ -727,7 +787,8 @@ class Runner:
                 )
         ctx = ctx_start or ctx_end
         if ctx is not None:
-            self._scenario_checks(ctx)
+            band = ctx.wifi.band_ghz if ctx.wifi else None
+            self._flags |= flags.mismatches(self.scenario, ctx.iface_kind, band)
             if ctx.vpn:
                 self._flags.add(flags.VPN)
         if self._background_idle is not None and self._background_idle > BACKGROUND_IDLE_MBPS:
@@ -773,6 +834,15 @@ class Runner:
         }
         if ctx is not None and ctx.dns_servers:
             context["dns_servers"] = len(ctx.dns_servers)
+            context["dns"] = dns_owner(ctx.dns_in_use, ctx.gateway_v4)
+        if ctx is not None and ctx.adapter is not None:
+            context["adapter"] = {**ctx.adapter.public(), **self._card_errors(ctx)}
+        if self._moment is not None:
+            context["computer"] = {**self._moment.public(), **self._cpu_context()}
+        if self._router is not None:
+            context["router"] = asdict(self._router)
+        if self._around is not None:
+            context["around"] = asdict(self._around)
         wifi = ctx.wifi if ctx is not None else None
         server = self._server
         run = Run(
@@ -802,29 +872,47 @@ class Runner:
             isp_asn=server.isp_asn if server else None,
             isp_name_seen=server.isp_name if server else None,
             background_mbps=self._background_idle,
+            computer_id=self._computer.id if self._computer else None,
+            adapter_key=ctx.adapter.key if ctx and ctx.adapter else None,
+            adapter_name=ctx.adapter.name if ctx and ctx.adapter else None,
+            router_name=self._router.name if self._router else None,
             flags=tuple(sorted(self._flags)),
             context=context,
         )
-        private = None
-        if wifi is not None and (wifi.ssid or wifi.bssid):
-            private = RunPrivate(run_id=run.id, ssid=wifi.ssid, bssid=wifi.bssid)
+        mac = self.kit.router_mac(ctx.gateway_v4) if ctx and self.kit.router_mac else None
+        private = RunPrivate(
+            run_id=run.id,
+            ssid=wifi.ssid if wifi else None,
+            bssid=wifi.bssid if wifi else None,
+            gateway_mac=mac,
+        )
+        known = private.ssid or private.bssid or private.gateway_mac
         return RunBundle(
             run=run,
-            private=private,
+            private=private if known else None,
             latency=tuple(series),
             throughput=tuple(self._tests),
             routes=tuple(self._routes),
             events=tuple(sorted(events, key=lambda e: e.t_ms)),
+            computer=self._computer,
         )
 
-    def _scenario_checks(self, ctx: NetContext) -> None:
-        declared = self.scenario.medium
-        if declared is not Medium.OTHER and ctx.iface_kind not in (None, declared):
-            self._flags.add(flags.MEDIUM_MISMATCH)
-        band = self.scenario.wifi_band_ghz
-        observed = ctx.wifi.band_ghz if ctx.wifi else None
-        if band is not None and observed is not None and band != observed:
-            self._flags.add(flags.BAND_MISMATCH)
+    def _card_errors(self, ctx: NetContext) -> dict[str, int]:
+        """Damaged packets during the run. Next to none is normal; many are a bad cable or card."""
+        if self.kit.interface_errors is None or self._errors_at_start is None:
+            return {}
+        now = self.kit.interface_errors(ctx.interface)
+        return {} if now is None else {"errors": max(0, now - self._errors_at_start)}
+
+    def _cpu_context(self) -> dict[str, float]:
+        """How busy the processor was: the whole computer, and one core for this program."""
+        found: dict[str, float] = {}
+        if self._cpu_idle is not None:
+            found["cpu_idle_pct"], found["own_idle_pct"] = self._cpu_idle
+        if self._cpu_load:
+            found["cpu_load_pct"] = max(whole for whole, _ in self._cpu_load)
+            found["own_load_pct"] = max(own for _, own in self._cpu_load)
+        return found
 
     def _internet_was_dead(self, series: list[LatencySeries]) -> bool:
         """On a network, and nothing past the router ever answered, by any means: the outage is

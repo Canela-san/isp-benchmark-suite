@@ -14,9 +14,19 @@ from typing import Any
 import psutil
 
 from ispbench.domain import Medium
-from ispbench.netinfo.wifi import WifiInfo
+from ispbench.netinfo.hardware import Adapter
+from ispbench.netinfo.wifi import Around, WifiInfo
 
-__all__ = ["NetContext", "WifiInfo", "collect", "interface_bytes"]
+__all__ = [
+    "Adapter",
+    "Around",
+    "NetContext",
+    "WifiInfo",
+    "collect",
+    "interface_bytes",
+    "look_around",
+    "neighbor_mac",
+]
 
 VPN_NAME_PREFIXES = (
     "wg", "tun", "tap", "ppp", "tailscale", "zt", "nordlynx", "proton", "cscotun", "utun",
@@ -37,6 +47,7 @@ class NetContext:
     vpn: bool = False
     vpn_interface: str | None = None
     wifi: WifiInfo | None = None
+    adapter: Adapter | None = None
     dns_servers: tuple[str, ...] = ()
     on_battery: bool | None = None
     problems: tuple[str, ...] = field(default=())
@@ -84,6 +95,7 @@ class NetContext:
                 "rssi_dbm": self.wifi.rssi_dbm,
                 "tx_mbps": self.wifi.tx_mbps,
                 "rx_mbps": self.wifi.rx_mbps,
+                "streams": self.wifi.streams,
                 "power_save": self.wifi.power_save,
                 "problem": self.wifi.problem,
             }
@@ -114,6 +126,38 @@ def collect() -> NetContext:
     else:
         context = NetContext(os=os_name, problems=("unsupported_system",))
     return NetContext(**{**_fields(context), "on_battery": _battery()})
+
+
+def look_around(context: NetContext) -> Around | None:
+    """How crowded the Wi-Fi is. It makes the card listen to every channel for some seconds, so it
+    only happens when nothing is being measured."""
+    if context.interface is None or context.wifi is None or context.wifi.freq_mhz is None:
+        return None
+    if sys.platform == "win32":
+        from ispbench.netinfo.windows import look_around_windows
+
+        return look_around_windows(context.wifi)
+    elif sys.platform == "linux":
+        from ispbench.netinfo.linux import look_around_linux
+
+        return look_around_linux(context.interface, context.wifi)
+    else:
+        return None
+
+
+def neighbor_mac(address: str | None) -> str | None:
+    """The hardware address of the router, to notice when it is another one. Private: it is kept
+    only in ``run_private``."""
+    if sys.platform == "win32":
+        from ispbench.netinfo.hardware_windows import mac_of
+
+        return mac_of(address)
+    elif sys.platform == "linux":
+        from ispbench.netinfo.hardware_linux import mac_of
+
+        return mac_of(address)
+    else:
+        return None
 
 
 def _fields(context: NetContext) -> dict[str, Any]:

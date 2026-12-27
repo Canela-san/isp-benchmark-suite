@@ -138,7 +138,7 @@ def test_history_lists_every_run_and_opens_one(
     assert page.model.rowCount() == 10
     page.scenario_filter.setCurrentIndex(page.scenario_filter.findData(two_scenarios[1].id))
     assert page.model.rowCount() == 5
-    index = page.proxy.index(0, 0)
+    index = page.proxy.index(0, 1)
     page.table.doubleClicked.emit(index)
     assert window.pages.currentWidget() is window.run_page
     window.run_page.back.emit()

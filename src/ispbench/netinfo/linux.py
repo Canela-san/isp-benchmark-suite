@@ -14,7 +14,16 @@ from pathlib import Path
 
 from ispbench.domain import Medium
 from ispbench.netinfo import NetContext, is_vpn_name
-from ispbench.netinfo.wifi import WifiInfo, merge_iw_info, parse_iw_link, parse_power_save
+from ispbench.netinfo.wifi import (
+    Around,
+    WifiInfo,
+    crowding,
+    merge_iw_info,
+    parse_iw_link,
+    parse_nmcli_list,
+    parse_power_save,
+)
+from ispbench.paths import system_environment
 
 # Imported only on Linux (netinfo.collect); the assert also tells mypy to skip this file elsewhere.
 assert sys.platform == "linux"  # noqa: S101
@@ -31,7 +40,12 @@ def _run(*argv: str, timeout: float = 3.0) -> str | None:
         return None
     try:
         done = subprocess.run(  # noqa: S603
-            argv, capture_output=True, text=True, timeout=timeout, check=False
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            env=system_environment(),
         )
     except OSError, subprocess.TimeoutExpired:
         return None
@@ -159,7 +173,21 @@ def wifi_info(name: str) -> WifiInfo | None:
     return wifi
 
 
+def look_around_linux(name: str, wifi: WifiInfo) -> Around | None:
+    """Through NetworkManager, which may scan without root. Without it, nothing is known."""
+    text = _run(
+        "nmcli", "-t", "-f", "IN-USE,FREQ,SIGNAL", "dev", "wifi", "list", "ifname", name,
+        "--rescan", "yes", timeout=12.0,
+    )  # fmt: skip
+    if text is None or wifi.freq_mhz is None:
+        return None
+    others = [(freq, signal) for used, freq, signal in parse_nmcli_list(text) if not used]
+    return crowding(others, wifi.freq_mhz, wifi.width_mhz)
+
+
 def collect_linux(os_name: str) -> NetContext:
+    from ispbench.netinfo.hardware_linux import adapter_info
+
     problems: list[str] = []
     routes4 = default_routes_v4()
     routes6 = default_routes_v6()
@@ -192,6 +220,7 @@ def collect_linux(os_name: str) -> NetContext:
         vpn=vpn_interface is not None,
         vpn_interface=vpn_interface,
         wifi=wifi,
+        adapter=adapter_info(interface),
         dns_servers=dns_servers(),
         problems=tuple(problems),
     )

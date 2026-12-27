@@ -20,6 +20,8 @@
 - **Medição honesta:** latência com a rede parada e durante o download, rajadas de perda, quedas, DNS e velocidade, separando o trecho até o roteador, até a operadora e até a internet. Falha fica registrada como falha, nunca como zero.
 - **Veredictos por uso:** navegação, vídeo em 4K, chamadas, jogos e trabalho remoto, de ótimo a ruim, dizendo o que pesou.
 - **Está lento agora?** Um teste de um minuto diz se o problema é o Wi-Fi, o cabo, a operadora, o DNS ou outro programa usando a internet, e o que fazer.
+- **Em que condições foi medido:** cada medição guarda o computador, a placa de rede, o roteador e o estado do Wi-Fi. Dá para filtrar e comparar por eles, e o app avisa quando a conexão de um cenário mudou.
+- **Histórico que se arruma:** apagar com desfazer e lixeira, desconsiderar uma medição ruim ou passá-la para outro cenário.
 - **Campanhas:** o computador mede sozinho em horários marcados, por uma semana ou um mês, mesmo com o app fechado, e um mapa mostra o que foi medido e o que falta.
 - **Rede local:** mede o Wi-Fi contra outro computador da casa, sem a operadora no meio, e compara Wi-Fi 5, Wi-Fi 6E e cabo em rodadas alternadas.
 - **DNS lento, sem precisar saber o que é DNS:** cada medição confere se ele atrasa a abertura dos sites. Quando atrasa, o app avisa, compara com os públicos e ensina a trocar.
@@ -51,6 +53,8 @@ ispbench scenario add "Casa · Wi-Fi 6E" --plan-down 500 --wifi wifi6e --band 6
 ispbench run --profile standard                    # mede (cerca de 4 minutos)
 ispbench campaign add --template week              # mede sozinho, 5 vezes por dia, por uma semana
 ispbench history                                   # as medições, da mais nova para a mais antiga
+ispbench history --computer notebook               # só as de um computador (ou --adapter, --network)
+ispbench delete 7f3a91c2                           # vai para a lixeira; ispbench trash restore traz de volta
 ispbench verdict                                   # serve para vídeo, chamadas, jogos?
 ispbench compare "Casa · Wi-Fi 6E" "Casa · cabo"   # qual é melhor, com margem de erro
 ispbench report relatorio.html                     # relatório para abrir em qualquer navegador

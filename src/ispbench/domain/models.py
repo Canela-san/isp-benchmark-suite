@@ -75,6 +75,27 @@ class Scenario:
             raise ValueError(f"unknown Wi-Fi band: {self.wifi_band_ghz} GHz")
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Computer:
+    """A computer that measured. ``id`` is made from the system's own identifier and does not give
+    it away (``netinfo.hardware``)."""
+
+    id: str
+    name: str | None = None
+    """What the person calls it."""
+    maker: str | None = None
+    model: str | None = None
+    form: str | None = None
+    """``laptop``, ``desktop``, ``tablet`` or ``server``."""
+    cpu: str | None = None
+    cores: int | None = None
+    memory_gb: int | None = None
+    system: str | None = None
+    """As last seen; each run keeps the one it had."""
+    created_at: str
+    updated_at: str
+
+
 TIME_OF_DAY = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 
 
@@ -154,6 +175,13 @@ class Run:
     isp_asn: int | None = None
     isp_name_seen: str | None = None
     background_mbps: float | None = None
+    computer_id: str | None = None
+    adapter_key: str | None = None
+    """The model of the network card, the same on any computer: ``pci:168c:003e``."""
+    adapter_name: str | None = None
+    router_name: str | None = None
+    ignored: bool = False
+    """Kept and shown, but out of every average, verdict and comparison."""
     flags: tuple[str, ...] = ()
     context: dict[str, Any] = field(default_factory=dict)
 
@@ -172,6 +200,8 @@ class RunPrivate:
     run_id: str
     ssid: str | None = None
     bssid: str | None = None
+    gateway_mac: str | None = None
+    """Tells a changed router from the same one."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -297,7 +327,10 @@ class RunBundle:
     throughput: tuple[ThroughputTest, ...] = ()
     routes: tuple[RouteTrace, ...] = ()
     events: tuple[RunEvent, ...] = ()
+    computer: Computer | None = None
 
     def __post_init__(self) -> None:
+        if self.computer is not None and self.computer.id != self.run.computer_id:
+            raise ValueError("the computer is not the one of the run")
         if self.private is not None and self.private.run_id != self.run.id:
             raise ValueError("private data belongs to another run")

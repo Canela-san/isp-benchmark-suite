@@ -16,6 +16,7 @@ from ispbench.analysis.periods import LABELS as PERIOD_LABELS
 from ispbench.analysis.verdicts import builtin_thresholds, verdicts
 from ispbench.cli.base import CliError, DbOption, app, console, write_json
 from ispbench.cli.scenarios import resolve_scenario
+from ispbench.domain import RunBundle
 from ispbench.storage import Database
 
 _OUTCOME_STYLE = {
@@ -36,6 +37,12 @@ _SHORT = {
 }
 
 
+def _counted(db: Database, scenario_id: str) -> list[RunBundle]:
+    """The runs of a scenario, without the ones the person set aside."""
+    runs = db.runs.select(scenario_id=scenario_id, ignored=False)
+    return db.runs.bundles([r.id for r in runs])
+
+
 @app.command("compare")
 def compare_command(
     first: Annotated[str, typer.Argument(help="Cenário A (ID ou título).")],
@@ -51,11 +58,15 @@ def compare_command(
             raise CliError("escolha dois cenários diferentes")
         runs_a = [
             run_metrics(x)
-            for x in db.runs.bundles([r.id for r in db.runs.select(scenario_id=a.id)])
+            for x in db.runs.bundles(
+                [r.id for r in db.runs.select(scenario_id=a.id, ignored=False)]
+            )
         ]
         runs_b = [
             run_metrics(x)
-            for x in db.runs.bundles([r.id for r in db.runs.select(scenario_id=b.id)])
+            for x in db.runs.bundles(
+                [r.id for r in db.runs.select(scenario_id=b.id, ignored=False)]
+            )
         ]
     result = compare(runs_a, runs_b, name_a=a.title, name_b=b.title)
     if as_json:
@@ -152,7 +163,9 @@ def verdict(
     """Diz se a conexão de um cenário serve para cada uso: navegar, vídeo, chamadas, jogos."""
     with Database.open(db_path) as db:
         chosen = resolve_scenario(db, scenario)
-        bundles = db.runs.bundles([r.id for r in db.runs.select(scenario_id=chosen.id)])
+        bundles = db.runs.bundles(
+            [r.id for r in db.runs.select(scenario_id=chosen.id, ignored=False)]
+        )
     runs = [run_metrics(b) for b in bundles]
     nat = next(
         (

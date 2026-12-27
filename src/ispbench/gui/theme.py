@@ -258,6 +258,11 @@ def stylesheet(t: Tokens) -> str:
         border: none;
         border-radius: 10px;
     }}
+    QFrame[role="noticeBar"] {{
+        background: {t.accent_soft};
+        border: 1px solid {t.accent};
+        border-radius: 10px;
+    }}
     QFrame[role="hero"] {{
         background: {t.sidebar};
         border: {"1px solid " + t.border if t.dark else "none"};

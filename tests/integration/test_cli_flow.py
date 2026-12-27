@@ -158,3 +158,75 @@ def test_unknown_simulated_network(tmp_path: Path, capsys: pytest.CaptureFixture
     captured = capsys.readouterr()
     assert code == 2
     assert "rede simulada desconhecida" in captured.err + captured.out
+
+
+def measured_twice(db: str, capsys: pytest.CaptureFixture[str]) -> list[str]:
+    """Two runs in the scenario "Casa"; their short ids, newest first."""
+    code, out = run_cli(capsys, "scenario", "add", "Casa", "--wifi", "wifi6e", "--db", db)
+    assert code == 0, out
+    for _ in range(2):
+        code, out = run_cli(
+            capsys, "run", "--simulate", "--profile", "quick", "--time-scale", "0.006",
+            "--progress", "json", "--scenario", "Casa", "--db", db,
+        )  # fmt: skip
+        assert code == 0, out
+    _, out = run_cli(capsys, "history", "--json", "--db", db)
+    return [run["run_id"].replace("-", "")[-8:] for run in json.loads(out)]
+
+
+def listed(db: str, capsys: pytest.CaptureFixture[str], *args: str) -> int:
+    code, out = run_cli(capsys, "history", "--json", *args, "--db", db)
+    assert code == 0, out
+    return len(json.loads(out))
+
+
+def test_the_trash_from_the_command_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    db = str(tmp_path / "cli.db")
+    new, old = measured_twice(db, capsys)
+    code, out = run_cli(capsys, "delete", old, "--db", db)
+    assert code == 0 and "1 medição foi para a lixeira" in out
+    assert listed(db, capsys) == 1
+    code, out = run_cli(capsys, "trash", "--db", db)
+    assert code == 0 and old in out and new not in out
+    code, out = run_cli(capsys, "trash", "restore", new, "--db", db)
+    assert code != 0  # it is not there
+    code, out = run_cli(capsys, "trash", "restore", old, "--db", db)
+    assert code == 0 and listed(db, capsys) == 2
+    run_cli(capsys, "delete", old, new, "--db", db)
+    code, out = run_cli(capsys, "trash", "empty", "--yes", "--db", db)
+    assert code == 0 and "2 medições apagadas de vez" in out
+    _, out = run_cli(capsys, "trash", "--db", db)
+    assert "vazia" in out
+
+
+def test_set_aside_move_and_filter(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    db = str(tmp_path / "cli.db")
+    new, old = measured_twice(db, capsys)
+    code, out = run_cli(capsys, "ignore", old, "--db", db)
+    assert code == 0 and "não conta mais" in out
+    _, out = run_cli(capsys, "history", "--db", db)
+    assert "desconsiderada" in out and old in out and new in out  # in 80 columns
+    code, out = run_cli(capsys, "ignore", old, "--undo", "--db", db)
+    assert code == 0 and "voltou a contar" in out
+
+    run_cli(capsys, "scenario", "add", "Depois da troca", "--wifi", "wifi6e", "--db", db)
+    code, out = run_cli(capsys, "move", new, "--to", "Depois", "--db", db)
+    assert code == 0 and "Depois da troca" in out
+    assert listed(db, capsys, "--scenario", "Depois") == 1
+
+    assert listed(db, capsys, "--computer", "notebook simulado") == 2
+    assert listed(db, capsys, "--adapter", "ax211", "--network", "rede sim") == 2
+    assert listed(db, capsys, "--computer", "outro") == 0
+    code, out = run_cli(capsys, "show", new, "--db", db)
+    assert "Intel Wi-Fi 6E AX211" in out and "Simulada AX3000" in out
+    assert "02:00:00" not in out
+
+
+def test_the_computer_gets_a_name(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    db = str(tmp_path / "cli.db")
+    code, out = run_cli(capsys, "computer", "--name", "PC do escritório", "--db", db)
+    assert code == 0, out
+    code, out = run_cli(capsys, "computer", "--db", db)
+    assert code == 0 and "PC do escritório" in out

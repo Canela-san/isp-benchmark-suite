@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import contextlib
 import os
+import sqlite3
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -14,8 +16,10 @@ from ispbench import config as config_module
 from ispbench import paths
 from ispbench.campaigns import service
 from ispbench.campaigns.schedule import MemoryScheduler, Scheduler, SchedulerError, system_scheduler
-from ispbench.domain import Scenario
+from ispbench.domain import Computer, Scenario
 from ispbench.gui.theme import Tokens
+from ispbench.netinfo import Adapter
+from ispbench.services import empty_old_trash
 from ispbench.storage import Database
 
 WATCH_MS = 5000
@@ -44,6 +48,8 @@ class AppContext(QObject):
             self.scheduler = lambda: demo
         self.measuring: Callable[[], bool] = lambda: False
         """Whether this window is measuring; the main window says."""
+        with contextlib.suppress(sqlite3.OperationalError):
+            empty_old_trash(self.db)  # a run being saved right now is no reason not to open
         self._seen = self._data_version()
         self._watch = QTimer(self)
         self._watch.setInterval(WATCH_MS)
@@ -74,6 +80,23 @@ class AppContext(QObject):
     def save_config(self, settings: config_module.Config) -> None:
         self.config = settings
         config_module.save(settings)
+
+    # --- this computer --------------------------------------------------------------------------
+
+    def this_computer(self) -> tuple[Computer, Adapter | None]:
+        """This computer, by the name the person gave it, and the network card in use."""
+        if self.simulate:
+            from ispbench.simnet import SimNetwork
+
+            network = SimNetwork()
+            found, card = network.computer()[0], network.context().adapter
+        else:
+            from ispbench import netinfo
+            from ispbench.netinfo.hardware import read_computer
+
+            found, card = read_computer()[0], netinfo.collect().adapter
+        known = self.db.computers.get(found.id)
+        return (replace(found, name=known.name) if known else found), card
 
     # --- the active scenario --------------------------------------------------------------------
 

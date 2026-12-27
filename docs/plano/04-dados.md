@@ -27,6 +27,7 @@ Os caminhos vêm da biblioteca `platformdirs`. No Windows, **desinstalar um app 
 erDiagram
     SCENARIO ||--o{ RUN : "tem"
     SCENARIO ||--o{ CAMPAIGN : "agenda"
+    COMPUTER |o--o{ RUN : "mede"
     CAMPAIGN |o--o{ RUN : "gera"
     RUN ||--o| RUN_PRIVATE : "dados pessoais"
     RUN ||--o{ LATENCY_SERIES : ""
@@ -97,6 +98,12 @@ CREATE TABLE run (
     isp_asn         INTEGER,
     isp_name_seen   TEXT,
     background_mbps REAL,
+    computer_id     TEXT REFERENCES computer(id), -- versão 3, como os próximos
+    adapter_key     TEXT,                       -- o modelo da placa: pci:8086:51f0
+    adapter_name    TEXT,                       -- "Intel Wi-Fi 6E AX211"
+    router_name     TEXT,                       -- fabricante e modelo, como o roteador diz
+    ignored         INTEGER NOT NULL DEFAULT 0, -- fora das médias, dos veredictos e das comparações
+    deleted_at      TEXT,                       -- na lixeira desde então
     flags           TEXT NOT NULL DEFAULT '[]', -- ["band_mismatch","vpn","background_traffic",...]
     context_json    TEXT NOT NULL DEFAULT '{}'  -- resto do contexto, sem dados pessoais
 ) STRICT;
@@ -105,7 +112,24 @@ CREATE TABLE run (
 CREATE TABLE run_private (
     run_id          TEXT PRIMARY KEY REFERENCES run(id) ON DELETE CASCADE,
     ssid            TEXT,
-    bssid           TEXT
+    bssid           TEXT,
+    gateway_mac     TEXT                        -- versão 3: distingue um roteador trocado
+) STRICT;
+
+-- Versão 3: quem mediu. O id é um resumo com chave do identificador do sistema: reconhece o mesmo
+-- computador e não pode ser desfeito.
+CREATE TABLE computer (
+    id              TEXT PRIMARY KEY,
+    name            TEXT,                       -- como a pessoa o chama
+    maker           TEXT,
+    model           TEXT,
+    form            TEXT,                       -- laptop | desktop | tablet | server
+    cpu             TEXT,
+    cores           INTEGER,
+    memory_gb       INTEGER,
+    system          TEXT,                       -- o último visto; cada medição guarda o seu
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
 ) STRICT;
 
 CREATE TABLE latency_series (
@@ -175,12 +199,18 @@ Demais tabelas, no mesmo estilo:
 
 **Tamanho estimado:** uma medição Padrão tem cerca de 2.000 linhas de sonda (~60 KB). Uma de Estabilidade com 30 min fica perto de 18.000 (~0,5 MB). Um mês de campanha com 5 medições Padrão por dia dá uns 10 MB. Uma opção de retenção ("apagar sondas individuais com mais de N meses, mantendo os resumos") fica disponível, desligada por padrão.
 
+**Lixeira.** Apagar uma medição preenche `deleted_at`; toda consulta comum deixa de fora o que está na lixeira. Depois de 30 dias, o app apaga de vez ao abrir. Importar um arquivo com uma medição que está na lixeira não a traz de volta.
+
+**Contexto da medição.** O que serve para filtrar tem coluna (`computer_id`, `adapter_key`, `adapter_name`, `router_name`). O resto vai em `context_json`: `computer` (sistema, energia, uso do processador), `adapter` (driver, firmware, MTU, erros), `router`, `around` (redes em volta) e `dns` (quem responde). A decisão está no [ADR 0016](../adr/0016-condicoes-da-medicao.md).
+
 ## 4.5 Dimensões de comparação
 
 A tela de comparação funciona de dois jeitos:
 
 - **Cenário contra cenário:** "Claro · Cabo" × "Claro · Wi-Fi 6E · Escritório".
 - **Agrupar por dimensão**, juntando medições de vários cenários: por operadora, tecnologia de acesso, meio, padrão de Wi-Fi, banda, roteador, cômodo, computador, período do dia, dia útil × fim de semana, IPv4 × IPv6.
+
+Já estão no app: computador, placa de rede, tipo de conexão e rede, na tela Comparar e nos filtros do Histórico.
 
 As dimensões vêm do cenário (o que você declarou) ou da medição (o que foi observado). Quando as duas divergem, como no caso de um cenário "6 GHz" com medição em 5 GHz, vale o observado, e a medição recebe a marca `band_mismatch`.
 
@@ -231,8 +261,12 @@ Exemplo de medição em JSON, encurtado:
 |---|---|---|
 | IP público | não | não |
 | Latitude e longitude | não | não |
-| Nome do computador | não (o usuário escolhe um rótulo para o computador, se quiser) | — |
-| SSID e BSSID | sim, em `run_private` | não |
+| Nome do computador na rede, número de série, MAC da placa | não | não |
+| Identificador do sistema | não: só um resumo com chave, que não pode ser desfeito | o resumo |
+| Modelo do computador, da placa e do roteador | sim | sim |
+| Nome que a pessoa deu ao computador | sim | sim, junto com os títulos e as notas (opção) |
+| Redes Wi-Fi em volta | só quantas são e quantas dividem o canal | sim |
+| SSID, BSSID e MAC do roteador | sim, em `run_private` | não |
 | Operadora e ASN | sim | sim |
 | Rota (saltos) | sim | sim, sem os dois primeiros saltos públicos (opção) |
 | Títulos, descrições e notas | sim | sim, com aviso antes de exportar |

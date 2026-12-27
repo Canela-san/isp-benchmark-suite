@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from typing import Any
 
 from ispbench.domain import (
@@ -43,3 +44,16 @@ def make_run(scenario_id: str | None = None, **changes: Any) -> Run:
     }
     values.update(changes)
     return Run(**values)
+
+
+def add_old_run(conn: sqlite3.Connection, run: Run) -> None:
+    """A run in a database of an older schema: only the columns every version has."""
+    values = {
+        "id": run.id, "scenario_id": run.scenario_id, "profile": str(run.profile),
+        "trigger": str(run.trigger), "status": str(run.status), "started_at": run.started_at,
+        "local_tz": run.local_tz, "app_version": run.app_version,
+        "method_version": run.method_version,
+    }  # fmt: skip
+    names = ", ".join(values)
+    marks = ", ".join("?" * len(values))
+    conn.execute(f"INSERT INTO run ({names}) VALUES ({marks})", tuple(values.values()))  # noqa: S608

@@ -10,7 +10,12 @@ from typing import Any, Self
 from ispbench import paths
 from ispbench.domain import RunBundle
 from ispbench.storage import migrations
-from ispbench.storage.repositories import CampaignRepository, RunRepository, ScenarioRepository
+from ispbench.storage.repositories import (
+    CampaignRepository,
+    ComputerRepository,
+    RunRepository,
+    ScenarioRepository,
+)
 from ispbench.storage.transactions import transaction
 
 __all__ = ["MIN_SQLITE", "Database", "SQLiteTooOldError", "connect", "transaction"]
@@ -65,6 +70,7 @@ class Database:
         self.migration = report
         self.scenarios = ScenarioRepository(conn)
         self.campaigns = CampaignRepository(conn)
+        self.computers = ComputerRepository(conn)
         self.runs = RunRepository(conn)
         self.summaries: dict[str, tuple[RunBundle, Any]] = {}
         """Runs already read, without samples, and their metrics (``services.measured``)."""
@@ -97,6 +103,7 @@ class Database:
             self.conn.execute("DELETE FROM run")
             self.conn.execute("DELETE FROM campaign")
             self.conn.execute("DELETE FROM scenario")
+            self.conn.execute("DELETE FROM computer")
         self.conn.execute("VACUUM")
         self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 

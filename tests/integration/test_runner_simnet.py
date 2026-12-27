@@ -264,3 +264,53 @@ def test_no_speed_means_no_bufferbloat_grade() -> None:
     assert metrics.download_mbps is None
     assert metrics.bufferbloat_ms is None
     assert metrics.bufferbloat_grade is None
+
+
+# --- the scene of the run -------------------------------------------------------------------------
+
+
+def test_a_run_keeps_the_scene_it_was_measured_in(tmp_path: Any) -> None:
+    events: list[dict[str, Any]] = []
+    bundle = measure(events=events)
+    run = bundle.run
+    assert bundle.computer is not None and run.computer_id == bundle.computer.id
+    assert (run.adapter_key, run.adapter_name) == ("pci:8086:51f0", "Intel Wi-Fi 6E AX211")
+    assert run.router_name == "Simulada AX3000"
+    assert bundle.private is not None and bundle.private.gateway_mac == "02:00:00:00:00:02"
+    context = run.context
+    assert context["dns"] == "router"
+    assert context["around"]["networks"] == 9
+    assert context["adapter"]["driver"] == "iwlwifi" and context["adapter"]["errors"] == 0
+    assert context["computer"]["power"] == "balanced"
+    assert context["computer"]["cpu_load_pct"] == pytest.approx(12, abs=1)
+    assert run_flags.CPU_BUSY not in run.flags
+    # What identifies the person's own network never goes in what can be exported.
+    assert "02:00:00:00:00" not in repr(run.context)
+    assert "surroundings" in [e.get("phase") for e in events]
+    with Database.open(tmp_path / "runs.db") as db:
+        db.scenarios.add(make_scenario(id=run.scenario_id))
+        db.runs.add(bundle)
+        assert db.runs.bundle(run.id, private=True) == bundle
+        assert db.computers.get(bundle.computer.id) == bundle.computer
+
+
+def test_a_busy_processor_is_said() -> None:
+    assert run_flags.CPU_BUSY in measure(SimConfig(cpu_pct=99.0)).run.flags
+
+
+def test_on_a_cable_nobody_scans_the_wifi() -> None:
+    events: list[dict[str, Any]] = []
+    cable = make_scenario(medium=Medium.ETHERNET)
+    bundle = measure(SimConfig(medium=Medium.ETHERNET), scenario=cable, events=events)
+    assert "around" not in bundle.run.context
+    assert "surroundings" not in [e.get("phase") for e in events]
+
+
+def test_a_scene_that_cannot_be_read_never_costs_the_run() -> None:
+    def broken(*_: object) -> Any:
+        raise OSError("nada")
+
+    bundle = measure(computer=broken, router=broken, around=broken, router_mac=lambda _: None)
+    assert bundle.run.status is RunStatus.OK
+    assert bundle.computer is None and bundle.run.computer_id is None
+    assert bundle.run.router_name is None

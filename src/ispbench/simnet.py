@@ -17,8 +17,11 @@ from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from ispbench.domain import Direction, Medium, ThroughputKind, WifiStandard
-from ispbench.netinfo import NetContext, WifiInfo
+from ispbench.domain import Computer, Direction, Medium, ThroughputKind, WifiStandard
+from ispbench.domain.clock import utc_now
+from ispbench.netinfo import Adapter, Around, NetContext, WifiInfo
+from ispbench.netinfo.hardware import CpuTime, Moment, digest
+from ispbench.netinfo.router import Router
 from ispbench.probes import TIMED_OUT, ProbeResult, ReplyKind
 from ispbench.probes.names import LESS_VISITED
 from ispbench.runner.toolkit import Toolkit
@@ -63,6 +66,7 @@ class SimConfig:
             rssi_dbm=-54.0,
             tx_mbps=1729.0,
             rx_mbps=1441.0,
+            streams=2,
             ssid="Rede simulada",
             bssid="02:00:00:00:00:01",
         )
@@ -80,6 +84,19 @@ class SimConfig:
     dns_new_loss: dict[str, float] = field(default_factory=dict)
     cgnat: bool = False
     nat: str = "cone"
+    adapter: Adapter = field(
+        default_factory=lambda: Adapter(
+            key="pci:8086:51f0", maker="Intel", model="Wi-Fi 6E AX211", bus="pci",
+            driver="iwlwifi", firmware="89.0", mtu=1500,
+        )
+    )  # fmt: skip
+    computer: str = "Notebook Simulado 14"
+    """The model; another one is another computer."""
+    router: Router | None = field(default_factory=lambda: Router("Simulada", "AX3000"))
+    router_mac: str = "02:00:00:00:00:02"
+    dns_servers: tuple[str, ...] = (GATEWAY,)
+    around: Around | None = field(default_factory=lambda: Around(9, 1, 3, -71.0))
+    cpu_pct: float = 12.0
     link_mbps: float = 1000.0
     """Negotiated speed of the cable, when the medium is Ethernet."""
 
@@ -280,9 +297,26 @@ class SimNetwork:
             gateway_v4=GATEWAY,
             gateway_v6="fe80::1" if config.ipv6 else None,
             wifi=config.wifi if config.medium is Medium.WIFI else None,
-            dns_servers=(GATEWAY,),
+            adapter=config.adapter,
+            dns_servers=config.dns_servers,
             on_battery=False,
         )
+
+    def computer(self) -> tuple[Computer, Moment]:
+        now = utc_now()
+        return (
+            Computer(
+                id=digest(self.config.computer), maker="Exemplo", model=self.config.computer,
+                form="laptop", cpu="Intel Core Ultra 7 155H", cores=16, memory_gb=16,
+                system="Sistema Simulado 1", created_at=now, updated_at=now,
+            ),
+            Moment(system="Sistema Simulado 1", power="balanced", battery_pct=88,
+                   memory_used_pct=41),
+        )  # fmt: skip
+
+    def cpu_time(self) -> CpuTime:
+        now = time.perf_counter()
+        return CpuTime(now * self.config.cpu_pct / 100, now, now * 0.05, now)
 
     def interface_bytes(self, interface: str | None) -> int | None:
         if interface is None:
@@ -308,6 +342,12 @@ class SimNetwork:
             speed=SimSpeed(self),
             catalog=catalog or builtin_catalog(),
             nat=self.nat,
+            computer=self.computer,
+            router=lambda _: self.config.router,
+            router_mac=lambda address: self.config.router_mac if address else None,
+            around=lambda _: self.config.around,
+            cpu_time=self.cpu_time,
+            interface_errors=lambda _: 0,
         )
 
     async def nat(self) -> str:

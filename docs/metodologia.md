@@ -30,11 +30,12 @@ Uma campanha mede um cenário sozinha, em horários marcados, por alguns dias. �
 
 ## As fases
 
-1. **Preparação.** O app lê o contexto da conexão (cabo ou Wi-Fi, banda, canal e sinal do Wi-Fi, VPN, tráfego de outros programas), descobre o roteador e o primeiro equipamento da operadora pelos primeiros saltos da rota, escolhe o servidor do teste de velocidade e confere se o IPv6 funciona.
+1. **Preparação.** O app lê o contexto da conexão (cabo ou Wi-Fi, banda, canal e sinal do Wi-Fi, VPN, tráfego de outros programas) e [em que condições](#em-que-condições-foi-medido) a medição é feita, descobre o roteador e o primeiro equipamento da operadora pelos primeiros saltos da rota, escolhe o servidor do teste de velocidade e confere se o IPv6 funciona.
 2. **Latência com a rede parada.** Uma sonda por segundo para cada destino.
 3. **Velocidade.** Download e depois upload. Enquanto isso, cinco sondas por segundo vão para o roteador e para a Cloudflare: é a latência sob carga.
 4. **DNS e sites.** Dez consultas de nomes famosos ao DNS em uso e ao da Cloudflare, mais dez de sites menos visitados aos mesmos dois, e cinco aberturas de página (o tempo até o primeiro byte por HTTPS). Veja [Aviso do DNS](#aviso-do-dns).
 5. **Rota.** O caminho até os destinos de referência, salto a salto.
+6. **Redes em volta.** Só no Wi-Fi: o app conta as outras redes e quantas usam o mesmo canal. A busca ocupa a placa de rede por alguns segundos, então fica para o fim, quando tudo já foi medido.
 
 Se você cancelar no meio, o que foi medido até ali fica guardado, marcado como cancelado.
 
@@ -97,10 +98,30 @@ Cada medição leva observações quando algo pode ter afetado o resultado:
 - o computador estava em outro meio (cabo, Wi-Fi) ou em outra banda de Wi-Fi do que o cenário diz;
 - a conexão mudou no meio da medição;
 - o destino limitou o ping;
+- o processador ficou no limite durante o teste de velocidade (90% do computador, ou 95% de um núcleo só com o app): o número pode ser do computador, e não da internet;
 - o teste de velocidade falhou;
 - houve queda.
 
-As observações não apagam nada: aparecem junto dos números para você decidir.
+As observações não apagam nada: aparecem junto dos números para você decidir. Uma medição que não representa a sua conexão pode ser **desconsiderada**: continua no histórico, mas sai das médias, dos veredictos, das comparações e do relatório.
+
+### Em que condições foi medido
+
+Cada medição guarda o cenário em que foi feita, para uma pesquisa futura poder separar o efeito da internet do efeito do equipamento:
+
+| O quê | De onde vem |
+|---|---|
+| **Computador:** fabricante, modelo, tipo, processador, memória, sistema | o próprio sistema (DMI no Linux, Registro no Windows) |
+| **Estado do computador:** tomada ou bateria, modo de energia, memória em uso, uso do processador em repouso e no teste de velocidade | o sistema, durante a medição |
+| **Placa de rede:** modelo, driver, firmware, barramento e, no USB, a velocidade da porta, MTU, pacotes com erro durante a medição | o sistema |
+| **Wi-Fi:** padrão, banda, canal, largura, sinal, velocidade do rádio, antenas em uso, economia de energia, redes em volta | o sistema |
+| **Rede:** roteador, operadora, quem responde o DNS, IPv6, endereço próprio ou dividido (CGNAT) | o roteador (UPnP), o teste de velocidade e a rota |
+
+O que o sistema ou o roteador não informam fica sem registro, nunca adivinhado. Muitos roteadores não dizem o modelo; o app então reconhece a troca pelo endereço físico dele, que só fica neste computador.
+
+- **Filtrar.** O Histórico filtra por computador, placa de rede, tipo de conexão e rede, e a tela Comparar põe lado a lado dois computadores, duas placas ou duas redes.
+- **O que mudou.** O resultado mostra o que está diferente da medição anterior do mesmo cenário.
+- **Mudança de cenário.** Trocar de roteador, computador, placa, rede, operadora ou DNS, passar do cabo ao Wi-Fi, ou mudar o padrão ou a largura do canal faz outra conexão: juntar as duas numa média só não descreve nenhuma. O Início avisa e oferece separar as medições novas em outro cenário. Mudar só de banda ou de canal não conta, porque o Wi-Fi faz isso sozinho.
+- **Mover.** Uma medição passada para outro cenário mantém os números e é conferida de novo contra o cenário que a recebe (cabo ou Wi-Fi, e a banda).
 
 ## Veredictos
 
@@ -175,8 +196,10 @@ A regulamentação da banda larga fixa pede que, das 10h às 22h, a velocidade i
 
 - Tudo fica no seu computador, num banco SQLite na pasta de dados do app. Não há conta nem servidor do ISP Bench.
 - O IP público nunca é gravado.
-- O nome e o identificador da rede Wi-Fi (SSID e BSSID) ficam numa tabela separada e nunca saem do computador: exportar um arquivo `.ispbench`, CSV ou JSON não os leva.
+- O nome e o identificador da rede Wi-Fi (SSID e BSSID) e o endereço físico do roteador ficam numa tabela separada e nunca saem do computador: exportar um arquivo `.ispbench`, CSV ou JSON não os leva.
 - Ao exportar, os primeiros saltos públicos da rota perdem o endereço, porque eles podem apontar a região onde você mora. Os tempos ficam.
+- O computador é reconhecido por um código calculado do identificador do sistema, que não pode ser desfeito. Número de série, MAC da placa e nome na rede não são guardados.
+- O que você apaga fica 30 dias na lixeira e depois some.
 - Um arquivo `.ispbench` recebido de outra pessoa é conferido antes de entrar: um arquivo modificado ou que não seja do ISP Bench é recusado inteiro.
 
 ## Medições da ferramenta antiga

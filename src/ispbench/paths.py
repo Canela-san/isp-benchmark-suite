@@ -9,6 +9,7 @@ package Windows redirects them to the package's private folder, which is removed
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 from platformdirs import PlatformDirs
@@ -44,3 +45,15 @@ def database_path() -> Path:
 def backup_dir() -> Path:
     """Copies of the database taken before each schema migration."""
     return data_dir() / "backups"
+
+
+def system_environment() -> dict[str, str]:
+    """The environment for a program of the system. The packaged app points the loader at its own
+    libraries, and a program started from here must get the system's instead."""
+    environment = dict(os.environ)
+    if getattr(sys, "frozen", False):
+        original = environment.pop("LD_LIBRARY_PATH_ORIG", None)
+        environment.pop("LD_LIBRARY_PATH", None)
+        if original:
+            environment["LD_LIBRARY_PATH"] = original
+    return environment

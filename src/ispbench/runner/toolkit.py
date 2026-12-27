@@ -9,7 +9,10 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-from ispbench.netinfo import NetContext
+from ispbench.domain import Computer
+from ispbench.netinfo import Around, NetContext
+from ispbench.netinfo.hardware import CpuTime, Moment
+from ispbench.netinfo.router import Router
 from ispbench.probes import IcmpBackend, IcmpUnavailableError, ProbeResult, system_icmp
 from ispbench.targets import PUBLIC_DNS, Catalog, builtin_catalog
 from ispbench.throughput import ThroughputProvider
@@ -41,6 +44,14 @@ class Toolkit:
     nat: NatCheck | None = None
     resolve_public: Resolver | None = None
     """The same question to a public DNS, for when the system's leaves it without an answer."""
+    computer: Callable[[], tuple[Computer, Moment]] | None = None
+    router: Callable[[str], Router | None] | None = None
+    """``(gateway address)``: which router it is, if it says."""
+    router_mac: Callable[[str | None], str | None] | None = None
+    around: Callable[[NetContext], Around | None] | None = None
+    """How crowded the Wi-Fi is. It scans, so it is only asked when nothing is being measured."""
+    cpu_time: Callable[[], CpuTime] | None = None
+    interface_errors: Callable[[str | None], int | None] | None = None
 
 
 def speed_provider(name: str) -> ThroughputProvider | None:
@@ -59,6 +70,8 @@ def speed_provider(name: str) -> ThroughputProvider | None:
 
 def system_toolkit(*, provider: str = "cloudflare") -> Toolkit:
     from ispbench import netinfo
+    from ispbench.netinfo import hardware
+    from ispbench.netinfo.router import find_router
     from ispbench.probes import net
 
     try:
@@ -100,4 +113,10 @@ def system_toolkit(*, provider: str = "cloudflare") -> Toolkit:
         catalog=builtin_catalog(),
         nat=nat,
         resolve_public=resolve_public,
+        computer=hardware.read_computer,
+        router=find_router,
+        router_mac=netinfo.neighbor_mac,
+        around=netinfo.look_around,
+        cpu_time=hardware.cpu_time,
+        interface_errors=hardware.interface_errors,
     )

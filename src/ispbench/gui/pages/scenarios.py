@@ -166,6 +166,16 @@ class ScenariosPage(Page):
         self.ctx.data_changed.emit()
         self.refresh()
 
+    def _nothing_but_trash(self, scenario: Scenario) -> str:
+        thrown = self.ctx.db.runs.trash_count(scenario.id)
+        if not thrown:
+            return tr("O cenário ainda não tem medições.")
+        return trn(
+            "O cenário não tem medições, mas há {n} dele na lixeira, que também some.",
+            "O cenário não tem medições, mas há {n} dele na lixeira, que também somem.",
+            thrown,
+        ).format(n=thrown)
+
     def delete(self, scenario: Scenario, runs: int) -> None:
         if self.ctx.measuring():
             dialogs.inform(
@@ -191,7 +201,7 @@ class ScenariosPage(Page):
             ok = dialogs.confirm(
                 self,
                 tr("Excluir “{title}”?").format(title=scenario.title),
-                tr("O cenário ainda não tem medições."),
+                self._nothing_but_trash(scenario),
                 tr("Excluir"),
                 destructive=True,
             )

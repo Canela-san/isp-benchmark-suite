@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLineEdit,
+    QMenu,
     QPlainTextEdit,
     QTableWidget,
     QTableWidgetItem,
@@ -25,7 +26,6 @@ from ispbench.analysis.dns_advice import dns_advice
 from ispbench.analysis.metrics import REFERENCES, RunMetrics, run_metrics
 from ispbench.domain import (
     Direction,
-    Medium,
     Phase,
     ProbeKind,
     Profile,
@@ -35,7 +35,8 @@ from ispbench.domain import (
     Scenario,
 )
 from ispbench.domain import flags as run_flags
-from ispbench.gui import charts, dialogs
+from ispbench.environment import GROUP_TITLES, Change, changes, scene
+from ispbench.gui import charts, dialogs, library
 from ispbench.gui.context import AppContext
 from ispbench.gui.dns_help import notice_card
 from ispbench.gui.pages.lan import lan_sentence
@@ -47,14 +48,15 @@ from ispbench.gui.widgets import (
     column,
     grid,
     header,
+    hline,
     label,
     level_badge,
     link,
+    more,
     row,
 )
 from ispbench.i18n import N_, tr
-from ispbench.labels import medium_text
-from ispbench.services import band_text, plan_share, run_verdicts, signal_word, summary_parts
+from ispbench.services import plan_share, run_verdicts, summary_parts
 
 STATUS_PILLS = {
     RunStatus.PARTIAL: N_("Concluída em parte"),
@@ -96,7 +98,8 @@ class RunPage(Page):
     test_again = Signal(str)
     compare_dns = Signal()
     back = Signal()
-    deleted = Signal()
+    deleted = Signal(str)
+    """This run went to the trash; its id, to offer the way back."""
 
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
@@ -104,6 +107,8 @@ class RunPage(Page):
         self.run_id: str | None = None
         self.scenario: Scenario | None = None
         self.mode = "result"
+        self.title_edit = QLineEdit()
+        self.notes_edit = QPlainTextEdit()
 
     def show_run(self, run_id: str, mode: str = "result") -> bool:
         """``mode``: ``result``, ``diagnosis`` or ``detail``. False if the run is gone."""
@@ -125,6 +130,8 @@ class RunPage(Page):
         found = diagnose(bundle, metrics, plan_down_mbps=plan)
 
         self.add(self._top(bundle, scenario, metrics))
+        if bundle.run.ignored:
+            self.add(self._ignored())
         if bundle.run.profile is Profile.LAN:
             self.add(label(lan_sentence(metrics), "h2"))
             self.add(self._lan_tiles(metrics))
@@ -153,7 +160,7 @@ class RunPage(Page):
         route = self._route(bundle)
         if route is not None:
             self.add(route)
-        self.add(self._context(bundle))
+        self.add(self._scene(bundle))
         self.add(self._notes(bundle))
         self.body.addStretch(1)
         self.verticalScrollBar().setValue(0)
@@ -173,7 +180,7 @@ class RunPage(Page):
         subtitle = " · ".join(
             part for part in (scenario.title if scenario else "", when, profile) if part
         )
-        actions = []
+        actions: list[QWidget] = []
         if self.mode == "detail":
             actions.append(
                 button(
@@ -193,12 +200,64 @@ class RunPage(Page):
                 "diagnosis" if self.mode == "diagnosis" else "test"
             ),
         )
+        menu = QMenu()
+        menu.addAction(tr("Mover para outro cenário…"), self._move)
+        menu.addAction(
+            tr("Voltar a considerar") if run.ignored else tr("Desconsiderar"),
+            partial(self._set_ignored, not run.ignored),
+        )
+        remove = button("", "danger", icon_name="trash-2", tokens=t, on_click=self._discard)
+        remove.setAccessibleName(tr("Apagar medição"))
+        remove.setToolTip(tr("Apagar medição. Vai para a lixeira; dá para desfazer."))
+        others = more(menu, tr("Mais ações para esta medição"), t)
+        remove.setFixedSize(44, others.sizeHint().height())
+        actions += [remove, others]
         actions.append(again)
         layout = header(title, subtitle, *actions)
         if run.status in STATUS_PILLS:
             pill = label(tr(STATUS_PILLS[run.status]), "pill-accent", wrap=False)
             layout.insertWidget(1, pill, 0, Qt.AlignmentFlag.AlignVCenter)
         return layout
+
+    def _ignored(self) -> QFrame:
+        """Said at the top: otherwise the averages elsewhere seem to have lost a run."""
+        bar = QFrame()
+        bar.setProperty("role", "noticeBar")
+        line = row(
+            label(tr("Desconsiderada: não entra nas médias, nos veredictos nem nas comparações.")),
+        )
+        line.setContentsMargins(16, 10, 10, 10)
+        line.addWidget(
+            button(
+                tr("Voltar a considerar"),
+                on_click=partial(self._set_ignored, False),
+            )
+        )
+        line.setStretch(0, 1)
+        bar.setLayout(line)
+        return bar
+
+    def _again(self) -> None:
+        """Show the run as it is now, without losing a note still being written."""
+        title, notes = self.title_edit.text(), self.notes_edit.toPlainText()
+        self.refresh()
+        self.title_edit.setText(title)
+        self.notes_edit.setPlainText(notes)
+
+    def _set_ignored(self, ignored: bool) -> None:
+        if self.run_id is not None:
+            library.set_ignored(self.ctx, [self.run_id], ignored)
+            self._again()
+
+    def _move(self) -> None:
+        if self.run_id is not None and library.move(self.ctx, self, [self.run_id]) is not None:
+            self._again()
+
+    def _discard(self) -> None:
+        if self.run_id is not None:
+            run_id = self.run_id
+            library.discard(self.ctx, [run_id])
+            self.deleted.emit(run_id)
 
     def _diagnosis(self, found: Diagnosis) -> QWidget:
         t = self.ctx.tokens
@@ -558,54 +617,70 @@ class RunPage(Page):
         )
         return card
 
-    def _context(self, bundle: RunBundle) -> Card:
+    def _scene(self, bundle: RunBundle) -> Card:
+        """With what and where it was measured, and what is different from the time before."""
         run = bundle.run
-        card = Card(role="quiet")
-        card.add(label(tr("Contexto"), "label"))
-        parts = [medium_text(run.iface_kind or Medium.OTHER, run.wifi_standard)]
-        if run.iface_kind is Medium.WIFI:
-            if run.wifi_freq_mhz:
-                parts.append(band_text(band_of(run.wifi_freq_mhz)))
-            if run.wifi_channel:
-                parts.append(tr("canal {n}").format(n=run.wifi_channel))
-            if run.wifi_width_mhz:
-                parts.append(f"{run.wifi_width_mhz} MHz")
-            if run.wifi_rssi_dbm is not None:
-                parts.append(
-                    tr("sinal {dbm} dBm ({word})").format(
-                        dbm=textfmt.number(run.wifi_rssi_dbm, 0),
-                        word=signal_word(run.wifi_rssi_dbm),
-                    )
-                )
-        elif run.link_mbps:
-            parts.append(
-                tr("{speed} negociados com o roteador").format(speed=textfmt.mbps(run.link_mbps))
-            )
+        db = self.ctx.db
+        card = Card()
+        card.add(label(tr("Em que condições foi medido"), "h3"))
+        previous = db.runs.previous(run)
+        ids = [run.id] + ([previous] if previous else [])
+        private = db.runs.private(ids)
+        facts = scene(bundle, private.get(run.id))
+        before = db.runs.bundle(previous, samples=False) if previous else None
+        if before is not None:
+            found = changes(scene(before, private.get(before.run.id)), facts)
+            if found:
+                card.add(self._changes(found))
+        columns = grid(3, 28)
+        for index, (group, title) in enumerate(GROUP_TITLES.items()):
+            block = QVBoxLayout()
+            block.setSpacing(8)
+            block.addWidget(label(tr(title), "label"))
+            mine = [f for f in facts if f.group is group and f.listed]
+            for fact in mine:
+                cell = column(label(fact.label, "small"), label(fact.text, selectable=True))
+                cell.setSpacing(0)
+                block.addLayout(cell)
+            if not mine:
+                block.addWidget(label(tr("Sem registro nesta medição."), "small"))
+            block.addStretch(1)
+            columns.addLayout(block, 0, index)
+        card.add(columns)
+        technical = []
         used = next((x for x in bundle.throughput if x.server_name), None)
         if used is not None:
             provider = tr(PROVIDER_NAMES.get(used.provider, used.provider))
             place = f" ({used.server_location})" if used.server_location else ""
-            parts.append(tr("velocidade medida por {name}").format(name=provider + place))
+            technical.append(tr("velocidade medida por {name}").format(name=provider + place))
+            if used.server_id and used.server_id != used.server_location:
+                technical.append(tr("servidor {name}").format(name=used.server_id))
         if run.context.get("simulated"):
-            parts.append(tr("rede simulada"))
-        card.add(label(" · ".join(p for p in parts if p), selectable=True))
-        technical = [tr("ID da medição: {id}").format(id=run.id)]
-        if used is not None and used.server_id and used.server_id != used.server_location:
-            technical.append(tr("servidor {name}").format(name=used.server_id))
-        if run.os:
-            technical.append(run.os)
+            technical.append(tr("rede simulada"))
+        technical.append(tr("ID da medição: {id}").format(id=run.id))
+        card.add(hline())
         card.add(label(" · ".join(technical), "small", selectable=True))
         return card
+
+    def _changes(self, found: list[Change]) -> QFrame:
+        box = QFrame()
+        box.setProperty("role", "quiet")
+        lines = column(label(tr("O que mudou desde a medição anterior"), "label"), spacing=4)
+        lines.setContentsMargins(16, 12, 16, 12)
+        for change in found:
+            lines.addWidget(label(change.sentence))
+        box.setLayout(lines)
+        return box
 
     def _notes(self, bundle: RunBundle) -> Card:
         t = self.ctx.tokens
         run = bundle.run
         card = Card()
         card.add(label(tr("Título e notas"), "h3"))
-        title = QLineEdit(run.title or "")
+        title = self.title_edit = QLineEdit(run.title or "")
         title.setPlaceholderText(tr("Ex.: Depois de trocar o roteador"))
         title.setAccessibleName(tr("Título da medição"))
-        notes = QPlainTextEdit(run.notes)
+        notes = self.notes_edit = QPlainTextEdit(run.notes)
         notes.setPlaceholderText(tr("O que estava acontecendo? Alguém assistindo vídeo, chuva…"))
         notes.setAccessibleName(tr("Notas da medição"))
         notes.setFixedHeight(80)
@@ -616,21 +691,6 @@ class RunPage(Page):
             saved.setText(tr("Salvo."))
             self.ctx.data_changed.emit()
 
-        def remove() -> None:
-            if dialogs.confirm(
-                self,
-                tr("Apagar esta medição?"),
-                tr(
-                    "Os números desta medição saem do histórico e das comparações. Não dá para "
-                    "desfazer."
-                ),
-                tr("Apagar"),
-                destructive=True,
-            ):
-                self.ctx.db.runs.delete(run.id)
-                self.ctx.data_changed.emit()
-                self.deleted.emit()
-
         card.add(title)
         card.add(notes)
         card.add(
@@ -638,13 +698,13 @@ class RunPage(Page):
                 button(tr("Salvar"), on_click=save),
                 saved,
                 None,
-                button(tr("Apagar medição"), "danger", on_click=remove, tokens=t),
+                button(
+                    tr("Apagar medição"),
+                    "danger",
+                    icon_name="trash-2",
+                    on_click=self._discard,
+                    tokens=t,
+                ),
             )
         )
         return card
-
-
-def band_of(freq_mhz: int) -> float:
-    if freq_mhz < 3000:
-        return 2.4
-    return 5.0 if freq_mhz < 5925 else 6.0

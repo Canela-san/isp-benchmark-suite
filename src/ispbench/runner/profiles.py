@@ -47,7 +47,8 @@ class ProfileSpec:
         speed = 2 * (self.speed_s or 0) * (2 if self.speed_at_end else 1)
         dns = self.dns_queries * self.dns_interval_s if self.dns else 0
         route = (2 if self.route_at_start else 1) * 4 if self.route else 0
-        return 6 + self.idle_s + speed + dns + route
+        around = 5  # only on Wi-Fi, but the profile does not know that
+        return 6 + self.idle_s + speed + dns + route + around
 
     def scaled(self, factor: float) -> ProfileSpec:
         """The same profile with every duration multiplied by ``factor`` (tests and demos)."""

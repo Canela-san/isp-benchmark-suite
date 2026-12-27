@@ -48,6 +48,7 @@ PHASE_LABELS = {
     "upload": "Upload",
     "dns": "DNS e páginas",
     "route": "Rota",
+    "surroundings": "Redes em volta",
 }
 PROFILE_LABELS = {
     Profile.QUICK: "Rápido",

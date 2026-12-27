@@ -3,7 +3,6 @@ the place of the internet."""
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import replace
 from typing import Any
 
@@ -22,9 +21,7 @@ class LanRunner(Runner):
 
     async def _prepare(self) -> None:
         kit = self.kit
-        context = await asyncio.to_thread(kit.context)
-        self._ctx_start = context
-        self._emit("context", **context.public())
+        context = await self._read_scene()
         await self._prepare_server()
         partner = SeriesPlan(PARTNER, "", ProbeKind.ECHO)
         plans = [partner]

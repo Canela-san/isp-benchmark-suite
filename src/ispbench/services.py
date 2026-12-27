@@ -20,9 +20,11 @@ from ispbench.analysis.verdicts import Level, Verdict, builtin_thresholds, verdi
 from ispbench.domain import Medium, Profile, Run, RunBundle, Scenario, WifiStandard
 from ispbench.domain import flags as run_flags
 from ispbench.domain.clock import format_utc, parse_utc
-from ispbench.i18n import N_, tr
+from ispbench.environment import Change, Scene, band_text, changes, scene, signal_word
+from ispbench.i18n import tr
 from ispbench.labels import STANDARD_LABELS
 from ispbench.netinfo import NetContext
+from ispbench.netinfo.wifi import band_of
 from ispbench.storage import Database
 from ispbench.targets import DNS_SYSTEM_NEW
 
@@ -59,12 +61,20 @@ def measured(
     days: float | None = None,
     limit: int | None = None,
     lan: bool = False,
+    ignored: bool = False,
 ) -> list[Measured]:
     """Runs newest first, with their metrics. Without samples: summaries are enough here.
-    ``lan`` includes the tests against a partner computer, which say nothing about the internet."""
+    ``lan`` includes the tests against a partner computer, which say nothing about the internet;
+    ``ignored``, the runs the person set aside, which count for nothing but stay in the history."""
     since = format_utc(datetime.now(UTC) - timedelta(days=days)) if days else None
     skip = () if lan else (Profile.LAN,)
-    runs = db.runs.select(scenario_id=scenario_id, since=since, limit=limit, skip=skip)
+    runs = db.runs.select(
+        scenario_id=scenario_id, since=since, limit=limit, skip=skip, ignored=ignored
+    )
+    return _summarized(db, runs)
+
+
+def _summarized(db: Database, runs: Sequence[Run]) -> list[Measured]:
     # What was measured never changes once saved (only the title and the notes do), so each run is
     # read and summarized once, however many times the screens refresh.
     known = db.summaries
@@ -76,6 +86,76 @@ def measured(
         if entry is not None:
             found.append(Measured(run, entry[1], replace(entry[0], run=run)))
     return found
+
+
+TRASH_DAYS = 30
+
+
+@dataclass(frozen=True, slots=True)
+class Discarded:
+    item: Measured
+    since: datetime
+
+
+def trash(db: Database) -> list[Discarded]:
+    """What can still come back, the last thrown away first."""
+    found = db.runs.trash()
+    since = {run.id: parse_utc(at) for run, at in found}
+    return [Discarded(m, since[m.run.id]) for m in _summarized(db, [run for run, _ in found])]
+
+
+def empty_old_trash(db: Database, days: int = TRASH_DAYS) -> int:
+    """Delete for good what has been in the trash for longer than that."""
+    return db.runs.purge(before=format_utc(datetime.now(UTC) - timedelta(days=days)))
+
+
+def move_runs(db: Database, run_ids: Sequence[str], scenario: Scenario) -> int:
+    """Put runs in another scenario. The marks that compare a run with what its scenario declares
+    ("this was 5 GHz, not 6") are made again for the new one. Returns how many moved."""
+    declared = {run_flags.BAND_MISMATCH, run_flags.MEDIUM_MISMATCH}
+    marks = {}
+    for run_id in run_ids:
+        run = db.runs.get(run_id)
+        if run is None or run.scenario_id == scenario.id:
+            continue
+        found = run_flags.mismatches(scenario, run.iface_kind, band_of(run.wifi_freq_mhz))
+        marks[run_id] = sorted((set(run.flags) - declared) | found)
+    db.runs.move(marks, scenario.id)
+    for run_id in marks:
+        db.summaries.pop(run_id, None)
+    return len(marks)
+
+
+def scenes(db: Database, runs: Sequence[Run]) -> Scene:
+    return Scene(
+        computers={c.id: c for c in db.computers.list()},
+        private=db.runs.private([r.id for r in runs]),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class NewScene:
+    """The runs of a scenario since something about the connection changed."""
+
+    runs: tuple[Measured, ...]
+    changes: tuple[Change, ...]
+
+    @property
+    def first(self) -> Measured:
+        return self.runs[-1]
+
+
+def new_scene(db: Database, items: Sequence[Measured]) -> NewScene | None:
+    """Whether the last runs of a scenario (newest first) measure something else than the ones
+    before them: another router, another computer. Mixed in one scenario, they average two
+    connections into one that does not exist."""
+    private = db.runs.private([m.run.id for m in items])
+    facts = [scene(m.bundle, private.get(m.run.id)) for m in items]
+    for index in range(len(items) - 1):
+        found = [c for c in changes(facts[index + 1], facts[index]) if c.another_scene]
+        if found:
+            return NewScene(tuple(items[: index + 1]), tuple(found))
+    return None
 
 
 def run_verdicts(metrics: Sequence[RunMetrics], bundles: Sequence[RunBundle] = ()) -> list[Verdict]:
@@ -231,27 +311,6 @@ def week_cells(
 
 # --- the connection now -----------------------------------------------------------------------
 
-SIGNAL_WORDS = (
-    (-55.0, N_("excelente")),
-    (-67.0, N_("bom")),
-    (-75.0, N_("fraco")),
-)
-
-
-def signal_word(rssi_dbm: float | None) -> str | None:
-    if rssi_dbm is None:
-        return None
-    for limit, word in SIGNAL_WORDS:
-        if rssi_dbm >= limit:
-            return tr(word)
-    return tr("muito fraco")
-
-
-def band_text(band_ghz: float | None) -> str:
-    if band_ghz is None:
-        return ""
-    return f"{textfmt.number(band_ghz, 1 if band_ghz % 1 else 0)} GHz"
-
 
 def connection_sentence(context: NetContext) -> str:
     """``Você está no Wi-Fi 6 (5 GHz), sinal bom.`` or ``Você está no cabo, a 1.000 Mbps.``"""
@@ -310,20 +369,27 @@ def suggest_title(
 
 __all__ = [
     "Day",
+    "Discarded",
     "DnsNotice",
     "Measured",
+    "NewScene",
     "ScenarioInfo",
     "band_text",
     "connection_sentence",
     "daily",
     "dns_notice",
+    "empty_old_trash",
     "measured",
+    "move_runs",
     "nat_type",
+    "new_scene",
     "plan_share",
     "run_verdicts",
     "scenario_infos",
+    "scenes",
     "signal_word",
     "suggest_title",
     "summary_sentence",
+    "trash",
     "week_cells",
 ]

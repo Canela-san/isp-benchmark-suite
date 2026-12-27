@@ -21,7 +21,8 @@ from ispbench.domain import (
 from ispbench.storage import Database, SchemaTooNewError, connect
 from ispbench.storage import migrations as migrations_module
 from ispbench.storage.migrations import Migration
-from tests.factories import make_run, make_scenario
+from ispbench.storage.repositories import ScenarioRepository
+from tests.factories import add_old_run, make_run, make_scenario
 
 
 def _tables(conn: sqlite3.Connection) -> set[str]:
@@ -30,11 +31,11 @@ def _tables(conn: sqlite3.Connection) -> set[str]:
 
 
 def test_new_database_has_the_whole_schema(db: Database) -> None:
-    assert db.schema_version == migrations_module.latest_version() == 2
+    assert db.schema_version == migrations_module.latest_version() == 3
     assert {
         "scenario", "campaign", "campaign_skip", "run", "run_private", "target", "latency_series",
         "latency_sample", "throughput_test", "throughput_sample", "route_trace", "route_hop",
-        "run_event",
+        "run_event", "computer",
     } <= _tables(db.conn)  # fmt: skip
     assert db.migration.from_version == 0
     assert db.migration.backup is None
@@ -89,6 +90,24 @@ def test_existing_database_is_backed_up_before_migrating(
         assert copy.execute("SELECT title FROM scenario").fetchone()[0] == "Antes da migração"
     finally:
         copy.close()
+
+
+@pytest.mark.parametrize("version", [1, 2], ids=["0.2", "0.3"])
+def test_the_measurements_of_older_versions_stay(tmp_path: Path, version: int) -> None:
+    path = tmp_path / "x.db"
+    scenario = make_scenario()
+    run = make_run(scenario.id)
+    conn = connect(path)
+    migrations_module.migrate(conn, backup_dir=None, up_to=version)
+    ScenarioRepository(conn).add(scenario)
+    add_old_run(conn, run)
+    conn.close()
+    with Database.open(path) as db:
+        assert db.migration.from_version == version
+        assert db.migration.backup is not None
+        assert db.runs.select() == [run]  # neither set aside nor in the trash
+        assert db.runs.trash_count() == 0
+        assert not db.conn.execute("PRAGMA foreign_key_check").fetchall()
 
 
 def test_failed_migration_leaves_the_database_untouched(

@@ -11,11 +11,19 @@ import ctypes
 import socket
 import struct
 import sys
+import time
 from ctypes import wintypes
 
 from ispbench.domain import Medium
 from ispbench.netinfo import NetContext, is_vpn_name
-from ispbench.netinfo.wifi import WifiInfo, channel_of, freq_of, standard_from_windows_phy
+from ispbench.netinfo.wifi import (
+    Around,
+    WifiInfo,
+    channel_of,
+    crowding,
+    freq_of,
+    standard_from_windows_phy,
+)
 
 # Imported only on Windows (netinfo.collect); the assert also makes mypy skip this file elsewhere.
 assert sys.platform == "win32"  # noqa: S101
@@ -126,6 +134,8 @@ class _Adapter:
         self.gateways = _items(raw.FirstGatewayAddress)
         self.dns = _items(raw.FirstDnsServerAddress)
         self.metric = int(raw.Ipv4Metric)
+        self.guid = (raw.AdapterName or b"").decode("ascii", "replace")
+        self.mtu = int(raw.Mtu)
 
     @property
     def is_vpn(self) -> bool:
@@ -280,6 +290,9 @@ class WLAN_BSS_LIST(ctypes.Structure):  # noqa: N801 - Windows name
 _OPCODE_CURRENT_CONNECTION = 7
 _OPCODE_CHANNEL_NUMBER = 8
 _WLAN_CONNECTED = 1
+_BSS_TYPE_ANY = 3
+SCAN_SECONDS = 4.0
+"""Windows gives a scan this long to end."""
 
 
 def _mac(raw: ctypes.Array[ctypes.c_ubyte]) -> str:
@@ -424,7 +437,74 @@ def _bss_signal(
     return None, None
 
 
+def look_around_windows(wifi: WifiInfo) -> Around | None:
+    """Scan, wait for the card to listen to every channel, and count. Needs the Location
+    permission, like the signal does."""
+    if wifi.freq_mhz is None:
+        return None
+    try:
+        wlan = ctypes.WinDLL("wlanapi")
+    except OSError:
+        return None
+    handle = wintypes.HANDLE()
+    negotiated = wintypes.DWORD()
+    if wlan.WlanOpenHandle(2, None, ctypes.byref(negotiated), ctypes.byref(handle)) != 0:
+        return None
+    try:
+        guid = _connected_interface(wlan, handle)
+        if guid is None:
+            return None
+        if wlan.WlanScan(handle, ctypes.byref(guid), None, None, None) == 0:
+            time.sleep(SCAN_SECONDS)
+        others = _in_sight(wlan, handle, guid, wifi.bssid)
+    finally:
+        wlan.WlanCloseHandle(handle, None)
+    return None if others is None else crowding(others, wifi.freq_mhz, wifi.width_mhz)
+
+
+def _connected_interface(wlan: ctypes.WinDLL, handle: wintypes.HANDLE) -> GUID | None:
+    interfaces = ctypes.POINTER(WLAN_INTERFACE_INFO_LIST)()
+    if wlan.WlanEnumInterfaces(handle, None, ctypes.byref(interfaces)) != 0:
+        return None
+    try:
+        array = ctypes.cast(
+            ctypes.byref(interfaces.contents.InterfaceInfo),
+            ctypes.POINTER(WLAN_INTERFACE_INFO * interfaces.contents.dwNumberOfItems),
+        ).contents
+        chosen = next((i for i in array if i.isState == _WLAN_CONNECTED), None)
+        return None if chosen is None else GUID.from_buffer_copy(chosen.InterfaceGuid)
+    finally:
+        wlan.WlanFreeMemory(interfaces)
+
+
+def _in_sight(
+    wlan: ctypes.WinDLL, handle: wintypes.HANDLE, guid: GUID, own: str | None
+) -> list[tuple[int, float]] | None:
+    """Frequency (MHz) and signal (dBm) of every access point but our own."""
+    entries = ctypes.POINTER(WLAN_BSS_LIST)()
+    result = wlan.WlanGetNetworkBssList(
+        handle, ctypes.byref(guid), None, _BSS_TYPE_ANY, wintypes.BOOL(False), None,
+        ctypes.byref(entries),
+    )  # fmt: skip
+    if result != 0 or not entries:
+        return None
+    try:
+        array = ctypes.cast(
+            ctypes.byref(entries.contents.wlanBssEntries),
+            ctypes.POINTER(WLAN_BSS_ENTRY * entries.contents.dwNumberOfItems),
+        ).contents
+        return [
+            (round(e.ulChCenterFrequency / 1000), float(e.lRssi))
+            for e in array
+            if _mac(e.dot11Bssid) != own
+        ]
+    finally:
+        wlan.WlanFreeMemory(entries)
+
+
 def collect_windows(os_name: str) -> NetContext:
+    from ispbench.netinfo.hardware_windows import adapter_info
+
     problems: list[str] = []
     try:
         adapters = [a for a in _adapters() if a.up]
@@ -453,6 +533,7 @@ def collect_windows(os_name: str) -> NetContext:
         vpn=vpn,
         vpn_interface=best.name if vpn and best else None,
         wifi=wifi,
+        adapter=adapter_info(chosen.guid, chosen.description, chosen.mtu),
         dns_servers=tuple(chosen.dns),
         problems=tuple(problems),
     )

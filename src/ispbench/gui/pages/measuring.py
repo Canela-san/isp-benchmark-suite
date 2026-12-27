@@ -25,9 +25,9 @@ STEPS = {
     "upload": N_("Upload"),
     "dns": N_("DNS"),
     "route": N_("Rota"),
+    "surroundings": N_("Redes em volta"),
 }
-PHASE_TO_STEP = {"prepare": "prepare", "idle": "idle", "stability": "idle", "download": "download",
-                 "upload": "upload", "dns": "dns", "route": "route"}  # fmt: skip
+PHASE_TO_STEP = {**{step: step for step in STEPS}, "stability": "idle"}
 STATUS_TEXT = {
     "ok": N_("concluída"),
     "partial": N_("concluída em parte"),
@@ -59,6 +59,7 @@ class MeasuringPage(Page):
         self._lost = 0
         self._run_id: str | None = None
         self._status: str | None = None
+        self._on_wifi = False
         self._timer = QTimer(self)
         self._timer.setInterval(250)
         self._timer.timeout.connect(self._tick)
@@ -153,6 +154,7 @@ class MeasuringPage(Page):
         self._lost = 0
         self._run_id = None
         self._status = None
+        self._on_wifi = False
         self.kicker.setText(
             tr("Descobrindo o que está lento") if purpose == "diagnosis" else tr("Medindo")
         )
@@ -187,6 +189,8 @@ class MeasuringPage(Page):
         steps = ["prepare", "idle", "download", "upload", "dns"]
         if getattr(self, "profile", Profile.QUICK) is not Profile.QUICK:
             steps.append("route")
+        if self._on_wifi:
+            steps.append("surroundings")
         return steps
 
     def _render_steps(self) -> None:
@@ -272,9 +276,10 @@ class MeasuringPage(Page):
             "upload": tr("Upload agora"),
             "dns": tr("Tempo de resposta do DNS agora"),
             "route": tr("Traçando o caminho até a internet…"),
+            "surroundings": tr("Contando as redes Wi-Fi em volta…"),
         }
         self.caption.setText(captions.get(phase, ""))
-        if phase in ("download", "upload", "dns", "route"):
+        if phase in ("download", "upload", "dns", "route", "surroundings"):
             self.value.setText("—")
         if phase in ("download", "upload"):
             self._chart_speed(phase)
@@ -319,6 +324,8 @@ class MeasuringPage(Page):
     def _show_context(self, event: dict[str, Any]) -> None:
         wifi = event.get("wifi")
         if isinstance(wifi, dict):
+            self._on_wifi = True
+            self._render_steps()
             parts = []
             standard = wifi.get("standard")
             parts.append(STANDARD_LABELS[WifiStandard(standard)] if standard else tr("Wi-Fi"))

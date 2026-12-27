@@ -6,14 +6,19 @@ O ISP Bench mede a sua internet no seu computador, para você. Não há conta, n
 
 - Os números de cada medição, a data e a hora.
 - O tipo de conexão: cabo ou Wi-Fi, padrão, banda, canal e força do sinal, e se havia uma VPN.
+- O computador que mediu: fabricante, modelo, processador, memória e sistema, e o nome que você der a ele. Um código, calculado a partir do identificador do sistema, serve para reconhecer o mesmo computador depois; dele não dá para voltar ao identificador.
+- O estado do computador na hora: tomada ou bateria, modo de energia e uso do processador.
+- A placa de rede: modelo, driver e firmware. E o fabricante e o modelo do roteador, quando ele informa.
+- Quantas redes Wi-Fi havia em volta e quantas dividiam o canal. Só a contagem: os nomes delas não são lidos.
 - O nome da operadora, como a internet a identifica, e os endereços dos equipamentos do caminho.
 - O que você escreve: cenários, títulos, notas e campanhas.
-- O nome e o endereço da rede Wi-Fi, numa tabela à parte. Servem para uma campanha saber se o computador está na rede certa.
+- O nome e o endereço da rede Wi-Fi e o endereço físico (MAC) do roteador, numa tabela à parte. Servem para uma campanha saber se o computador está na rede certa e para o app perceber que o roteador foi trocado.
 
 ## O que nunca é guardado
 
 - O seu endereço IP público.
 - A sua localização. No Windows 11, ler o sinal do Wi-Fi exige a permissão de Localização, porque o sistema juntou as duas coisas; o app não pede nem lê a sua posição.
+- O número de série, o endereço MAC da placa e o nome do computador na rede.
 - O nome e o endereço do computador parceiro de um teste da rede local.
 
 ## O que sai do computador
@@ -22,6 +27,7 @@ O ISP Bench mede a sua internet no seu computador, para você. Não há conta, n
 |---|---|---|
 | Em cada medição | Cloudflare, Google, Quad9, NIC.br, Amazon e Steam | sondas que só medem o tempo de resposta. Como em qualquer site, eles veem o seu IP |
 | Em cada medição | o DNS que você usa e o da Cloudflare | o nome de alguns sites famosos e de 10 sorteados de uma lista fixa do app. Nunca os sites que você visita |
+| Em cada medição | o seu roteador | uma pergunta sobre a marca e o modelo dele, que não sai da sua casa |
 | No teste de velocidade | Cloudflare | dados aleatórios |
 | No teste de velocidade do M-Lab, só se você aceitar antes | M-Lab | dados aleatórios. **O M-Lab publica cada resultado com o IP de quem testou** |
 | Ao saber o tipo de NAT | servidores STUN públicos | uma pergunta sem conteúdo |
@@ -30,11 +36,13 @@ O ISP Bench mede a sua internet no seu computador, para você. Não há conta, n
 
 ## O que vai numa exportação
 
-Um arquivo `.ispbench`, CSV ou JSON leva os cenários e as medições. **Nunca leva o nome da rede Wi-Fi.** Os endereços dos primeiros equipamentos públicos do caminho, que podem indicar a sua região, são removidos. Você decide se os títulos e as notas vão junto. Nada é enviado a lugar nenhum: o arquivo fica onde você salvar.
+Um arquivo `.ispbench`, CSV ou JSON leva os cenários e as medições. Os modelos do computador, da placa e do roteador vão junto. **O nome da rede Wi-Fi e o MAC do roteador nunca vão.** Os endereços dos primeiros equipamentos públicos do caminho, que podem indicar a sua região, são removidos. Você decide se os títulos, as notas e o nome que deu ao computador vão junto. O que está na lixeira não vai. Nada é enviado a lugar nenhum: o arquivo fica onde você salvar.
 
 ## Como apagar
 
-Em **Configurações > Privacidade**, "Apagar todos os meus dados" remove cenários, medições, campanhas e as cópias de segurança do banco, e tira os agendamentos do sistema. Desinstalar o app não apaga as medições.
+Uma medição: no **Histórico**, marque a caixa e clique em **Apagar**. Ela fica 30 dias na lixeira, de onde dá para restaurar ou apagar de vez, e depois some sozinha.
+
+Tudo: em **Configurações > Privacidade**, "Apagar todos os meus dados" remove cenários, medições, campanhas e as cópias de segurança do banco, e tira os agendamentos do sistema. Desinstalar o app não apaga as medições.
 
 ## Dúvidas
 

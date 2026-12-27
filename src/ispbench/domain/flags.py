@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Final
 
+from ispbench.domain.enums import Medium
+from ispbench.domain.models import Scenario
 from ispbench.i18n import N_, tr
 
 # --- runs -----------------------------------------------------------------------------------------
@@ -19,6 +21,7 @@ MEDIUM_MISMATCH: Final = "medium_mismatch"
 ICMP_UNAVAILABLE: Final = "icmp_unavailable"
 OUTAGE: Final = "outage"
 VPN: Final = "vpn"
+CPU_BUSY: Final = "cpu_busy"
 SPEED_TEST_FAILED: Final = "speedtest_failed"
 NO_NETWORK: Final = "no_network"
 LEGACY_IMPORT: Final = "legacy_import"
@@ -47,6 +50,10 @@ DESCRIPTIONS: Final[dict[str, str]] = {
         "Houve pelo menos uma queda: nenhum servidor de referência respondeu por 5 s ou mais."
     ),
     VPN: N_("Havia uma VPN ativa."),
+    CPU_BUSY: N_(
+        "O processador ficou no limite durante o teste de velocidade: a internet pode ser mais "
+        "rápida do que o número mostra."
+    ),
     SPEED_TEST_FAILED: N_("O teste de velocidade falhou."),
     NO_NETWORK: N_("Não havia conexão com a rede."),
     LEGACY_IMPORT: N_("Importada da ferramenta antiga, que media de outro jeito."),
@@ -59,6 +66,17 @@ DESCRIPTIONS: Final[dict[str, str]] = {
         "Primeiro equipamento da operadora: perda aqui costuma ser limitação, não defeito."
     ),
 }
+
+
+def mismatches(scenario: Scenario, kind: Medium | None, band_ghz: float | None) -> set[str]:
+    """Where a run was not what its scenario declares. Moving a run to another scenario asks
+    again."""
+    found = set()
+    if scenario.medium is not Medium.OTHER and kind not in (None, scenario.medium):
+        found.add(MEDIUM_MISMATCH)
+    if None not in (scenario.wifi_band_ghz, band_ghz) and scenario.wifi_band_ghz != band_ghz:
+        found.add(BAND_MISMATCH)
+    return found
 
 
 def describe(flag: str) -> str:

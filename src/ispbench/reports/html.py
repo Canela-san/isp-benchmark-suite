@@ -276,7 +276,8 @@ def build(
     sections = []
     everything: dict[str, list[RunMetrics]] = {}
     for scenario in scenarios:
-        run_ids = [r.id for r in db.runs.select(scenario_id=scenario.id, newest_first=False)]
+        kept = db.runs.select(scenario_id=scenario.id, newest_first=False, ignored=False)
+        run_ids = [r.id for r in kept]
         bundles = db.runs.bundles(run_ids, routes=False)
         # Tests against a partner computer say nothing about the internet: only the comparison
         # between scenarios takes them.

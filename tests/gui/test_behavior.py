@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QWidget,
 )
 from pytestqt.qtbot import QtBot
@@ -61,6 +62,24 @@ def test_scrolling_the_page_never_changes_a_value(
         scroll(field)
     after = [f.currentIndex() if isinstance(f, QComboBox) else f.value() for f in fields]
     assert after == before
+
+
+def test_every_screen_fits_the_smallest_window(
+    window: MainWindow, ctx: AppContext, two_scenarios: tuple[Scenario, Scenario]
+) -> None:
+    """Nothing scrolls sideways: what does not fit is cut, and nobody knows it is there."""
+    window.resize(window.minimumSize())
+    window.show_screen("history")
+    window.history.more.click()
+    window.history.pick([ctx.db.runs.select(limit=1)[0].id])
+    window.open_run(ctx.db.runs.select(limit=1)[0].id, "detail")
+    pages = {**window.screens, "run": window.run_page}
+    for name, page in pages.items():
+        window.pages.setCurrentWidget(page)
+        QApplication.processEvents()
+        assert isinstance(page, QScrollArea)
+        needed = page.widget().minimumSizeHint().width()
+        assert needed <= page.viewport().width(), name
 
 
 def test_every_field_is_the_apps_own(window: MainWindow) -> None:
@@ -158,7 +177,7 @@ def test_a_run_from_the_command_line_shows_up(
     window.history.period_filter.setCurrentIndex(window.history.period_filter.count() - 1)
     assert window.history.model.rowCount() == 10
     with Database.open(ctx.db_path) as other:
-        other.runs.delete(other.runs.select(limit=1)[0].id)
+        other.runs.discard([other.runs.select(limit=1)[0].id])
     ctx._look_outside()
     assert window.history.model.rowCount() == 9
 

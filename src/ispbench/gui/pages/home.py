@@ -5,16 +5,24 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
+from functools import partial
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QProgressBar, QVBoxLayout, QWidget
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QBoxLayout,
+    QGridLayout,
+    QHBoxLayout,
+    QProgressBar,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ispbench import labels, textfmt
 from ispbench.analysis.verdicts import Verdict
 from ispbench.campaigns import plan, service
 from ispbench.campaigns.plan import Stage
 from ispbench.domain import Profile, Scenario
-from ispbench.gui import charts, dialogs
+from ispbench.gui import charts, dialogs, library
 from ispbench.gui.context import AppContext
 from ispbench.gui.dns_help import notice_card
 from ispbench.gui.widgets import (
@@ -37,12 +45,16 @@ from ispbench.services import (
     daily,
     dns_notice,
     measured,
+    move_runs,
+    new_scene,
     plan_share,
     run_verdicts,
     week_cells,
 )
 
 VERDICT_DAYS = 30
+HERO_SIDE_BY_SIDE = 860
+"""Room for the last result beside the buttons."""
 PROFILE_TEXT = {
     Profile.QUICK: (Profile.QUICK, N_("Rápido"), N_("cerca de 1 minuto")),
     Profile.STANDARD: (Profile.STANDARD, N_("Padrão"), N_("cerca de 4 minutos, com rota")),
@@ -68,6 +80,8 @@ class HomePage(Page):
     create_scenario = Signal()
     open_campaigns = Signal()
     compare_dns = Signal()
+    discarded = Signal(str)
+    """The last run went to the trash."""
 
     def __init__(self, ctx: AppContext, *, running: Callable[[], bool]) -> None:
         super().__init__()
@@ -89,6 +103,9 @@ class HomePage(Page):
             last_any = older[0] if older else None
         self.add(self._hero(scenario.title, labels.describe(scenario), last_any, scenario))
         self.add(self._verdicts(recent))
+        changed = self._scene_notice(recent, scenario)
+        if changed is not None:
+            self.add(changed)
         notice = self._dns_notice(recent)
         if notice is not None:
             self.add(notice)
@@ -207,8 +224,12 @@ class HomePage(Page):
             right.addLayout(facts)
             right.addSpacing(8)
             details = link(tr("Ver o resultado completo"), lambda: self.open_run.emit(m.run_id))
-            details.setStyleSheet(f"color: {t.accent}; padding: 0; margin-left: -4px;")
-            right.addWidget(details, 0, Qt.AlignmentFlag.AlignLeft)
+            remove = link(tr("Apagar"), partial(self._discard, m.run_id))
+            remove.setAccessibleName(tr("Apagar a última medição"))
+            remove.setToolTip(tr("Vai para a lixeira; dá para desfazer."))
+            for each in (details, remove):
+                each.setStyleSheet(f"color: {t.accent}; padding: 0; margin-left: -4px;")
+            right.addLayout(row(details, remove, None, spacing=20))
         else:
             right.addWidget(label(tr("Ainda sem medições"), "h3"))
             right.addWidget(
@@ -222,6 +243,15 @@ class HomePage(Page):
             )
         right.addStretch(1)
         outer.addLayout(right, 2)
+
+        def arrange(room: int) -> None:
+            narrow = room < HERO_SIDE_BY_SIDE
+            outer.setDirection(
+                QBoxLayout.Direction.TopToBottom if narrow else QBoxLayout.Direction.LeftToRight
+            )
+            outer.setSpacing(22 if narrow else 32)
+
+        self.fit(arrange)
         return hero
 
     def _profile_line(self) -> QHBoxLayout:
@@ -283,6 +313,61 @@ class HomePage(Page):
             cards.addWidget(card, 0, index)
         layout.addLayout(cards)
         return holder
+
+    def _discard(self, run_id: str) -> None:
+        library.discard(self.ctx, [run_id])
+        self.discarded.emit(run_id)
+
+    def _scene_notice(self, recent: list[Measured], scenario: Scenario) -> Card | None:
+        """Another router or another computer in the middle of a scenario: offer to split it."""
+        ctx = self.ctx
+        found = new_scene(ctx.db, recent)
+        if found is None or found.first.run.id == ctx.config.scene_notice_off:
+            return None
+        when = textfmt.when(found.first.metrics.local_time)
+        ids = [m.run.id for m in found.runs]
+        card = Card(margins=(22, 18, 22, 18))
+        card.setObjectName("sceneNotice")
+        card.add(label(tr("A conexão deste cenário mudou"), "h3"))
+        lines = [change.sentence for change in found.changes]
+        card.add(label("\n".join(lines)))
+        card.add(
+            label(
+                trn(
+                    "Vale para {n} medição, a de {when}. Num cenário separado, dá para comparar o "
+                    "antes e o depois; juntas, as médias misturam duas conexões.",
+                    "Vale para {n} medições, desde {when}. Num cenário separado, dá para comparar "
+                    "o antes e o depois; juntas, as médias misturam duas conexões.",
+                    len(ids),
+                ).format(n=len(ids), when=when),
+                "muted",
+            )
+        )
+
+        def split() -> None:
+            target = library.new_scenario_from(ctx, self, scenario)
+            if target is not None:
+                move_runs(ctx.db, ids, target)
+                ctx.data_changed.emit()
+                ctx.set_active(target.id)
+
+        def hide() -> None:
+            ctx.save_config(ctx.config.with_(scene_notice_off=found.first.run.id))
+            self.refresh()
+
+        card.add(
+            row(
+                button(
+                    tr("Separar em outro cenário"),
+                    icon_name="layers",
+                    tokens=ctx.tokens,
+                    on_click=split,
+                ),
+                link(tr("Está certo assim"), hide),
+                None,
+            )
+        )
+        return card
 
     def _dns_notice(self, recent: list[Measured]) -> Card | None:
         found = dns_notice(recent)

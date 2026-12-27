@@ -38,6 +38,8 @@ class Config:
     """Profile of the app's "Testar agora" button."""
     dns_notice_off: str = ""
     """Address of the DNS whose notice the person hid from the home screen."""
+    scene_notice_off: str = ""
+    """Id of the first run after a change of the connection that the person said is fine."""
     notify: str = "problems"
     """When a scheduled measurement ends: ``problems`` (and the end of a campaign), ``all`` or
     ``none``."""
@@ -85,6 +87,7 @@ def _from_dict(data: dict[str, Any]) -> Config:
         active_scenario=str(active) if active else None,
         profile=profile if profile in PROFILES else "quick",
         dns_notice_off=str(app.get("dns_notice_off", "")),
+        scene_notice_off=str(app.get("scene_notice_off", "")),
         notify=notify if notify in NOTIFY else "problems",
     )
 
@@ -108,6 +111,7 @@ def save(config: Config, path: Path | None = None) -> Path:
             "active_scenario": config.active_scenario,
             "profile": config.profile,
             "dns_notice_off": config.dns_notice_off or None,
+            "scene_notice_off": config.scene_notice_off or None,
         },
         "campaigns": {"notify": config.notify},
     }

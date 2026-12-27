@@ -5,19 +5,31 @@ from __future__ import annotations
 import json
 import platform
 import shutil
+from dataclasses import replace
 from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import QStandardPaths, Qt, Signal
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QButtonGroup, QFileDialog, QRadioButton, QWidget
+from PySide6.QtWidgets import QButtonGroup, QFileDialog, QLineEdit, QRadioButton, QWidget
 
 from ispbench import METHOD_VERSION, __version__, paths
 from ispbench.analysis.diagnosis import VERSION as DIAGNOSIS_VERSION
 from ispbench.doctor import Level, Report, run_checks
+from ispbench.environment import computer_name
 from ispbench.gui import desktop, dialogs
 from ispbench.gui.context import AppContext
-from ispbench.gui.widgets import Card, Combo, Page, button, column, header, label, row
+from ispbench.gui.widgets import (
+    Card,
+    Combo,
+    Page,
+    button,
+    column,
+    header,
+    label,
+    link,
+    row,
+)
 from ispbench.i18n import LANGUAGES, N_, tr
 
 THEMES = (("system", N_("Igual ao sistema")), ("light", N_("Claro")), ("dark", N_("Escuro")))
@@ -60,6 +72,7 @@ class SettingsPage(Page):
         self.clear()
         self.add(header(tr("Configurações")))
         self.add(self._general())
+        self.add(self._computer())
         self.add(self._measurement())
         self.add(self._campaigns())
         self.add(self._privacy())
@@ -121,6 +134,50 @@ class SettingsPage(Page):
                     tr("Abrir pasta"),
                     on_click=lambda: desktop.open_path(folder),
                 ),
+            )
+        )
+        return card
+
+    def _computer(self) -> Card:
+        ctx = self.ctx
+        card = self._section(
+            tr("Este computador"),
+            tr(
+                "Cada medição guarda em que computador e com que placa de rede foi feita, para "
+                "você filtrar e comparar depois."
+            ),
+        )
+        computer, adapter = ctx.this_computer()
+        name = QLineEdit(computer.name or "")
+        name.setPlaceholderText(computer_name(replace(computer, name=None)))
+        name.setAccessibleName(tr("Nome deste computador"))
+        name.setMaxLength(60)
+        name.setMinimumWidth(260)
+        saved = label("", "small")
+
+        def save() -> None:
+            wanted = name.text().strip() or None
+            known = ctx.db.computers.get(computer.id)
+            if wanted == (known.name if known else None):
+                return
+            if known is None:
+                ctx.db.computers.save(computer)
+            ctx.db.computers.rename(computer.id, wanted)
+            saved.setText(tr("Salvo."))
+
+        name.editingFinished.connect(save)
+        card.add(row(label(tr("Nome"), wrap=False), name, saved, None))
+        parts = [computer_name(replace(computer, name=None)), computer.cpu]
+        if computer.memory_gb:
+            parts.append(tr("{n} GB de memória").format(n=computer.memory_gb))
+        parts.append(computer.system)
+        card.add(label(" · ".join(p for p in parts if p), "muted"))
+        if adapter is not None and adapter.name:
+            card.add(label(tr("Placa de rede: {name}").format(name=adapter.name), "muted"))
+        card.add(
+            label(
+                tr("Número de série, endereço MAC e nome do computador na rede não são guardados."),
+                "small",
             )
         )
         return card
@@ -195,9 +252,10 @@ class SettingsPage(Page):
         card.add(
             label(
                 tr(
-                    "O que fica guardado neste computador: os números de cada medição, o tipo de "
-                    "conexão (cabo ou Wi-Fi, banda, sinal) e o que você escreve nos cenários. "
-                    "O nome e o endereço da rede Wi-Fi ficam à parte e nunca saem nas exportações."
+                    "O que fica guardado neste computador: os números de cada medição, a conexão "
+                    "(cabo ou Wi-Fi, banda, sinal), os modelos do computador, da placa de rede e "
+                    "do roteador, e o que você escreve. O nome da rede Wi-Fi e o endereço do "
+                    "roteador ficam à parte e nunca saem nas exportações."
                 )
             )
         )
@@ -233,7 +291,7 @@ class SettingsPage(Page):
             row(
                 button(tr("Exportar tudo…"), on_click=self._export),
                 button(tr("Importar .ispbench…"), on_click=self._import),
-                button(tr("Importar da ferramenta antiga…"), on_click=self._import_legacy),
+                link(tr("Importar da ferramenta antiga…"), self._import_legacy),
                 None,
             )
         )

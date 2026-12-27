@@ -114,6 +114,19 @@
             "null"
           ]
         },
+        "ignored": {
+          "type": "boolean"
+        },
+        "computer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/computer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "observed": {
           "$ref": "#/$defs/observed"
         },
@@ -304,6 +317,84 @@
       },
       "additionalProperties": false
     },
+    "computer": {
+      "type": "object",
+      "required": [
+        "id",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "maker": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "form": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "laptop",
+            "desktop",
+            "tablet",
+            "server",
+            null
+          ]
+        },
+        "cpu": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cores": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "memory_gb": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "system": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
     "observed": {
       "type": "object",
       "properties": {
@@ -397,6 +488,24 @@
             "null"
           ],
           "minimum": 0
+        },
+        "adapter_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "adapter_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "router_name": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false

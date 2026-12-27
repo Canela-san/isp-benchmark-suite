@@ -20,6 +20,7 @@ from ispbench.domain.ids import new_id, uuid7, uuid7_from
 from ispbench.domain.models import (
     Campaign,
     CampaignSkip,
+    Computer,
     LatencySeries,
     RouteHop,
     RouteTrace,
@@ -35,6 +36,7 @@ __all__ = [
     "AccessTech",
     "Campaign",
     "CampaignSkip",
+    "Computer",
     "Direction",
     "EventKind",
     "LatencySeries",

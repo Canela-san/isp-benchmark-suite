@@ -6,11 +6,12 @@ import builtins
 import json
 import sqlite3
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from enum import StrEnum
 from typing import Any
 
+from ispbench.domain.clock import utc_now
 from ispbench.domain.enums import (
     AccessTech,
     Direction,
@@ -30,6 +31,7 @@ from ispbench.domain.enums import (
 from ispbench.domain.models import (
     Campaign,
     CampaignSkip,
+    Computer,
     LatencySeries,
     RouteHop,
     RouteTrace,
@@ -290,13 +292,65 @@ class CampaignRepository:
         return [CampaignSkip(campaign_id=r[0], at=r[1], reason=SkipReason(r[2])) for r in rows]
 
 
+class ComputerRepository:
+    _COLUMNS = (
+        "id", "name", "maker", "model", "form", "cpu", "cores", "memory_gb", "system",
+        "created_at", "updated_at",
+    )  # fmt: skip
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def list(self) -> list[Computer]:
+        """The one that measured last comes first."""
+        rows = self._conn.execute("SELECT * FROM computer ORDER BY updated_at DESC, id")
+        return [self.from_row(r) for r in rows]
+
+    def get(self, computer_id: str) -> Computer | None:
+        row = self._conn.execute("SELECT * FROM computer WHERE id = ?", (computer_id,)).fetchone()
+        return None if row is None else self.from_row(row)
+
+    def save(self, computer: Computer) -> None:
+        with transaction(self._conn):
+            self.insert(computer)
+
+    def insert(self, computer: Computer) -> None:
+        """Add it or, when it is known, bring it up to date (more memory, a newer system) without
+        losing the name the person gave. An older reading, from an imported file, changes nothing.
+        Inside a transaction the caller already opened."""
+        details = ", ".join(
+            f"{c} = excluded.{c}" for c in self._COLUMNS if c not in ("id", "name", "created_at")
+        )
+        self._conn.execute(
+            f"""INSERT INTO computer ({", ".join(self._COLUMNS)})
+                VALUES ({", ".join("?" * len(self._COLUMNS))})
+                ON CONFLICT (id) DO UPDATE SET {details}, name = coalesce(name, excluded.name)
+                WHERE excluded.updated_at > updated_at""",  # noqa: S608 - fixed column names
+            tuple(getattr(computer, c) for c in self._COLUMNS),
+        )
+
+    def rename(self, computer_id: str, name: str | None) -> None:
+        with transaction(self._conn):
+            cursor = self._conn.execute(
+                "UPDATE computer SET name = ? WHERE id = ?",
+                ((name or "").strip() or None, computer_id),
+            )
+            if cursor.rowcount != 1:
+                raise KeyError(computer_id)
+
+    @classmethod
+    def from_row(cls, row: sqlite3.Row) -> Computer:
+        return Computer(**{c: row[c] for c in cls._COLUMNS})
+
+
 class RunRepository:
     _RUN_COLUMNS = (
         "id", "scenario_id", "campaign_id", "title", "notes", "profile", "trigger", "status",
         "started_at", "ended_at", "local_tz", "app_version", "method_version", "os", "iface_kind",
         "link_mbps", "wifi_standard", "wifi_freq_mhz", "wifi_channel", "wifi_width_mhz",
         "wifi_rssi_dbm", "wifi_tx_mbps", "wifi_rx_mbps", "isp_asn", "isp_name_seen",
-        "background_mbps", "flags", "context_json",
+        "background_mbps", "computer_id", "adapter_key", "adapter_name", "router_name",
+        "ignored", "flags", "context_json",
     )  # fmt: skip
 
     def __init__(self, conn: sqlite3.Connection) -> None:
@@ -339,19 +393,22 @@ class RunRepository:
             r.os, None if r.iface_kind is None else str(r.iface_kind), r.link_mbps,
             None if r.wifi_standard is None else str(r.wifi_standard), r.wifi_freq_mhz,
             r.wifi_channel, r.wifi_width_mhz, r.wifi_rssi_dbm, r.wifi_tx_mbps, r.wifi_rx_mbps,
-            r.isp_asn, r.isp_name_seen, r.background_mbps, _json_list(r.flags),
+            r.isp_asn, r.isp_name_seen, r.background_mbps, r.computer_id, r.adapter_key,
+            r.adapter_name, r.router_name, int(r.ignored), _json_list(r.flags),
             json.dumps(r.context, ensure_ascii=False, sort_keys=True),
         )  # fmt: skip
         placeholders = ", ".join("?" * len(self._RUN_COLUMNS))
         execute = self._conn.execute
+        if bundle.computer is not None:
+            ComputerRepository(self._conn).insert(bundle.computer)
         execute(
             f"INSERT INTO run ({', '.join(self._RUN_COLUMNS)}) VALUES ({placeholders})",  # noqa: S608
             values,
         )
         if bundle.private is not None:
             execute(
-                "INSERT INTO run_private (run_id, ssid, bssid) VALUES (?, ?, ?)",
-                (r.id, bundle.private.ssid, bundle.private.bssid),
+                "INSERT INTO run_private (run_id, ssid, bssid, gateway_mac) VALUES (?, ?, ?, ?)",
+                (r.id, bundle.private.ssid, bundle.private.bssid, bundle.private.gateway_mac),
             )
         for series in bundle.latency:
             self._insert_series(r.id, series)
@@ -461,6 +518,11 @@ class RunRepository:
             isp_asn=row["isp_asn"],
             isp_name_seen=row["isp_name_seen"],
             background_mbps=row["background_mbps"],
+            computer_id=row["computer_id"],
+            adapter_key=row["adapter_key"],
+            adapter_name=row["adapter_name"],
+            router_name=row["router_name"],
+            ignored=bool(row["ignored"]),
             flags=tuple(json.loads(row["flags"])),
             context=json.loads(row["context_json"]),
         )
@@ -469,9 +531,20 @@ class RunRepository:
         row = self._conn.execute("SELECT * FROM run WHERE id = ?", (run_id,)).fetchone()
         return None if row is None else self._run_from_row(row)
 
+    def previous(self, run: Run) -> str | None:
+        """The id of the run just before this one in the same scenario."""
+        row = self._conn.execute(
+            """SELECT id FROM run WHERE scenario_id = ? AND deleted_at IS NULL
+               AND (started_at, id) < (?, ?) ORDER BY started_at DESC, id DESC LIMIT 1""",
+            (run.scenario_id, run.started_at, run.id),
+        ).fetchone()
+        return None if row is None else str(row[0])
+
     def list_for_scenario(self, scenario_id: str) -> list[Run]:
         rows = self._conn.execute(
-            "SELECT * FROM run WHERE scenario_id = ? ORDER BY started_at, id", (scenario_id,)
+            """SELECT * FROM run WHERE scenario_id = ? AND deleted_at IS NULL
+               ORDER BY started_at, id""",
+            (scenario_id,),
         )
         return [self._run_from_row(r) for r in rows]
 
@@ -479,7 +552,7 @@ class RunRepository:
         """Names of the Wi-Fi networks this scenario was measured on (never exported)."""
         rows = self._conn.execute(
             """SELECT DISTINCT p.ssid FROM run_private p JOIN run r ON r.id = p.run_id
-               WHERE r.scenario_id = ? AND p.ssid IS NOT NULL""",
+               WHERE r.scenario_id = ? AND r.deleted_at IS NULL AND p.ssid IS NOT NULL""",
             (scenario_id,),
         )
         return {str(r[0]) for r in rows}
@@ -487,7 +560,8 @@ class RunRepository:
     def stats(self) -> dict[str, tuple[int, str | None]]:
         """Per scenario: how many runs and when the newest one started."""
         rows = self._conn.execute(
-            "SELECT scenario_id, count(*), max(started_at) FROM run GROUP BY scenario_id"
+            """SELECT scenario_id, count(*), max(started_at) FROM run WHERE deleted_at IS NULL
+               GROUP BY scenario_id"""
         )
         return {str(r[0]): (int(r[1]), r[2]) for r in rows}
 
@@ -503,10 +577,11 @@ class RunRepository:
 
     def count(self, scenario_id: str | None = None) -> int:
         if scenario_id is None:
-            row = self._conn.execute("SELECT count(*) FROM run").fetchone()
+            row = self._conn.execute("SELECT count(*) FROM run WHERE deleted_at IS NULL").fetchone()
         else:
             row = self._conn.execute(
-                "SELECT count(*) FROM run WHERE scenario_id = ?", (scenario_id,)
+                "SELECT count(*) FROM run WHERE scenario_id = ? AND deleted_at IS NULL",
+                (scenario_id,),
             ).fetchone()
         return int(row[0])
 
@@ -520,12 +595,16 @@ class RunRepository:
         newest_first: bool = True,
         since: str | None = None,
         skip: Sequence[Profile] = (),
+        ignored: bool = True,
     ) -> list[Run]:
         """Runs, newest first; ``since`` is a UTC time in the stored format, ``skip`` the profiles
-        to leave out."""
+        to leave out. ``ignored=False`` also leaves out what the person set aside: averages,
+        verdicts and comparisons ask for that. What is in the trash never comes."""
         query = "SELECT * FROM run"
         params: list[Any] = []
-        where = []
+        where = ["deleted_at IS NULL"]
+        if not ignored:
+            where.append("ignored = 0")
         if scenario_id is not None:
             where.append("scenario_id = ?")
             params.append(scenario_id)
@@ -535,8 +614,7 @@ class RunRepository:
         for profile in skip:
             where.append("profile <> ?")
             params.append(str(profile))
-        if where:
-            query += " WHERE " + " AND ".join(where)
+        query += " WHERE " + " AND ".join(where)
         query += (
             " ORDER BY started_at DESC, id DESC" if newest_first else " ORDER BY started_at, id"
         )
@@ -548,7 +626,8 @@ class RunRepository:
     def find(self, prefix: str) -> list[Run]:
         """Runs whose id starts with ``prefix`` (the command line accepts short ids)."""
         rows = self._conn.execute(
-            "SELECT * FROM run WHERE id LIKE ? ESCAPE '\\' ORDER BY started_at LIMIT 10",
+            """SELECT * FROM run WHERE id LIKE ? ESCAPE '\\' AND deleted_at IS NULL
+               ORDER BY started_at LIMIT 10""",
             (prefix.replace("%", "\\%").replace("_", "\\_") + "%",),
         )
         return [self._run_from_row(r) for r in rows]
@@ -577,6 +656,7 @@ class RunRepository:
             tests = self._throughput(batch, samples=samples)
             traces = self._routes(batch) if routes else {}
             events = self._events(batch)
+            computers = self._computers({r.computer_id for r in runs.values() if r.computer_id})
             found += [
                 RunBundle(
                     run=runs[run_id],
@@ -584,11 +664,18 @@ class RunRepository:
                     throughput=tuple(tests.get(run_id, ())),
                     routes=tuple(traces.get(run_id, ())),
                     events=tuple(events.get(run_id, ())),
+                    computer=computers.get(runs[run_id].computer_id or ""),
                 )
                 for run_id in batch
                 if run_id in runs
             ]
         return found
+
+    def _computers(self, ids: set[str]) -> dict[str, Computer]:
+        if not ids:
+            return {}
+        rows = self._in("computer", "id", sorted(ids))
+        return {r["id"]: ComputerRepository.from_row(r) for r in rows}
 
     def _in(
         self, table: str, column: str, values: Sequence[object], order: str = "rowid"
@@ -616,10 +703,21 @@ class RunRepository:
         return {key: tuple(points) for key, points in found.items()}
 
     def _private(self, run_id: str) -> RunPrivate | None:
-        row = self._conn.execute(
-            "SELECT ssid, bssid FROM run_private WHERE run_id = ?", (run_id,)
-        ).fetchone()
-        return None if row is None else RunPrivate(run_id=run_id, ssid=row[0], bssid=row[1])
+        return self.private([run_id]).get(run_id)
+
+    def private(self, run_ids: Iterable[str]) -> dict[str, RunPrivate]:
+        """What stays on this computer: the names of the networks, for the person's own eyes."""
+        ids = list(run_ids)
+        found = {}
+        for start in range(0, len(ids), BATCH):
+            for row in self._in("run_private", "run_id", ids[start : start + BATCH]):
+                found[row["run_id"]] = RunPrivate(
+                    run_id=row["run_id"],
+                    ssid=row["ssid"],
+                    bssid=row["bssid"],
+                    gateway_mac=row["gateway_mac"],
+                )
+        return found
 
     def _series(self, run_ids: Sequence[str], *, samples: bool) -> dict[str, list[LatencySeries]]:
         rows = self._in("latency_series", "run_id", run_ids, "id").fetchall()
@@ -743,7 +841,70 @@ class RunRepository:
             )
         return found
 
-    def delete(self, run_id: str) -> bool:
+    # --- setting aside, moving and deleting --------------------------------------------------
+
+    def _change(self, run_ids: Iterable[str], assignment: str, *values: Any) -> int:
+        """The same change to several runs, all or none. Returns how many changed."""
+        ids = list(run_ids)
+        changed = 0
         with transaction(self._conn):
-            cursor = self._conn.execute("DELETE FROM run WHERE id = ?", (run_id,))
-        return cursor.rowcount == 1
+            for start in range(0, len(ids), BATCH):
+                batch = ids[start : start + BATCH]
+                marks = ", ".join("?" * len(batch))
+                cursor = self._conn.execute(
+                    f"UPDATE run SET {assignment} WHERE id IN ({marks})",  # noqa: S608
+                    (*values, *batch),
+                )
+                changed += cursor.rowcount
+        return changed
+
+    def set_ignored(self, run_ids: Iterable[str], ignored: bool) -> int:
+        """Leave runs out of every average and comparison, or bring them back."""
+        return self._change(run_ids, "ignored = ?", int(ignored))
+
+    def move(self, flags_by_run: Mapping[str, Sequence[str]], scenario_id: str) -> None:
+        """Put runs in another scenario, each with the marks it has there."""
+        with transaction(self._conn):
+            self._conn.executemany(
+                "UPDATE run SET scenario_id = ?, flags = ? WHERE id = ?",
+                ((scenario_id, _json_list(flags), run) for run, flags in flags_by_run.items()),
+            )
+
+    def discard(self, run_ids: Iterable[str]) -> int:
+        """To the trash: out of every list, and back with ``restore`` until ``purge``."""
+        return self._change(run_ids, "deleted_at = coalesce(deleted_at, ?)", utc_now())
+
+    def restore(self, run_ids: Iterable[str]) -> int:
+        return self._change(run_ids, "deleted_at = NULL")
+
+    def trash(self) -> list[tuple[Run, str]]:
+        """What is in the trash and since when, the last thrown away first."""
+        rows = self._conn.execute(
+            """SELECT * FROM run WHERE deleted_at IS NOT NULL
+               ORDER BY deleted_at DESC, started_at DESC, id DESC"""
+        )
+        return [(self._run_from_row(r), r["deleted_at"]) for r in rows]
+
+    def trash_count(self, scenario_id: str | None = None) -> int:
+        row = self._conn.execute(
+            """SELECT count(*) FROM run
+               WHERE deleted_at IS NOT NULL AND (?1 IS NULL OR scenario_id = ?1)""",
+            (scenario_id,),
+        ).fetchone()
+        return int(row[0])
+
+    def purge(self, *, run_ids: Iterable[str] | None = None, before: str | None = None) -> int:
+        """Delete for good, only from the trash: the given runs, or those there since ``before``
+        (a UTC time), or everything."""
+        with transaction(self._conn):
+            if run_ids is not None:
+                return sum(
+                    self._conn.execute(
+                        "DELETE FROM run WHERE id = ? AND deleted_at IS NOT NULL", (run_id,)
+                    ).rowcount
+                    for run_id in run_ids
+                )
+            return self._conn.execute(
+                "DELETE FROM run WHERE deleted_at IS NOT NULL AND (?1 IS NULL OR deleted_at < ?1)",
+                (before,),
+            ).rowcount

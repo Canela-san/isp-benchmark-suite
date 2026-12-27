@@ -4,6 +4,29 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+Medições ruins saem com um clique, e cada medição guarda o computador, a placa e a rede em que foi feita.
+
+### Adicionado
+
+- **Apagar medições** direto no Histórico, no resultado e no Início. Não pergunta nada: dá para desfazer na hora, e o que foi apagado fica 30 dias na lixeira. Na linha de comando: `ispbench delete` e `ispbench trash`.
+- **Desconsiderar** uma medição: ela continua no histórico, mas sai das médias, dos veredictos, das comparações e do relatório. Na linha de comando: `ispbench ignore`.
+- **Mover** medições para outro cenário, já existente ou criado na hora. Na linha de comando: `ispbench move`.
+- **Em que condições foi medido:** cada medição guarda o modelo do computador, o processador, a energia e o uso do processador; o modelo, o driver e o firmware da placa de rede; o roteador, a largura do canal, as antenas em uso, as redes Wi-Fi em volta e quem responde o DNS. O resultado mostra tudo e o que mudou desde a medição anterior ([detalhes](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#em-que-condições-foi-medido)).
+- **Filtros por computador, placa de rede, conexão, rede e situação** no Histórico, com busca. A tela Comparar também compara dois computadores, duas placas ou duas redes.
+- **Aviso de conexão mudada:** quando o roteador, o computador ou o Wi-Fi mudam no meio de um cenário, o Início mostra o quê e oferece separar as medições novas em outro cenário.
+- Observação "o processador ficou no limite", quando o número pode ser do computador, e não da internet.
+- Um nome para este computador, em Configurações ou com `ispbench computer --name`.
+
+### Corrigido
+
+- Com a janela estreita, o Início e o Histórico ficavam cortados à direita.
+- Em terminais de 80 colunas, `ispbench history` cortava os números e o ID. Agora mostra menos colunas, inteiras.
+
+### Mudado
+
+- No Wi-Fi, a medição leva alguns segundos a mais, para contar as redes em volta.
+- O banco passa para a versão 3, com cópia de segurança antes. Os arquivos `.ispbench` das versões anteriores continuam sendo lidos; os novos precisam desta versão.
+
 ## [0.3.0] - 2026-12-26
 
 O computador passa a medir sozinho, o Wi-Fi passa a ser medido sem a operadora no meio, e o app avisa quando o DNS atrasa os sites.

@@ -135,7 +135,7 @@ Os gráficos mostram a quantidade de medições, faixas de confiança e horário
 
 ### Histórico
 
-Tabela filtrável (cenário, período, perfil, estado, avisos). O detalhe de uma medição mostra:
+Tabela com busca e filtros (cenário, período, computador, placa de rede, conexão, rede, situação). Uma caixa em cada linha marca medições para mover, desconsiderar ou apagar; o que foi apagado espera 30 dias na lixeira. O detalhe de uma medição mostra:
 
 - linha do tempo da latência por alvo, com quedas e eventos marcados;
 - curva do teste de velocidade;

@@ -115,6 +115,7 @@ class MainWindow(QMainWindow):
         self.home.create_scenario.connect(self._create_scenario)
         self.home.open_campaigns.connect(lambda: self.show_screen("campaigns"))
         self.home.compare_dns.connect(self._compare_dns)
+        self.home.discarded.connect(self._run_discarded)
         self.campaigns = CampaignsPage(self.ctx)
         self.campaigns.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
         self.campaigns.create_scenario.connect(self._create_scenario)
@@ -133,7 +134,7 @@ class MainWindow(QMainWindow):
         self.run_page.test_again.connect(self._test_again)
         self.run_page.back.connect(self._back_from_run)
         self.run_page.compare_dns.connect(self._compare_dns)
-        self.run_page.deleted.connect(self._back_from_run)
+        self.run_page.deleted.connect(self._run_discarded)
         self.screens: dict[str, QWidget] = {
             "home": self.home,
             "campaigns": self.campaigns,
@@ -298,6 +299,11 @@ class MainWindow(QMainWindow):
 
     def _back_from_run(self) -> None:
         self.show_screen(self._run_origin)
+
+    def _run_discarded(self, run_id: str) -> None:
+        """The history shows that it is gone, and has the button that brings it back."""
+        self.show_screen("history")
+        self.history.discarded([run_id])
 
     def _data_changed(self) -> None:
         self._fill_switch()
