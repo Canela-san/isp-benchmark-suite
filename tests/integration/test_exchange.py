@@ -42,6 +42,7 @@ from ispbench.storage import Database, migrations
 from ispbench.storage.database import connect
 from tests.conftest import LEGACY
 from tests.factories import NOW, add_old_run, add_old_scenario, make_run, make_scenario
+from tests.homes import draw_home
 
 EXACT = ExportOptions(trim_route_hops=0)
 
@@ -351,3 +352,26 @@ def test_a_run_moved_out_of_its_campaign_can_be_exported(tmp_path: Path) -> None
         only = ExportOptions(scenario_ids=(second.id,))
         assert export_file(db, tmp_path / "x.ispbench", only).runs == 1
         assert db.campaigns.runs(campaign.id)  # the campaign still knows that hour was measured
+
+
+def test_the_home_goes_along_only_with_the_notes(tmp_path: Path) -> None:
+    scenario = make_scenario(plan_id="casa")
+    run = make_run(scenario.id, room="Quarto", spot=(6.0, 1.5), plan_id="casa")
+    with Database.open(tmp_path / "a.db") as db:
+        db.plans.save(draw_home())
+        db.scenarios.add(scenario)
+        db.runs.add(RunBundle(run=run))
+        export_file(db, tmp_path / "whole.ispbench")
+        export_file(db, tmp_path / "bare.ispbench", ExportOptions(include_notes=False))
+    raw = (tmp_path / "bare.ispbench").read_bytes()
+    assert b"Banheiro" not in raw and b"Quarto" not in raw
+    with Database.open(tmp_path / "b.db") as db:
+        import_file(db, tmp_path / "bare.ispbench")
+        kept = db.runs.get(run.id)
+        assert kept is not None and (kept.room, kept.spot, kept.plan_id) == (None, None, None)
+        assert not db.plans.list()
+    with Database.open(tmp_path / "c.db") as db:
+        import_file(db, tmp_path / "whole.ispbench")
+        assert db.runs.get(run.id) == run
+        assert db.scenarios.get(scenario.id) == scenario
+        assert [p.drawing() for p in db.plans.list()] == [draw_home().drawing()]

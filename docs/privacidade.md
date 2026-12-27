@@ -11,7 +11,8 @@ O ISP Bench mede a sua internet no seu computador, para você. Não há conta, n
 - A placa de rede: modelo, driver e firmware. E o fabricante e o modelo do roteador, quando ele informa.
 - Quantas redes Wi-Fi havia em volta e quantas dividiam o canal. Só a contagem: os nomes delas não são lidos.
 - O nome da operadora, como a internet a identifica, e os endereços dos equipamentos do caminho.
-- O que você escreve: cenários, títulos, notas e campanhas.
+- O que você escreve: cenários, títulos, notas, campanhas e o cômodo de cada medição.
+- A planta da casa, se você desenhar uma, e o ponto dela em que cada medição foi feita.
 - O nome e o endereço da rede Wi-Fi e o endereço físico (MAC) do roteador, numa tabela à parte. Servem para uma campanha saber se o computador está na rede certa e para o app perceber que o roteador foi trocado.
 
 ## O que nunca é guardado
@@ -37,13 +38,13 @@ O ISP Bench mede a sua internet no seu computador, para você. Não há conta, n
 
 ## O que vai numa exportação
 
-Um arquivo `.ispbench`, CSV ou JSON leva os cenários e as medições. Os modelos do computador, da placa e do roteador vão junto. **O nome da rede Wi-Fi e o MAC do roteador nunca vão.** Os endereços dos primeiros equipamentos públicos do caminho, que podem indicar a sua região, são removidos. Você decide se os títulos, as notas e o nome que deu ao computador vão junto. O que está na lixeira não vai. Nada é enviado a lugar nenhum: o arquivo fica onde você salvar.
+Um arquivo `.ispbench`, CSV ou JSON leva os cenários e as medições. Os modelos do computador, da placa e do roteador vão junto. **O nome da rede Wi-Fi e o MAC do roteador nunca vão.** Os endereços dos primeiros equipamentos públicos do caminho, que podem indicar a sua região, são removidos. Você decide se os títulos, as notas, os cômodos, a planta da casa e o nome que deu ao computador vão junto. O que está na lixeira não vai. Nada é enviado a lugar nenhum: o arquivo fica onde você salvar.
 
 ## Como apagar
 
 Uma medição: no **Histórico**, marque a caixa e clique em **Apagar**. Ela fica 30 dias na lixeira, de onde dá para restaurar ou apagar de vez, e depois some sozinha.
 
-Tudo: em **Configurações > Privacidade**, "Apagar todos os meus dados" remove cenários, medições, campanhas e as cópias de segurança do banco, e tira os agendamentos do sistema. Desinstalar o app não apaga as medições.
+Tudo: em **Configurações > Privacidade**, "Apagar todos os meus dados" remove cenários, medições, plantas, campanhas e as cópias de segurança do banco, e tira os agendamentos do sistema. Desinstalar o app não apaga as medições.
 
 ## Dúvidas
 

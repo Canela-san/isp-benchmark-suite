@@ -30,8 +30,9 @@ Estes nomes aparecem na interface, no código e na documentação, sempre com o 
 
 | Conceito (interface) | Nome no código | O que é |
 |---|---|---|
-| **Cenário** | `Scenario` | O que está sendo avaliado. Tem **título** e **descrição** e fixa as condições: operadora, plano contratado, meio (cabo, Wi-Fi, celular), padrão e banda do Wi-Fi, roteador, cômodo, computador. Ex.: "Claro 500 Mega · Wi-Fi 6E · Escritório". |
-| **Medição** | `Run` | Uma execução de testes dentro de um cenário. Guarda o que foi observado (sinal, banda real, servidor usado) e pode ter **título e notas próprios** ("depois de trocar o canal para 36"). |
+| **Cenário** | `Scenario` | O que está sendo avaliado. Tem **título** e **descrição** e fixa as condições: operadora, plano contratado, meio (cabo, Wi-Fi, celular), padrão e banda do Wi-Fi, roteador, casa. Ex.: "Claro · Casa". Um cenário novo só para outra operadora ou outra casa. |
+| **Medição** | `Run` | Uma execução de testes dentro de um cenário. Guarda o que foi observado (sinal, banda real, servidor usado), diz em que **cômodo** foi feita e pode ter **título e notas próprios** ("depois de trocar o canal para 36"). |
+| **Planta** | `FloorPlan` | O desenho da casa: paredes, portas, nomes dos cômodos e roteador. O mapa pinta sobre ela o que foi medido em cada ponto. |
 | **Perfil de medição** | `Profile` | Receita do teste: Rápido (~1 min), Padrão (~5 min), Estabilidade (15–60 min), Rede local. |
 | **Campanha** | `Campaign` | Agendamento de várias medições de um cenário ao longo de dias, em horários distribuídos. |
 | **Alvo** | `Target` | Um destino medido: o roteador, um DNS público, um data center em São Paulo, um servidor nos EUA. |

@@ -4,6 +4,21 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+Um cenário por casa, com o cômodo em cada medição, e um mapa que mostra onde o Wi-Fi é bom.
+
+### Adicionado
+
+- **Mapa da casa.** Rabisque a planta no app (cômodos, paredes, portas e o roteador), leve o computador a um lugar, clique nele e meça em cerca de 20 segundos. O mapa se pinta sozinho, por sinal, download, upload ou ping até o roteador, e leva em conta as paredes e as portas. Dá para ver em tabela e salvar como imagem ([detalhes](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#mapa-da-casa)).
+- **O cômodo de cada medição.** Diga onde o computador está antes de medir, sem criar outro cenário. O Início mostra os cômodos lado a lado, do mais rápido ao mais lento, e o Histórico filtra por eles ([detalhes](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#cômodos)).
+- **Dizer o cômodo depois:** no Histórico, marque as medições e clique em "Cômodo…". No resultado, mude o campo "Onde".
+- **Comparar cômodos** na tela Comparar e no relatório, com um aviso quando dois lados foram medidos em cômodos diferentes.
+- Na linha de comando: `ispbench run --room`, `ispbench room list`, `ispbench room set`, `--room` em `history`, `compare`, `verdict` e `campaign add`, e o perfil `sweep`.
+
+### Mudado
+
+- O título sugerido para um cenário é a operadora e o lugar, como "Claro · Casa".
+- O banco passa para a versão 4, com cópia de segurança antes. Os arquivos `.ispbench` das versões anteriores continuam sendo lidos; os novos precisam desta versão.
+
 ## [0.4.0] - 2026-12-27
 
 Cabo e cada Wi-Fi cabem no mesmo cenário, medidos um depois do outro. Medições ruins saem com um clique, e cada medição guarda o computador, a placa e a rede em que foi feita.

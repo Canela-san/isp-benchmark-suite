@@ -27,6 +27,7 @@ Os caminhos vêm da biblioteca `platformdirs`. No Windows, **desinstalar um app 
 erDiagram
     SCENARIO ||--o{ RUN : "tem"
     SCENARIO ||--o{ CAMPAIGN : "agenda"
+    FLOOR_PLAN |o--o{ SCENARIO : "é a casa de"
     COMPUTER |o--o{ RUN : "mede"
     CAMPAIGN |o--o{ RUN : "gera"
     RUN ||--o| RUN_PRIVATE : "dados pessoais"
@@ -49,7 +50,7 @@ Tabelas `STRICT` do SQLite (o banco recusa um texto onde deveria haver número).
 -- O que está sendo avaliado. Título e descrição são obrigatórios na interface.
 CREATE TABLE scenario (
     id              TEXT PRIMARY KEY,           -- UUIDv7
-    title           TEXT NOT NULL,              -- "Claro 500 Mega · Wi-Fi 6E · Escritório"
+    title           TEXT NOT NULL,              -- "Claro · Casa"
     description     TEXT NOT NULL DEFAULT '',
     isp_name        TEXT,                       -- "Claro"
     isp_asn         INTEGER,                    -- preenchido automaticamente
@@ -60,12 +61,22 @@ CREATE TABLE scenario (
     wifi_standard   TEXT,                       -- wifi4 | wifi5 | wifi6 | wifi6e | wifi7
     wifi_band_ghz   REAL,                       -- 2.4 | 5 | 6
     router_label    TEXT,                       -- "TP-Link Archer AX55"
-    location_label  TEXT,                       -- "Escritório, mesa"
+    location_label  TEXT,                       -- "Casa"; o cômodo fica em cada medição
     device_label    TEXT,                       -- "Notebook do trabalho"
     color           TEXT,                       -- cor fixa do cenário nos gráficos
     tags            TEXT NOT NULL DEFAULT '[]', -- JSON
     origin          TEXT NOT NULL DEFAULT 'local', -- local | imported | legacy
     archived        INTEGER NOT NULL DEFAULT 0,
+    plan_id         TEXT REFERENCES floor_plan(id) ON DELETE SET NULL, -- versão 4
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+) STRICT;
+
+-- Versão 4: a planta rabiscada de uma casa. Dois cenários da mesma casa podem dividir uma.
+CREATE TABLE floor_plan (
+    id              TEXT PRIMARY KEY,
+    title           TEXT NOT NULL,              -- "Casa"
+    drawing_json    TEXT NOT NULL,              -- paredes, portas, nomes dos cômodos e roteador, em metros
     created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL
 ) STRICT;
@@ -77,7 +88,7 @@ CREATE TABLE run (
     campaign_id     TEXT REFERENCES campaign(id),
     title           TEXT,                       -- opcional: "depois de trocar o canal"
     notes           TEXT NOT NULL DEFAULT '',
-    profile         TEXT NOT NULL,              -- quick | standard | stability | lan | legacy
+    profile         TEXT NOT NULL,              -- quick | standard | stability | sweep | lan | legacy
     trigger         TEXT NOT NULL,              -- manual | scheduled | imported
     status          TEXT NOT NULL,              -- ok | partial | failed | cancelled
     started_at      TEXT NOT NULL,              -- UTC
@@ -104,6 +115,10 @@ CREATE TABLE run (
     router_name     TEXT,                       -- fabricante e modelo, como o roteador diz
     ignored         INTEGER NOT NULL DEFAULT 0, -- fora das médias, dos veredictos e das comparações
     deleted_at      TEXT,                       -- na lixeira desde então
+    room            TEXT,                       -- versão 4: "Quarto", como a pessoa chama
+    spot_x          REAL,                       -- versão 4: onde na planta, em metros
+    spot_y          REAL,
+    plan_id         TEXT,                       -- de qual planta; fica mesmo se ela for apagada
     flags           TEXT NOT NULL DEFAULT '[]', -- ["band_mismatch","vpn","background_traffic",...]
     context_json    TEXT NOT NULL DEFAULT '{}'  -- resto do contexto, sem dados pessoais
 ) STRICT;
@@ -210,7 +225,7 @@ A tela de comparação funciona de dois jeitos:
 - **Lado contra lado:** dois cenários ("Claro" × "Vivo") ou duas conexões do mesmo ("Claro · Cabo" × "Claro · Wi-Fi 6E"). A conexão é a observada em cada medição, e as medições feitas em sequência num mesmo teste levam o mesmo código em `context_json` (`collection`).
 - **Agrupar por dimensão**, juntando medições de vários cenários: por operadora, tecnologia de acesso, meio, padrão de Wi-Fi, banda, roteador, cômodo, computador, período do dia, dia útil × fim de semana, IPv4 × IPv6.
 
-Já estão no app: computador, placa de rede, tipo de conexão e rede, na tela Comparar e nos filtros do Histórico.
+Já estão no app: cômodo, computador, placa de rede, tipo de conexão e rede, na tela Comparar e nos filtros do Histórico.
 
 As dimensões vêm do cenário (o que você declarou) ou da medição (o que foi observado). Quando as duas divergem, como no caso de um cenário "6 GHz" com medição em 5 GHz, vale o observado, e a medição recebe a marca `band_mismatch`.
 
@@ -265,6 +280,7 @@ Exemplo de medição em JSON, encurtado:
 | Identificador do sistema | não: só um resumo com chave, que não pode ser desfeito | o resumo |
 | Modelo do computador, da placa e do roteador | sim | sim |
 | Nome que a pessoa deu ao computador | sim | sim, junto com os títulos e as notas (opção) |
+| Cômodo da medição, ponto na planta e planta da casa | sim | sim, junto com os títulos e as notas (opção) |
 | Redes Wi-Fi em volta | só quantas são e quantas dividem o canal | sim |
 | SSID, BSSID e MAC do roteador | sim, em `run_private` | não |
 | Operadora e ASN | sim | sim |

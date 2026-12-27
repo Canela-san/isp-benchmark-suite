@@ -195,7 +195,7 @@ class Run:
     room: str | None = None
     """Where the computer was, as the person calls it: ``Quarto``."""
     spot: tuple[float, float] | None = None
-    """Where in the floor plan, in metres."""
+    """Where in the floor plan, in meters."""
     plan_id: str | None = None
     """The floor plan the spot is on: drawn again, or moved to another home, it is no longer it."""
     ignored: bool = False

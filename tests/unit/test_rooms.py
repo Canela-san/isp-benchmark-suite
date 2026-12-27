@@ -29,6 +29,7 @@ from ispbench.services import (
 from ispbench.simnet import SimConfig, SimNetwork
 from ispbench.storage import Database
 from tests.factories import NOW, make_run, make_scenario
+from tests.homes import measure_at
 
 SWEEP = PROFILES[Profile.SWEEP].scaled(0.02)
 
@@ -149,3 +150,18 @@ def test_the_command_line_knows_the_rooms(tmp_path: Path) -> None:
     assert "Claro · Casa · Quarto" in run("verdict", "--room", "quarto")
     lost = cli.invoke(app, ["verdict", "--room", "Sótão", "--db", db_path])
     assert lost.exit_code != 0
+
+
+def test_the_report_has_a_line_for_each_room(tmp_path: Path) -> None:
+    from ispbench.reports.html import build
+
+    scenario = make_scenario(title="Claro · Casa", medium=Medium.ANY)
+    with Database.open(tmp_path / "a.db") as db:
+        db.scenarios.add(scenario)
+        for bundle in measure_at(scenario, [(None, "Sala"), (None, "Quarto"), (None, None)]):
+            db.runs.add(bundle)
+        page = build(db, [scenario])
+        assert page.index("Cômodo por cômodo") < page.index("<td>Sala</td>")
+        assert "<td>Quarto</td>" in page and "<td>Sem cômodo</td>" in page
+        db.runs.set_room([r.id for r in db.runs.select()], None)
+        assert "Cômodo por cômodo" not in build(db, [scenario])

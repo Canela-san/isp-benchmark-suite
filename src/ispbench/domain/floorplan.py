@@ -1,4 +1,4 @@
-"""The floor plan of a home: walls, doors, the names of the rooms and the router, in metres.
+"""The floor plan of a home: walls, doors, the names of the rooms and the router, in meters.
 
 Only data and geometry, no drawing: the screen that draws it and the map that colors it
 (``analysis.heatmap``) both start from here.
@@ -14,7 +14,7 @@ from itertools import pairwise
 from typing import Any
 
 Point = tuple[float, float]
-"""Metres to the right and down from the corner of the drawing."""
+"""Meters to the right and down from the corner of the drawing."""
 
 GRID_M = 0.25
 """Walls start and end on a grid this fine: a hand-drawn plan, not an engineering one."""

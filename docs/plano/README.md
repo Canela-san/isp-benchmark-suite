@@ -22,7 +22,7 @@ A proposta é refazer o projeto como um aplicativo desktop em **Python com PySid
 | Medição | sondas próprias em Python (ICMP, TCP, DNS, HTTPS, rota), sem ler texto de `ping`/`mtr`; latência sob carga; três trechos da conexão medidos separadamente | [cap. 3](03-metodologia.md) |
 | Velocidade | Cloudflare por padrão; M-Lab opcional com consentimento; modo parceiro na rede local para comparar Wi-Fi; `speedtest-cli` sai | [cap. 3](03-metodologia.md#36-teste-de-velocidade) |
 | Dados | SQLite fora do repositório, esquema versionado, cada sonda guardada, falha nunca vira zero | [cap. 4](04-dados.md) |
-| Organização | **Cenário** (título, descrição, operadora, plano, meio, Wi-Fi, roteador, cômodo) → **Medição** (o que foi observado, com notas próprias) | [cap. 2](02-produto.md#24-conceitos) |
+| Organização | **Cenário** (título, descrição, operadora, plano, meio, Wi-Fi, roteador, casa) → **Medição** (o que foi observado, com notas próprias) | [cap. 2](02-produto.md#24-conceitos) |
 | Privacidade | IP público e coordenadas nunca gravados; SSID e BSSID nunca exportados; sem telemetria | [cap. 4](04-dados.md#47-privacidade-campo-a-campo) |
 | Linux | `.deb` com Qt embutido num repositório APT próprio e assinado na 1.0; Debian oficial como objetivo seguinte | [cap. 7](07-distribuicao.md) |
 | Windows | MSIX na Microsoft Store (conta individual gratuita; a Store assina e atualiza) | [cap. 7](07-distribuicao.md#74-windows-microsoft-store) |

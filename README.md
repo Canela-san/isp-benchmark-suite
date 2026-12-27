@@ -16,7 +16,8 @@
 
 ## O que ele faz
 
-- **Cenários com título e descrição.** "Claro 500 Mega · Escritório" é um cenário; cada medição pertence a um e pode ter notas próprias. Assim dá para comparar operadoras (Claro × Vivo), planos e cômodos.
+- **Cenários com título e descrição.** "Claro · Casa" é um cenário; cada medição pertence a um, diz em que cômodo foi feita e pode ter notas próprias. Assim dá para comparar operadoras (Claro × Vivo), planos e cômodos.
+- **Mapa da casa:** rabisque a planta, ande com o notebook e meça em cada lugar. O app pinta onde o Wi-Fi é bom e onde não é, levando em conta as paredes e as portas.
 - **Cabo e cada Wi-Fi no mesmo cenário,** descobertos sozinhos e com os números separados. Com o cabo e o Wi-Fi ligados ao mesmo tempo, o app mede por um, depois pelo outro, e mostra quanto se perde.
 - **Medição honesta:** latência com a rede parada e durante o download, rajadas de perda, quedas, DNS e velocidade, separando o trecho até o roteador, até a operadora e até a internet. Falha fica registrada como falha, nunca como zero.
 - **Veredictos por uso:** navegação, vídeo em 4K, chamadas, jogos e trabalho remoto, de ótimo a ruim, dizendo o que pesou.
@@ -53,6 +54,8 @@ ispbench doctor                                    # verifica se este computador
 ispbench scenario add "Casa" --isp Claro --plan-down 500
 ispbench run --profile standard                    # mede (cerca de 4 minutos)
 ispbench run --via all                             # cabo e Wi-Fi ligados: mede por um e depois pelo outro
+ispbench run --room Quarto                         # diz em que cômodo o computador está
+ispbench room list                                 # os cômodos, do mais rápido ao mais lento
 ispbench campaign add --template week              # mede sozinho, 5 vezes por dia, por uma semana
 ispbench history                                   # as medições, da mais nova para a mais antiga
 ispbench history --computer notebook               # só as de um computador (ou --adapter, --network)

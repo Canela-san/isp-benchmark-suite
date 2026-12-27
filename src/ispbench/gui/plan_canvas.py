@@ -54,7 +54,7 @@ from ispbench.gui.theme import Tokens
 from ispbench.i18n import tr
 
 PAPER = (14.0, 9.0)
-"""The least there is to draw on, in metres: a small home with room around it."""
+"""The least there is to draw on, in meters: a small home with room around it."""
 DOT = 7.0
 NEAR_PX = 16.0
 """A click this close to a dot is on it."""
@@ -348,7 +348,7 @@ class PlanCanvas(QWidget):
                     return index
         return None
 
-    # --- metres and pixels ----------------------------------------------------------------------
+    # --- meters and pixels ----------------------------------------------------------------------
 
     def _fit(self, *, again: bool) -> None:
         """The part of the world on the screen. While drawing it only grows: what is under the
@@ -372,7 +372,7 @@ class PlanCanvas(QWidget):
         self._frame = frame
 
     def _view(self) -> tuple[float, float, float]:
-        """Pixels in a metre, and where the corner of the frame is."""
+        """Pixels in a meter, and where the corner of the frame is."""
         area = QRectF(self.rect()).adjusted(8, 8, -8, -8)
         scale = min(area.width() / self._frame.width(), area.height() / self._frame.height())
         left = area.center().x() - self._frame.width() * scale / 2
@@ -583,7 +583,7 @@ class PlanCanvas(QWidget):
             self._paint_here(painter, self.to_screen(self.here))
 
     def _paint_paper(self, painter: QPainter) -> None:
-        """A dot in each metre, to draw by."""
+        """A dot in each meter, to draw by."""
         t = self.tokens
         scale, _, _ = self._view()
         painter.setPen(Qt.PenStyle.NoPen)
@@ -593,7 +593,7 @@ class PlanCanvas(QWidget):
         for x in range(math.floor(left), math.ceil(right) + 1):
             for y in range(math.floor(top), math.ceil(bottom) + 1):
                 painter.drawEllipse(self.to_screen((x, y)), 1.1, 1.1)
-        # How long a metre is, in the corner.
+        # How long a meter is, in the corner.
         base = QPointF(16, self.height() - 16)
         painter.setPen(QPen(QColor(t.text_muted), 1.6))
         end = base + QPointF(scale, 0)

@@ -37,7 +37,7 @@ def make_plan(**changes: object) -> FloorPlan:
 
 
 def two_rooms() -> FloorPlan:
-    """A bedroom and a living room side by side, 4 by 4 metres each, with a door between them."""
+    """A bedroom and a living room side by side, 4 by 4 meters each, with a door between them."""
     plan = make_plan(rooms=(RoomLabel("Quarto", (2, 2)), RoomLabel("Sala", (6, 2))))
     for corners in (rectangle((0, 0), (4, 4)), rectangle((4, 0), (8, 4))):
         plan = with_walls(plan, corners)

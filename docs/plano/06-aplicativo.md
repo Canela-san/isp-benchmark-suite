@@ -16,6 +16,7 @@
 flowchart LR
     A["Assistente de primeiro uso"] --> I["Início"]
     I --> M["Medir"]
+    I --> MAPA["Mapa"]
     I --> C["Cenários"]
     I --> X["Comparar"]
     I --> H["Histórico"]
@@ -37,7 +38,7 @@ Barra lateral fixa com essas seções e, no topo, o **cenário ativo** (as medi�
 | 2 | Privacidade | O que é coletado, o que nunca é coletado, quem recebe dados (provedor do teste de velocidade). Consentimento opcional para o M-Lab. |
 | 3 | Sua conexão | Detecção automática de tudo o que está ligado: "Você está no cabo, a 1.000 Mbps. Você está no Wi-Fi 6 (5 GHz), sinal bom." A operadora e o roteador também se preenchem sozinhos. No Windows, pedido de permissão de localização com a explicação do porquê. |
 | 4 | Seu plano | Velocidade contratada de download e upload, com dica de onde achar (fatura, app da operadora). Pode pular. |
-| 5 | Primeiro cenário | Título sugerido a partir das respostas ("Claro 500 Mega · Sala"), descrição opcional. Vale para todas as conexões. |
+| 5 | Primeiro cenário | Título sugerido a partir das respostas ("Claro · Casa") e o cômodo de agora. Vale para todas as conexões e para a casa inteira. |
 | 6 | Primeiro teste | Teste rápido com a tela de medição ao vivo, terminando no resultado. |
 | 7 | Próximo passo | Sugestão: "Para saber como sua internet se comporta de verdade, meça 5 vezes por dia durante uma semana." Um clique cria a campanha. |
 
@@ -68,6 +69,17 @@ Os esboços abaixo mostram conteúdo e hierarquia, não o visual final.
 ```
 
 Com mais de uma conexão ligada, uma linha abaixo do botão diz por onde o teste vai medir: todas, uma depois da outra, ou só uma. Quando o cenário já foi medido por mais de uma, blocos lado a lado mostram a velocidade e o ping de cada, e o que vem abaixo (veredictos, avisos, gráficos) é da conexão escolhida ali.
+
+A linha **Onde** diz em que cômodo o computador está; o app lembra do último. Com mais de um cômodo medido, "Por cômodo" mostra cada um em blocos, do mais rápido ao mais lento, com "Casa toda" na frente.
+
+### Mapa
+
+Duas partes na mesma tela ([ADR 0018](../adr/0018-comodos-e-mapa-da-casa.md)):
+
+- **Desenhar a planta.** Ferramentas: cômodo (arrastar um retângulo e dar o nome), parede (rabiscar à mão livre; o app endireita os riscos e fecha os cantos), porta, roteador, nome e apagar, com desfazer e refazer. Cada mudança é gravada na hora. Não precisa de medidas certas.
+- **Medir.** Clicar onde o computador está e em **Medir aqui**. Cada ponto leva cerca de 20 segundos, e o mapa se pinta na hora. Os filtros escolhem o que o mapa mostra (sinal, download, upload, ping até o roteador), a conexão e o período. Clicar num ponto já medido abre a medição ou apaga, com desfazer.
+
+O teclado também serve: as setas andam pela planta e Enter mede. Os mesmos números aparecem numa tabela, e o mapa pode ser salvo como imagem.
 
 ### Medindo
 
@@ -105,7 +117,7 @@ Lista em cartões (título, descrição, ícone do meio, cor, número de mediç�
 
 ```text
   Novo cenário                                         [Preencher sozinho]
-  Título *       [Claro 500 Mega · Wi-Fi 6E · Escritório            ]  ← sugerido
+  Título *       [Claro · Casa                                      ]  ← sugerido
   Descrição      [Roteador novo da operadora, notebook na mesa       ]
   Operadora      [Claro            ▾]   detectada automaticamente
   Plano          Download [500] Mbps   Upload [50] Mbps   (?) onde achar
@@ -113,7 +125,7 @@ Lista em cartões (título, descrição, ícone do meio, cor, número de mediç�
   Conexão        (•) Todas  ( ) Só cabo  ( ) Só Wi-Fi  ( ) Só celular
   Wi-Fi          Padrão [Wi-Fi 6E ▾]   Banda [6 GHz ▾]   ← só para "Só Wi-Fi"
   Roteador       [TP-Link Archer AXE75             ]
-  Local          [Escritório, mesa                 ]
+  Lugar          [Casa                             ]   ← o cômodo fica em cada medição
   Computador     [Notebook do trabalho             ]
   Cor            ● ● ● ● ● ●
 ```
@@ -141,7 +153,7 @@ Os gráficos mostram a quantidade de medições, faixas de confiança e horário
 
 ### Histórico
 
-Tabela com busca e filtros (cenário, período, computador, placa de rede, conexão, rede, situação). Uma caixa em cada linha marca medições para mover, desconsiderar ou apagar; o que foi apagado espera 30 dias na lixeira. O detalhe de uma medição mostra:
+Tabela com busca e filtros (cenário, período, cômodo, computador, placa de rede, conexão, rede, situação). Uma caixa em cada linha marca medições para dizer o cômodo, mover, desconsiderar ou apagar; o que foi apagado espera 30 dias na lixeira. O detalhe de uma medição mostra:
 
 - linha do tempo da latência por alvo, com quedas e eventos marcados;
 - curva do teste de velocidade;
@@ -243,8 +255,9 @@ A mesma funcionalidade, para quem prefere terminal, scripts e servidores sem tel
 |---|---|
 | `ispbench doctor` | verifica se tudo está pronto: ICMP sem privilégio, ferramentas de Wi-Fi, pasta de dados, permissão de localização no Windows |
 | `ispbench scenario list / add / edit / archive` | gerencia cenários |
-| `ispbench run [--scenario ID] [--profile quick\|standard\|stability\|lan]` | faz uma medição; `--progress json` emite os eventos que a interface lê |
+| `ispbench run [--scenario ID] [--profile quick\|standard\|stability\|sweep\|lan] [--room NOME]` | faz uma medição; `--progress json` emite os eventos que a interface lê |
 | `ispbench history [--scenario ID] [--since 7d]` | lista medições |
+| `ispbench room list / set` | os cômodos medidos, e em qual foi cada medição |
 | `ispbench compare ID_A ID_B` | comparação em texto, com os mesmos veredictos da interface |
 | `ispbench campaign add / list / pause / remove` | campanhas e seus agendamentos no sistema |
 | `ispbench serve` | servidor de teste da rede local (modo parceiro) |

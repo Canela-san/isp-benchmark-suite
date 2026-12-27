@@ -131,7 +131,7 @@
           },
           "minItems": 2,
           "maxItems": 2,
-          "description": "Metres to the right and down from the corner of the floor plan."
+          "description": "Meters to the right and down from the corner of the floor plan."
         },
         "ignored": {
           "type": "boolean"

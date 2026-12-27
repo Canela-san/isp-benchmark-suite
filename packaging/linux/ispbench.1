@@ -15,11 +15,13 @@ abre o aplicativo com janelas. Toda opção de cada comando aparece com
 .BR \-\-help .
 .SH MEDIR
 .TP
-.BR run " [" \-\-profile " quick|standard|stability|lan] [" \-\-scenario " CENÁRIO]"
+.BR run " [" \-\-profile " quick|standard|stability|sweep|lan] [" \-\-scenario " CENÁRIO]"
 Mede agora e guarda o resultado. Com mais de uma conexão ligada,
 .BR "\-\-via cabo" ", " "\-\-via wifi" " ou o nome da placa escolhe por qual medir, e"
 .B \-\-via all
 mede por cada uma, uma depois da outra.
+.B \-\-room
+diz em que cômodo o computador está.
 .TP
 .B serve
 Liga este computador como parceiro, para outro medir a rede de casa contra ele com
@@ -39,7 +41,7 @@ A lista das medições, uma em detalhe, para que a conexão serve, dois cenário
 só) com margem de erro e o relatório em HTML.
 .B history
 aceita
-.BR \-\-computer ", " \-\-adapter " e " \-\-network ,
+.BR \-\-room ", " \-\-computer ", " \-\-adapter " e " \-\-network ,
 com parte do nome.
 .SH ORGANIZAR
 .TP
@@ -48,6 +50,9 @@ Manda medições para a lixeira, onde ficam 30 dias.
 .TP
 .BR trash " [" restore " | " empty ]
 Mostra a lixeira, traz de volta ou apaga de vez.
+.TP
+.BR "room list" " | " "room set " "NOME ID..."
+Os cômodos medidos, do mais rápido ao mais lento, e em qual foram feitas medições antigas.
 .TP
 .BR ignore " ID... [" \-\-undo ]
 Deixa medições fora das médias e das comparações, sem apagar.

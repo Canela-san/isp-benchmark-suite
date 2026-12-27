@@ -21,3 +21,4 @@ Cada arquivo registra uma decisão importante: o contexto, o que foi decidido, a
 | [0015](0015-modo-parceiro.md) | Modo parceiro com protocolo próprio, código de pareamento e busca por UDP | aceita |
 | [0016](0016-condicoes-da-medicao.md) | Cada medição guarda o computador, a placa e a rede; apagar passa pela lixeira | aceita |
 | [0017](0017-varias-conexoes.md) | Um cenário guarda várias conexões, e o app escolhe por qual medir | aceita |
+| [0018](0018-comodos-e-mapa-da-casa.md) | O cenário é a operadora numa casa, e o cômodo é um detalhe de cada medição | aceita |

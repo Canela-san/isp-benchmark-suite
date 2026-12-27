@@ -47,6 +47,8 @@ A fase 2 e a fase 3 respondem a uma pergunta que o projeto atual não faz: **a c
 | **Estabilidade** | 15–60 min | todas, com a fase 1 longa; velocidade no início e no fim; rota no início e no fim | Achar quedas e picos (substitui o uso atual de 20–30 min) |
 | **Rede local** | ~2 min | 0, latência até o roteador e o parceiro, vazão na rede local nos dois sentidos, 6 | Comparar Wi-Fi sem a operadora no caminho (ver 3.7) |
 
+A **varredura** (`sweep`, ~20 s) veio depois, para o [mapa da casa](06-aplicativo.md#mapa): 5 s de latência e 5 s de velocidade em cada sentido, com o sinal lido o tempo todo.
+
 ## 3.4 Sondas
 
 Todas as sondas são implementadas em Python, dentro do projeto, sem chamar `ping` ou `mtr` e ler texto. Isso garante o mesmo resultado no Linux e no Windows e guarda cada pacote individualmente.

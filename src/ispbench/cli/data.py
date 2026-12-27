@@ -459,7 +459,8 @@ def export(
         bool, typer.Option("--samples", help="CSV: cada sonda; JSON: inclui as sondas.")
     ] = False,
     no_notes: Annotated[
-        bool, typer.Option("--no-notes", help="Sem títulos e anotações das medições.")
+        bool,
+        typer.Option("--no-notes", help="Sem títulos, anotações, cômodos nem a planta."),
     ] = False,
     full_routes: Annotated[
         bool,

@@ -100,10 +100,10 @@ DESCRIPTION = """\
 Mede a qualidade da internet ao longo do tempo e compara conexões
  O ISP Bench mede latência, jitter, perda de pacotes, quedas e velocidade,
  com e sem carga, e guarda cada medição dentro de um cenário com título e
- descrição: a operadora, o plano, o meio (cabo, Wi-Fi 5, Wi-Fi 6E...), o
- roteador e o cômodo. Depois compara cenários com estatística honesta,
- dizendo quando ainda há poucos dados. Os dados ficam no computador, sem
- telemetria."""
+ descrição: a operadora, o plano, o meio (cabo, Wi-Fi 5, Wi-Fi 6E...) e o
+ roteador. Depois compara cenários com estatística honesta, dizendo quando
+ ainda há poucos dados, e desenha um mapa de onde o Wi-Fi é bom em casa.
+ Os dados ficam no computador, sem telemetria."""
 
 
 def version_from_source(root: Path = ROOT) -> str:

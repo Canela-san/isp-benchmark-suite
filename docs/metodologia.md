@@ -4,7 +4,7 @@ Esta página explica o que o ISP Bench mede, como transforma as medições em n�
 
 ## O que é uma medição
 
-Uma medição é uma sequência de testes feita de uma vez, sempre na mesma ordem e com a mesma duração. Ela pertence a um **cenário**: a combinação que você quer avaliar, como "Operadora X, plano de 500 Mega, na sala". Tudo o que o app conclui vem de várias medições de um cenário, nunca de uma só.
+Uma medição é uma sequência de testes feita de uma vez, sempre na mesma ordem e com a mesma duração. Ela pertence a um **cenário**: a combinação que você quer avaliar, como "Operadora X, plano de 500 Mega, em casa". O cômodo é um detalhe de cada medição. Tudo o que o app conclui vem de várias medições de um cenário, nunca de uma só.
 
 ### Cabo e Wi-Fi no mesmo cenário
 
@@ -13,15 +13,24 @@ Um cenário aceita todas as conexões, e o app descobre sozinho por qual está m
 - **Duas ligadas ao mesmo tempo.** Com o cabo e o Wi-Fi ligados, o app mede por uma e depois pela outra, e o resultado mostra as duas lado a lado. Uma de cada vez, porque juntas elas dividiriam a mesma internet. Também dá para escolher só uma.
 - **Por onde o tráfego sai.** Todas as sondas e o teste de velocidade são presos à placa escolhida, sem mudar a rede do computador e sem administrador. Com uma VPN ligada, escolher a placa mede por fora da VPN.
 - **Placa que não diz o padrão.** Uma placa de Wi-Fi parada às vezes não informa o padrão. A medição entra na única conexão que ela pode ser; se houver dúvida entre duas, fica à parte.
-- **Cenário de uma conexão só.** Continua possível, por exemplo "só o Wi-Fi do quarto": o app mede por ela mesmo com o cabo ligado, e marca o que for medido por outra.
+- **Cenário de uma conexão só.** Continua possível, por exemplo "só o Wi-Fi": o app mede por ela mesmo com o cabo ligado, e marca o que for medido por outra.
 
-Há quatro perfis:
+### Cômodos
+
+Enquanto você está na mesma casa, com a mesma operadora, o cenário é um só. Antes de medir, diga em que cômodo o computador está; o app lembra do último. Um cenário novo serve para outra casa ou outra operadora.
+
+- **Os números do Início são de um cômodo de cada vez,** o da última medição ou o que você escolher, com a opção "Casa toda". A média da casa depende de onde se mediu mais, então ela descreve menos do que parece.
+- **Corrigir depois.** No Histórico, marque as medições e clique em **Cômodo…**; no resultado, mude o campo "Onde".
+- **Comparar.** Em Comparar, escolha "Cômodos". Quando os dois lados de outra comparação foram medidos em cômodos diferentes, o app avisa.
+
+Há cinco perfis:
 
 | Perfil | Duração | O que faz |
 |---|---|---|
 | Rápido | cerca de 1 minuto | 10 s de latência com a rede parada e 10 s de velocidade em cada sentido |
 | Padrão | cerca de 4 minutos | 3 min de latência, 15 s de velocidade em cada sentido, DNS, abertura de sites e rota |
 | Estabilidade | de 15 a 60 minutos | latência o tempo todo para achar quedas e picos, rota no começo e no fim, velocidade no fim |
+| Varredura | cerca de 20 segundos | 5 s de latência e 5 s de velocidade em cada sentido, com o sinal do Wi-Fi lido o tempo todo ([mapa da casa](#mapa-da-casa)) |
 | Rede local | menos de 1 minuto | latência e velocidade contra outro computador da casa ([rede local](#rede-local)) |
 
 O perfil Padrão é a unidade das campanhas: é o que dá números comparáveis de um dia para o outro.
@@ -99,6 +108,20 @@ Testar o Wi-Fi pela internet tem um teto: o plano. Com um plano de 500 Mbps, um 
 - **Rodadas alternadas.** Para comparar dois cenários, o app mede A, B, A, B, 5 vezes cada. Assim o vizinho que liga o micro-ondas atrapalha os dois por igual. A cada rodada ele confere o meio, a banda e o padrão do Wi-Fi e só mede na conexão que o cenário diz.
 - **Separado da internet.** Esses números não entram nos veredictos nem nos indicadores: só aparecem na própria medição, no histórico e na comparação entre os dois cenários.
 
+## Mapa da casa
+
+O mapa mostra onde o Wi-Fi é bom e onde não é. Você rabisca a planta (paredes, portas e o roteador), leva o computador a um lugar, clica nele na planta e mede. O mapa vale para o Wi-Fi: pelo cabo, ele sairia igual em toda parte.
+
+- **Cada ponto é uma varredura** de cerca de 20 segundos, com o computador parado. O sinal é lido duas vezes por segundo e o mapa usa a mediana, porque uma leitura só varia vários dBm.
+- **O que o mapa mostra:** sinal, download, upload ou ping até o roteador. O sinal tem escala fixa, de −85 a −45 dBm, para mapas de dias diferentes terem as mesmas cores. As velocidades começam do zero e vão até a maior medida; no ping, a melhor cor é a de 0 ms.
+- **Entre um ponto e outro** (`src/ispbench/analysis/heatmap.py`), o valor é a média dos pontos, pesando menos os mais distantes. A distância é a do caminho: passar por uma porta não custa nada, e atravessar uma parede conta como 4 metros a mais. Uma parede de verdade pode tirar mais ou menos do que isso, então a cor entre os pontos é uma estimativa. Os números escritos são os medidos.
+- **Onde a cor some, falta medir.** Ela é cheia até 3 metros de um ponto e acaba a 7.
+- **Várias medições no mesmo lugar** contam como uma, pela mediana. O filtro de período serve para ver o antes e o depois de mudar o roteador de lugar.
+- **Uma conexão de cada vez.** O 2,4 GHz e o 5 GHz chegam a lugares diferentes, então cada um tem o seu mapa.
+- **Medições sem ponto,** que só dizem o cômodo, entram junto do nome dele na planta, enquanto não houver um ponto medido ali.
+
+Comece por um ponto no meio de cada cômodo e outro no canto mais longe do roteador. Meça de novo onde a cor muda muito.
+
 ## O que o app observa
 
 Cada medição leva observações quando algo pode ter afetado o resultado:
@@ -149,7 +172,7 @@ O app diz, para cada uso, se a conexão está **Ótima**, **Boa**, **Regular** o
 
 ## Comparar
 
-Os dois lados podem ser dois cenários ou duas conexões do mesmo cenário (cabo e Wi-Fi 6, por exemplo). A conta é a mesma:
+Os dois lados podem ser dois cenários, duas conexões do mesmo cenário (cabo e Wi-Fi 6, por exemplo) ou dois cômodos. A conta é a mesma:
 
 - **A unidade é a medição, não a sonda.** As sondas de uma mesma medição não são independentes: tratar 1.800 pings como 1.800 observações daria uma certeza falsa.
 - Para cada número, o app compara as medianas das medições de A e de B e calcula um intervalo de confiança de 95% para a diferença, reamostrando as medições (bootstrap, 2.000 reamostras, sempre com a mesma semente: os mesmos dados dão sempre o mesmo resultado).

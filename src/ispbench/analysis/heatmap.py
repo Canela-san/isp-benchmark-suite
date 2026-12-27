@@ -2,7 +2,7 @@
 (docs/metodologia.md, "Mapa da casa").
 
 A signal does not go through a wall as it goes through a door. So the distance between a spot and
-another place is the length of the way there, and each wall crossed counts as some metres more. The
+another place is the length of the way there, and each wall crossed counts as some meters more. The
 value of a place is the average of the spots, each weighing less the farther it is. Far from every
 spot nothing is known, and the map says so by fading out: it does not guess.
 
