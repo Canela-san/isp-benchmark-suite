@@ -24,6 +24,7 @@ from pytestqt.qtbot import QtBot
 from ispbench.domain import Scenario
 from ispbench.gui import theme
 from ispbench.gui.context import AppContext
+from ispbench.gui.dns_help import HowToDialog
 from ispbench.gui.main_window import MainWindow
 from ispbench.gui.pages.scenario_editor import ScenarioEditor
 from ispbench.gui.theme import DARK, LIGHT, Tokens
@@ -62,7 +63,7 @@ def contrast(image: QImage, area: QRect) -> float:
 
 
 def unreadable(root: QWidget) -> list[str]:
-    """Labels and buttons under ``root`` whose text does not stand out."""
+    """Labels and buttons under ``root`` whose text does not stand out, or is cut."""
     image = root.grab().toImage()
     scale = image.devicePixelRatio()
     found = []
@@ -72,6 +73,11 @@ def unreadable(root: QWidget) -> list[str]:
         text = widget.text().strip()
         if not text or not widget.isEnabled() or widget.width() < 4:
             continue
+        if isinstance(widget, QLabel):
+            wraps = widget.wordWrap()
+            needs = widget.heightForWidth(widget.width()) if wraps else widget.sizeHint().height()
+            if needs > widget.height() + 2:
+                found.append(f"{text[:40]!r}: cut, {widget.height()} of {needs} px")
         # A strip across the middle, where the text is even in a tall cell, keeps the test quick.
         corner = widget.mapTo(root, QPoint(0, 0))
         height = min(widget.height(), 40)
@@ -138,6 +144,22 @@ def test_every_text_can_be_read(
         window.wizard._go(step)
         problems += [f"assistant {step}: {p}" for p in unreadable(window.wizard)]
         problems += [f"assistant {step}: {p}" for p in unreadable_lists(window.wizard)]
+    assert not problems
+
+
+def test_the_dns_notice_and_its_help_can_be_read(
+    qtbot: QtBot, themed: AppContext, slow_dns: list[str]
+) -> None:
+    window = MainWindow(themed)
+    qtbot.addWidget(window)
+    window.resize(window.minimumSize())
+    window.show()
+    problems = [f"home: {p}" for p in unreadable(window.home.widget())]
+    window.open_run(slow_dns[0], "result")
+    problems += [f"result: {p}" for p in unreadable(window.run_page.widget())]
+    dialog = HowToDialog(themed.tokens, "Cloudflare", "1.1.1.1", window)
+    dialog.show()
+    problems += [f"help: {p}" for p in unreadable(dialog)]
     assert not problems
 
 

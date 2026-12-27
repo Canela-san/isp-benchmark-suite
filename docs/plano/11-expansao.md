@@ -47,7 +47,7 @@ O texto diz "provavelmente" quando a evidência não é forte e mostra os númer
 
 ### Verificador de DNS
 
-Compara o DNS da operadora com Cloudflare, Google e Quad9 **na sua conexão**: tempo mediano de consultas a nomes populares, com e sem cache. Também verifica se a operadora redireciona endereços inexistentes para uma página própria e se DNS criptografado (DoH) funciona. O app não muda a configuração do sistema: mostra o resultado e explica como trocar.
+Compara o DNS da operadora com Cloudflare, Google e Quad9 **na sua conexão**: tempo mediano de consultas a nomes famosos e a sites menos visitados. Também verifica se a operadora redireciona endereços inexistentes para uma página própria e se DNS criptografado (DoH) funciona. O app não muda a configuração do sistema: mostra o resultado e explica como trocar.
 
 ### Conexão por dentro
 

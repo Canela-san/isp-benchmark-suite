@@ -31,9 +31,15 @@ class ProfileSpec:
     dns_queries: int = 10
     https_requests: int = 5
     dns_interval_s: float = 1.0
+    dns_new_names: int = 10
+    """Rarely visited sites asked to each DNS, in the same time as ``dns_queries``."""
     path_hops: int = 8
     route_rounds: int = 3
     route_gap_s: float = 0.5
+
+    @property
+    def dns_new_interval_s(self) -> float:
+        return self.dns_queries * self.dns_interval_s / max(1, self.dns_new_names)
 
     @property
     def planned_s(self) -> float:

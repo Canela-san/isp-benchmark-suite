@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from ispbench.analysis.dns_advice import Problem, dns_advice
 from ispbench.analysis.metrics import run_metrics
 from ispbench.domain import (
     Direction,
@@ -24,9 +25,9 @@ from ispbench.domain import (
 from ispbench.domain import flags as run_flags
 from ispbench.runner.core import Runner
 from ispbench.runner.profiles import PROFILES, ProfileSpec
-from ispbench.simnet import SimConfig, SimNetwork, SimSpeed
+from ispbench.simnet import PRESETS, SimConfig, SimNetwork, SimSpeed
 from ispbench.storage import Database
-from ispbench.targets import GATEWAY, ISP_EDGE
+from ispbench.targets import DNS_PUBLIC_NEW, DNS_SYSTEM_NEW, GATEWAY, ISP_EDGE
 from ispbench.throughput import ProviderUnavailableError, ServerInfo
 from tests.factories import make_scenario
 
@@ -106,6 +107,38 @@ def test_standard_run_is_complete(tmp_path: Any) -> None:
         db.runs.add(bundle)
         stored = db.runs.bundle(run.id, private=True)
     assert stored == bundle
+
+
+def test_the_dns_is_asked_for_less_visited_sites_too() -> None:
+    events: list[dict[str, Any]] = []
+    bundle = measure(PRESETS["dns-new"](), events=events)
+    m = run_metrics(bundle)
+    assert m.dns_system_ms is not None and m.dns_system_ms < 10
+    assert m.dns_system_new_ms is not None and m.dns_system_new_ms > 150
+    assert m.dns_public_new_ms is not None and m.dns_public_new_ms < 30
+    assert m.dns_system_new_loss_pct and m.dns_public_new_loss_pct == 0
+    asked = {s.target_id: s.sent for s in bundle.latency if s.probe is ProbeKind.DNS}
+    assert asked[DNS_SYSTEM_NEW] == asked[DNS_PUBLIC_NEW] == 10
+    advice = dns_advice([m])
+    assert advice is not None and advice.problem is Problem.NEW
+    assert dns_advice([run_metrics(measure())]) is None
+
+
+def test_a_bad_dns_does_not_cost_a_target() -> None:
+    """Seen on a real connection: the DNS left one name without an answer, and every run there came
+    out incomplete."""
+    network = SimNetwork()
+
+    async def forgetful(host: str, version: int) -> list[str]:
+        return [] if "us-east-1" in host else await network.resolve(host, version)
+
+    bundle = measure(resolve=forgetful, resolve_public=network.resolve)
+    assert bundle.run.status is RunStatus.OK
+    assert bundle.run.context["system_dns_missed"] == ["aws-us"]
+    assert run_metrics(bundle).international_ms is not None
+    alone = measure(resolve=forgetful)
+    assert alone.run.status is RunStatus.PARTIAL
+    assert alone.run.context["unresolved_targets"] == ["aws-us"]
 
 
 def test_lossy_link_records_losses_not_zeros() -> None:

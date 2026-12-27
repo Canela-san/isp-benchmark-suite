@@ -27,6 +27,7 @@ from rich.text import Text
 
 from ispbench import config as config_module
 from ispbench import textfmt
+from ispbench.analysis.dns_advice import dns_advice
 from ispbench.analysis.metrics import RunMetrics, run_metrics
 from ispbench.cli.base import CliError, DbOption, app, console
 from ispbench.cli.scenarios import resolve_scenario
@@ -161,6 +162,10 @@ def print_summary(bundle: RunBundle, metrics: RunMetrics, elapsed_s: float) -> N
     notes = [run_flags.describe(f) for f in run.flags if f != run_flags.OUTAGE]
     for note in notes:
         console.print(f"[yellow]![/] {note}")
+    advice = dns_advice([metrics])
+    if advice is not None:
+        console.print(f"[yellow]![/] {advice.title}. {advice.text}")
+        console.print("  Para comparar com outros: ispbench tool dns")
 
 
 def _print_lan(m: RunMetrics) -> None:

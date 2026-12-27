@@ -95,6 +95,19 @@ async def dns_query(server: str, name: str, *, timeout: float = TIMEOUT_S) -> Pr
     return ProbeResult(ReplyKind.ERROR, elapsed, error=dns.rcode.to_text(response.rcode()))
 
 
+async def resolve_at(
+    server: str, host: str, *, version: int = 4, timeout: float = TIMEOUT_S
+) -> list[str]:
+    """Addresses of ``host`` according to one server, going around the system's own."""
+    kind = dns.rdatatype.AAAA if version == 6 else dns.rdatatype.A
+    query = dns.message.make_query(host, kind)
+    try:
+        response = await dns.asyncquery.udp(query, server, timeout=timeout)
+    except dns.exception.DNSException, OSError:
+        return []
+    return [item.address for rrset in response.answer if rrset.rdtype == kind for item in rrset]
+
+
 @cache
 def _tls_context() -> ssl.SSLContext:
     # certifi's list of authorities: the same on every system and inside the packages.

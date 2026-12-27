@@ -22,6 +22,7 @@
 - **Está lento agora?** Um teste de um minuto diz se o problema é o Wi-Fi, o cabo, a operadora, o DNS ou outro programa usando a internet, e o que fazer.
 - **Campanhas:** o computador mede sozinho em horários marcados, por uma semana ou um mês, mesmo com o app fechado, e um mapa mostra o que foi medido e o que falta.
 - **Rede local:** mede o Wi-Fi contra outro computador da casa, sem a operadora no meio, e compara Wi-Fi 5, Wi-Fi 6E e cabo em rodadas alternadas.
+- **DNS lento, sem precisar saber o que é DNS:** cada medição confere se ele atrasa a abertura dos sites. Quando atrasa, o app avisa, compara com os públicos e ensina a trocar.
 - **Ferramentas:** qual DNS é mais rápido na sua conexão, se um site está no ar, o caminho até um servidor e o ping ao vivo.
 - **Comparações com estatística:** por operadora, meio e horário, com intervalo de confiança e aviso quando ainda há poucos dados.
 - **Relatório HTML** para guardar ou anexar numa reclamação, com indicadores no estilo da Anatel. Como cada número é calculado está na [metodologia](docs/metodologia.md).

@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from ispbench.domain import Direction, Medium, ThroughputKind, WifiStandard
 from ispbench.netinfo import NetContext, WifiInfo
 from ispbench.probes import TIMED_OUT, ProbeResult, ReplyKind
+from ispbench.probes.names import LESS_VISITED
 from ispbench.runner.toolkit import Toolkit
 from ispbench.targets import Catalog, builtin_catalog
 from ispbench.throughput import ByteCounter, ProviderUnavailableError, ServerInfo
@@ -74,6 +75,9 @@ class SimConfig:
     isp_down: bool = False
     """On the router, with nothing past it: no names, no answers, no speed test."""
     dns_ms: dict[str, float] = field(default_factory=lambda: {GATEWAY: 14.0, "1.1.1.1": 6.0})
+    dns_new_ms: dict[str, float] = field(default_factory=lambda: {GATEWAY: 38.0, "1.1.1.1": 24.0})
+    """For the sites few people open."""
+    dns_new_loss: dict[str, float] = field(default_factory=dict)
     cgnat: bool = False
     nat: str = "cone"
     link_mbps: float = 1000.0
@@ -110,7 +114,19 @@ PRESETS: dict[str, Callable[[], SimConfig]] = {
         default=SimLink(58.0, 16.0, loss=0.03),
         download_mbps=120.0,
     ),
-    "dns": lambda: SimConfig(bufferbloat_ms=3.0, dns_ms={GATEWAY: 260.0, "1.1.1.1": 8.0}),
+    "dns": lambda: SimConfig(
+        bufferbloat_ms=3.0,
+        dns_ms={GATEWAY: 260.0, "1.1.1.1": 8.0},
+        dns_new_ms={GATEWAY: 410.0, "1.1.1.1": 26.0},
+    ),
+    "dns-new": lambda: SimConfig(
+        bufferbloat_ms=3.0,
+        download_mbps=480.0,
+        upload_mbps=48.0,
+        dns_ms={GATEWAY: 4.0, "1.1.1.1": 11.0},
+        dns_new_ms={GATEWAY: 190.0, "1.1.1.1": 14.0},
+        dns_new_loss={GATEWAY: 0.35},
+    ),
     "bufferbloat": lambda: SimConfig(bufferbloat_ms=190.0),
     "background": lambda: SimConfig(bufferbloat_ms=3.0, background_mbps=60.0),
     "slow-cable": lambda: SimConfig(
@@ -216,12 +232,15 @@ class SimNetwork:
 
     async def dns(self, server: str, name: str, timeout: float) -> ProbeResult:
         await asyncio.sleep(0)
-        base = self.config.dns_ms.get(server)
+        new = name in LESS_VISITED
+        base = (self.config.dns_new_ms if new else self.config.dns_ms).get(server)
         if base is None:
             return TIMED_OUT
         if not self.config.online or self.config.isp_down:
             return TIMED_OUT
-        rng = self._rng("dns", server)
+        rng = self._rng("dns-new" if new else "dns", server)
+        if new and rng.random() < self.config.dns_new_loss.get(server, 0.0):
+            return TIMED_OUT
         return ProbeResult(
             ReplyKind.REPLY, round((base + abs(rng.gauss(0, 1.5))) * 1000), responder=server
         )

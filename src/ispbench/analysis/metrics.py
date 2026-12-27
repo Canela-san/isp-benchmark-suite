@@ -29,7 +29,9 @@ from ispbench.domain.clock import parse_utc
 from ispbench.i18n import N_
 from ispbench.targets import (
     DNS_PUBLIC,
+    DNS_PUBLIC_NEW,
     DNS_SYSTEM,
+    DNS_SYSTEM_NEW,
     GATEWAY,
     ISP_EDGE,
     PARTNER,
@@ -42,6 +44,7 @@ LOAD_TARGET = "cloudflare"
 GAMES = ("valve-gru", "aws-sa")
 """Games: the Steam relays in São Paulo; the São Paulo data center when they are missing."""
 INTERNATIONAL = ("aws-us",)
+_DNS = (DNS_SYSTEM, DNS_PUBLIC, DNS_SYSTEM_NEW, DNS_PUBLIC_NEW)
 _IDLE = (Phase.IDLE, Phase.STABILITY)
 _BAD_ICMP = {run_flags.ICMP_RATE_LIMIT_SUSPECTED, run_flags.ICMP_UNREACHABLE}
 
@@ -85,6 +88,12 @@ class RunMetrics:
     bufferbloat_grade: str | None = None
     dns_system_ms: float | None = None
     dns_public_ms: float | None = None
+    dns_system_new_ms: float | None = None
+    """For sites few people open, which the server has to go and look up."""
+    dns_system_new_loss_pct: float | None = None
+    """Questions it did not answer in two seconds."""
+    dns_public_new_ms: float | None = None
+    dns_public_new_loss_pct: float | None = None
     web_ms: float | None = None
     games_ms: float | None = None
     games_p95_ms: float | None = None
@@ -200,6 +209,7 @@ def run_metrics(bundle: RunBundle) -> RunMetrics:
     partner = [s for s in series if s.target_id == PARTNER and s.phase in _IDLE]
     web_ids = tuple(t.id for t in builtin_catalog().targets if t.category is Category.WEB)
     web = [s for s in series if s.target_id in web_ids and s.probe is ProbeKind.HTTPS]
+    dns = {name: [s for s in series if s.target_id == name] for name in _DNS}
     return RunMetrics(
         run_id=run.id,
         scenario_id=run.scenario_id,
@@ -223,8 +233,12 @@ def run_metrics(bundle: RunBundle) -> RunMetrics:
         loaded_upload_ms=ul_ms,
         bufferbloat_ms=bloat,
         bufferbloat_grade=bufferbloat_grade(bloat),
-        dns_system_ms=_median_of([_rtt(s) for s in series if s.target_id == DNS_SYSTEM]),
-        dns_public_ms=_median_of([_rtt(s) for s in series if s.target_id == DNS_PUBLIC]),
+        dns_system_ms=_median_of([_rtt(s) for s in dns[DNS_SYSTEM]]),
+        dns_public_ms=_median_of([_rtt(s) for s in dns[DNS_PUBLIC]]),
+        dns_system_new_ms=_median_of([_rtt(s) for s in dns[DNS_SYSTEM_NEW]]),
+        dns_system_new_loss_pct=_loss(dns[DNS_SYSTEM_NEW]),
+        dns_public_new_ms=_median_of([_rtt(s) for s in dns[DNS_PUBLIC_NEW]]),
+        dns_public_new_loss_pct=_loss(dns[DNS_PUBLIC_NEW]),
         web_ms=_median_of([_rtt(s) for s in web]),
         games_ms=_median_of([_rtt(s) for s in games]),
         games_p95_ms=_median_of([s.rtt_p95_ms for s in games]),
@@ -260,6 +274,8 @@ LABELS: dict[str, tuple[str, str]] = {
     "loaded_upload_ms": (N_("Latência enviando"), "ms"),
     "dns_system_ms": (N_("DNS do sistema"), "ms"),
     "dns_public_ms": (N_("DNS público"), "ms"),
+    "dns_system_new_ms": (N_("DNS, sites menos visitados"), "ms"),
+    "dns_system_new_loss_pct": (N_("DNS sem resposta"), "%"),
     "web_ms": (N_("Abrir uma página"), "ms"),
     "games_ms": (N_("Jogos (São Paulo)"), "ms"),
     "games_p95_ms": (N_("Jogos p95"), "ms"),

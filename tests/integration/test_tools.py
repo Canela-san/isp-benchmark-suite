@@ -40,7 +40,7 @@ def servers(
 
 
 def compare(mine: str, times: dict[str, tuple[float, float]], **options: Any) -> list[ServerResult]:
-    return asyncio.run(dns.compare([mine], asker=servers(times, **options)))
+    return asyncio.run(dns.compare(mine, asker=servers(times, **options)))
 
 
 def test_a_slower_dns_is_worth_changing() -> None:
@@ -60,6 +60,29 @@ def test_slow_only_for_new_names_is_worth_changing_too() -> None:
 def test_a_good_dns_stays() -> None:
     found = compare("10.0.0.1", {"10.0.0.1": (5.0, 30.0), "8.8.8.8": (4.0, 25.0)})
     assert dns.best_change(found) is None
+
+
+def test_an_isp_that_shares_its_memory_is_asked_once() -> None:
+    """The bug of a real connection: the ISP lists four servers with one memory. Asking all of them
+    made three look instant, and the slow one was called good."""
+    found = compare("10.0.0.1", {"10.0.0.1": (4.0, 192.0), "1.1.1.1": (9.4, 14.7)})
+    assert [r.address for r in found if r.system] == ["10.0.0.1"]
+    best = dns.best_change(found)
+    assert best is not None and best.name == "Cloudflare"
+
+
+def test_questions_without_an_answer_count() -> None:
+    def result(name: str, lost: int, new: float, *, system: bool = False) -> ServerResult:
+        return ServerResult(name, name, system, 9.0, new, lost, 42, False, lost, 12)
+
+    mine = result("Do sistema", 5, 30.0, system=True)
+    # The quickest answer of the three leaves half of the questions waiting: not a good change.
+    best = dns.best_change([mine, result("Quad9", 6, 12.0), result("Google", 0, 20.0)])
+    assert best is not None and best.name == "Google"
+    # One lost packet is chance, and does not hand the place to a slower server.
+    best = dns.best_change([mine, result("Cloudflare", 1, 12.0), result("Google", 0, 20.0)])
+    assert best is not None and best.name == "Cloudflare"
+    assert mine.works  # it knows the famous names: what fails is the rest
 
 
 def test_a_silent_dns_is_replaced_quickly() -> None:

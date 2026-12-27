@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from ispbench.netinfo import NetContext
 from ispbench.probes import IcmpBackend, IcmpUnavailableError, ProbeResult, system_icmp
-from ispbench.targets import Catalog, builtin_catalog
+from ispbench.targets import PUBLIC_DNS, Catalog, builtin_catalog
 from ispbench.throughput import ThroughputProvider
 
 TcpProbe = Callable[[str, int, float], Awaitable[ProbeResult]]
@@ -39,6 +39,8 @@ class Toolkit:
     speed: ThroughputProvider | None
     catalog: Catalog
     nat: NatCheck | None = None
+    resolve_public: Resolver | None = None
+    """The same question to a public DNS, for when the system's leaves it without an answer."""
 
 
 def speed_provider(name: str) -> ThroughputProvider | None:
@@ -77,6 +79,9 @@ def system_toolkit(*, provider: str = "cloudflare") -> Toolkit:
     async def resolve(host: str, version: int) -> list[str]:
         return await net.resolve(host, version=version)
 
+    async def resolve_public(host: str, version: int) -> list[str]:
+        return await net.resolve_at(PUBLIC_DNS, host, version=version)
+
     async def nat() -> str:
         from ispbench.probes.stun import nat_type
 
@@ -94,4 +99,5 @@ def system_toolkit(*, provider: str = "cloudflare") -> Toolkit:
         speed=speed_provider(provider),
         catalog=builtin_catalog(),
         nat=nat,
+        resolve_public=resolve_public,
     )

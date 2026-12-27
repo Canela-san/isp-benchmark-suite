@@ -23,6 +23,11 @@ PARTNER = "partner"
 """The other computer of a test of the home network (``ispbench.lan``)."""
 DNS_SYSTEM = "dns-system"
 DNS_PUBLIC = "dns-cloudflare"
+PUBLIC_DNS = "1.1.1.1"
+"""Address of ``DNS_PUBLIC``."""
+DNS_SYSTEM_NEW = "dns-system-new"
+"""The same servers, asked for sites few people open (``ispbench.probes.names``)."""
+DNS_PUBLIC_NEW = "dns-cloudflare-new"
 
 
 class Category(StrEnum):
@@ -86,6 +91,8 @@ LABELS: dict[str, str] = {
     PARTNER: N_("Computador parceiro"),
     DNS_SYSTEM: N_("DNS do sistema"),
     DNS_PUBLIC: N_("DNS público (Cloudflare)"),
+    DNS_SYSTEM_NEW: N_("DNS do sistema, sites menos visitados"),
+    DNS_PUBLIC_NEW: N_("DNS público (Cloudflare), sites menos visitados"),
 }
 
 

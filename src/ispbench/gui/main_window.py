@@ -114,6 +114,7 @@ class MainWindow(QMainWindow):
         self.home.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
         self.home.create_scenario.connect(self._create_scenario)
         self.home.open_campaigns.connect(lambda: self.show_screen("campaigns"))
+        self.home.compare_dns.connect(self._compare_dns)
         self.campaigns = CampaignsPage(self.ctx)
         self.campaigns.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
         self.campaigns.create_scenario.connect(self._create_scenario)
@@ -131,6 +132,7 @@ class MainWindow(QMainWindow):
         self.run_page = RunPage(self.ctx)
         self.run_page.test_again.connect(self._test_again)
         self.run_page.back.connect(self._back_from_run)
+        self.run_page.compare_dns.connect(self._compare_dns)
         self.run_page.deleted.connect(self._back_from_run)
         self.screens: dict[str, QWidget] = {
             "home": self.home,
@@ -289,6 +291,10 @@ class MainWindow(QMainWindow):
     def _compare_pair(self, first: str, second: str) -> None:
         self.show_screen("compare")
         self.compare.choose(first, second)
+
+    def _compare_dns(self) -> None:
+        self.show_screen("tools")
+        self.tools.compare_dns()
 
     def _back_from_run(self) -> None:
         self.show_screen(self._run_origin)

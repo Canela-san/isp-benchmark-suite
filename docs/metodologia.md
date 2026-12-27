@@ -33,7 +33,7 @@ Uma campanha mede um cenário sozinha, em horários marcados, por alguns dias. �
 1. **Preparação.** O app lê o contexto da conexão (cabo ou Wi-Fi, banda, canal e sinal do Wi-Fi, VPN, tráfego de outros programas), descobre o roteador e o primeiro equipamento da operadora pelos primeiros saltos da rota, escolhe o servidor do teste de velocidade e confere se o IPv6 funciona.
 2. **Latência com a rede parada.** Uma sonda por segundo para cada destino.
 3. **Velocidade.** Download e depois upload. Enquanto isso, cinco sondas por segundo vão para o roteador e para a Cloudflare: é a latência sob carga.
-4. **DNS e sites.** Dez consultas de DNS ao servidor do sistema e ao da Cloudflare, e cinco aberturas de página (o tempo até o primeiro byte por HTTPS).
+4. **DNS e sites.** Dez consultas de nomes famosos ao DNS em uso e ao da Cloudflare, mais dez de sites menos visitados aos mesmos dois, e cinco aberturas de página (o tempo até o primeiro byte por HTTPS). Veja [Aviso do DNS](#aviso-do-dns).
 5. **Rota.** O caminho até os destinos de referência, salto a salto.
 
 Se você cancelar no meio, o que foi medido até ali fica guardado, marcado como cancelado.
@@ -49,7 +49,7 @@ Se você cancelar no meio, o que foi medido até ali fica guardado, marcado como
 | Data center da AWS em São Paulo | Onde muitos serviços brasileiros rodam |
 | Servidores da Steam em São Paulo | Jogos online |
 | AWS nos EUA (Virgínia) | Uma referência internacional |
-| DNS do sistema e da Cloudflare | Quanto tempo leva para achar um endereço |
+| DNS em uso e o da Cloudflare | Quanto tempo leva para achar um endereço, de sites famosos e dos menos visitados |
 | Google e Cloudflare por HTTPS | O tempo de abrir uma página |
 
 A lista completa, com os endereços e as sondas de cada destino, fica no catálogo do app (`src/ispbench/data/targets.toml`). Uma mudança no catálogo muda a versão dele, que também vai gravada em cada medição.
@@ -130,7 +130,7 @@ O app diz, para cada uso, se a conexão está **Ótima**, **Boa**, **Regular** o
 
 ## Diagnóstico guiado
 
-O botão **Está lento agora?** faz uma medição rápida e procura onde está o problema, trecho por trecho: o computador, o roteador, a operadora, a internet e o DNS. As perguntas seguem esta ordem, e a primeira que responder "sim" dá o diagnóstico (versão 3, `src/ispbench/analysis/diagnosis.py`):
+O botão **Está lento agora?** faz uma medição rápida e procura onde está o problema, trecho por trecho: o computador, o roteador, a operadora, a internet e o DNS. As perguntas seguem esta ordem, e a primeira que responder "sim" dá o diagnóstico (versão 4, `src/ispbench/analysis/diagnosis.py`):
 
 1. **Sem conexão:** nenhum servidor respondeu durante o teste.
 2. **Outros programas usando a internet:** o tráfego do computador passou bastante do que o teste gerou. Os números ficam mais baixos do que a conexão consegue, e o diagnóstico pede para pausar downloads e repetir.
@@ -142,11 +142,28 @@ O botão **Está lento agora?** faz uma medição rápida e procura onde está o
 8. **DNS:** o DNS da rede leva 100 ms ou mais para responder e é pelo menos 50 ms mais lento que um DNS público.
 9. **Abaixo do plano:** latência e perda normais, mas o download ficou abaixo de 50% do plano.
 10. **Teste de velocidade que falhou:** o resto está normal, mas o servidor do teste não respondeu ou recusou. O diagnóstico diz que falta parte da resposta, em vez de dizer que está tudo bem.
-11. **Nada encontrado:** "agora a conexão está boa", com a sugestão de medir em outros horários se a lentidão voltar.
+11. **DNS nos sites menos visitados:** está tudo bem, mas o DNS em uso demora ou não responde fora dos nomes famosos, pela regra do [Aviso do DNS](#aviso-do-dns). Fica por último porque só aparece em alguns sites.
+12. **Nada encontrado:** "agora a conexão está boa", com a sugestão de medir em outros horários se a lentidão voltar.
 
 Cada diagnóstico mostra os números que o justificam e diz o que fazer, na ordem em que vale tentar. Uma medição só vê aquele momento; para um problema que vai e volta, o caminho são várias medições ao longo da semana.
 
 Quando a internet não responde nada, a primeira pergunta é se o roteador responde. Se sim, o problema está depois dele: no modem, na linha ou na operadora.
+
+## Aviso do DNS
+
+O DNS traduz o nome dos sites em endereços, e cada site novo espera por ele. Perguntar só por nomes famosos esconde o problema: todo DNS sabe esses de cor. A diferença aparece nos outros, que ele precisa sair para procurar.
+
+- **O que é perguntado.** Dez sites reais, sorteados de uma lista de cerca de mil (`src/ispbench/data/less_visited.txt`): prefeituras, universidades, jornais e projetos de software livre. O app só pergunta o endereço, não abre nenhum deles. Quase sempre o DNS precisa procurar, a menos que outro cliente tenha acabado de perguntar, como na vida real. A lista é grande de propósito: com cem sites, uma campanha encheria a memória do DNS com eles, e a demora sumiria só da medição.
+- **Comparação justa.** O DNS em uso e o da Cloudflare recebem os mesmos nomes, cada um começando num ponto da lista. Se um só repassa as perguntas ao outro, os dois têm a mesma parte das primeiras vezes.
+- **Qual DNS.** O primeiro da lista do sistema, que só procura o seguinte quando esse falha. Os outros da mesma operadora dividem a memória com ele e pareceriam rápidos com as respostas que o primeiro acabou de buscar.
+- **Quando vale trocar.** Quando o DNS em uso perde por 20 ms ou mais nos nomes famosos, por 50 ms ou mais nos menos visitados, ou deixa sem resposta em 2 segundos 25 pontos a mais das perguntas. Se ele ganha por essa mesma margem em algum dos três, o app não sugere a troca.
+- **Onde aparece.** No resultado, com os números daquela medição. No Início, só quando se repete: a mediana das últimas 5 medições com o mesmo DNS, a partir de 3. Trocou o DNS, o aviso some. Medições com VPN não contam.
+
+O aviso, o diagnóstico guiado e o comparador das Ferramentas usam a mesma regra (`src/ispbench/analysis/dns_advice.py`). O app não muda a rede do sistema: mostra os números e ensina a trocar.
+
+O comparador inclui o Google e o Quad9 porque o melhor DNS depende da conexão: um servidor público longe da sua operadora pode ser pior que o dela.
+
+Quando o DNS em uso não acha um dos destinos da medição, o app pergunta ao da Cloudflare e registra o que faltou, para um DNS ruim não deixar a medição incompleta.
 
 ## Indicadores no estilo da Anatel
 

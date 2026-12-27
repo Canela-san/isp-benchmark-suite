@@ -976,6 +976,30 @@
             "null"
           ]
         },
+        "dns_system_new_ms": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "dns_system_new_loss_pct": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "dns_public_new_ms": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "dns_public_new_loss_pct": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "web_ms": {
           "type": [
             "number",

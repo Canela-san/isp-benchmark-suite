@@ -44,6 +44,9 @@ DEFAULT_METRICS = (
     "dns_system_ms",
 )
 
+RECENT_METRICS = ("dns_system_new_ms",)
+"""Measured since 0.3.0: compared when both sides have it, instead of a row that says nothing."""
+
 LAN_METRICS = ("lan_download_mbps", "lan_upload_mbps", "partner_ms", "partner_jitter_ms")
 """Compared only when both sides were measured against a partner computer."""
 
@@ -61,6 +64,7 @@ ABSOLUTE_THRESHOLDS = {
     "games_p95_ms": 10.0,
     "dns_system_ms": 5.0,
     "dns_public_ms": 5.0,
+    "dns_system_new_ms": 20.0,
     "web_ms": 20.0,
     "international_ms": 10.0,
     "outage_s": 5.0,
@@ -296,8 +300,10 @@ def compare(
     name_a: str = "A",
     name_b: str = "B",
 ) -> Comparison:
-    lan = [n for n in LAN_METRICS if _any(a_runs, n) and _any(b_runs, n)]
-    metrics = (*lan, *(m for m in metrics if m not in lan))
+    both = [n for n in (*LAN_METRICS, *RECENT_METRICS) if _any(a_runs, n) and _any(b_runs, n)]
+    lan = [n for n in both if n in LAN_METRICS]
+    recent = [n for n in both if n in RECENT_METRICS and n not in metrics]
+    metrics = (*lan, *(m for m in metrics if m not in lan), *recent)
     results = tuple(compare_metric(name, a_runs, b_runs) for name in metrics)
     share_a = shares(m.local_time for m in a_runs)
     share_b = shares(m.local_time for m in b_runs)

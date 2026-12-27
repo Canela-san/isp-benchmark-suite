@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QGridLayout, QLineEdit, QVBoxLayout, QWidget
 from ispbench import textfmt
 from ispbench.gui import charts
 from ispbench.gui.context import AppContext
+from ispbench.gui.dns_help import HowToDialog
 from ispbench.gui.measure import MeasureProcess
 from ispbench.gui.widgets import (
     Card,
@@ -104,15 +105,22 @@ class DnsCard(ToolCard):
                 "três públicos."
             ),
         )
-        self.go = button(tr("Comparar"), on_click=self._start)
+        self.go = button(tr("Comparar"), on_click=self.compare)
         self.add(row(self.go, None))
         self.finish()
+        self.how = button(tr("Como trocar"), "primary", on_click=self._teach)
+        self.how.hide()
+        self.body.insertWidget(self.body.count() - 1, self.how, 0, Qt.AlignmentFlag.AlignLeft)
         self._results: list[dict[str, Any]] = []
+        self._best: tuple[str, str] | None = None
 
-    def _start(self) -> None:
+    def compare(self) -> None:
+        if self.process.running:
+            return
         self.go.setEnabled(False)
+        self.how.hide()
         self._results = []
-        self.say(tr("Perguntando a cada um… leva uns 20 segundos."), "muted")
+        self.say(tr("Perguntando a cada um… leva até meio minuto."), "muted")
         self.ask("dns")
 
     def _event(self, event: dict[str, Any]) -> None:
@@ -123,7 +131,9 @@ class DnsCard(ToolCard):
 
     def _show(self, done: dict[str, Any]) -> None:
         self.clear_rows()
-        self.add_row(tr("Servidor"), tr("Site conhecido"), tr("Site novo"), head=True)
+        missed = any(r.get("new_lost") for r in self._results)
+        heads = [tr("Servidor"), tr("Site famoso"), tr("Menos visitado")]
+        self.add_row(*heads, *([tr("Sem resposta")] if missed else []), head=True)
         ordered = sorted(
             self._results, key=lambda r: (r["cached_ms"] is None, r["cached_ms"] or 0.0)
         )
@@ -132,13 +142,19 @@ class DnsCard(ToolCard):
             if r["system"]:
                 kind = tr("Da operadora ou do roteador") if name == "Do sistema" else name
                 name = tr("{name} (em uso)").format(name=kind)
-            self.add_row(name, textfmt.ms(r["cached_ms"]), textfmt.ms(r["uncached_ms"]))
+            cells = [name, textfmt.ms(r["cached_ms"]), textfmt.ms(r["uncached_ms"])]
+            if missed:
+                asked = r.get("new_asked")
+                share = 100 * r["new_lost"] / asked if asked else None
+                cells.append(textfmt.pct(share, 0))
+            self.add_row(*cells)
         lies = [r for r in ordered if r["redirects"]]
         if done.get("best"):
-            text = tr(
-                "Vale trocar para o {name}: {address}. A troca é feita nas configurações de rede "
-                "do sistema, ou no roteador, para a casa toda."
-            ).format(name=done["name"], address=done["best"])
+            text = tr("Vale trocar para o {name}: {address}.").format(
+                name=done["name"], address=done["best"]
+            )
+            self._best = (str(done["name"]), str(done["best"]))
+            self.how.show()
         else:
             text = tr("O DNS em uso está bom: trocar não faria diferença que dê para sentir.")
         if lies:
@@ -146,6 +162,10 @@ class DnsCard(ToolCard):
                 name=lies[0]["address"]
             )
         self.say(text)
+
+    def _teach(self) -> None:
+        if self._best is not None:
+            HowToDialog(self.ctx.tokens, *self._best, self).exec()
 
     def _ended(self, code: int, errors: str) -> None:
         super()._ended(code, errors)
@@ -398,6 +418,11 @@ class ToolsPage(Page):
             columns.addWidget(holder, 0, index)
         self.add(columns)
         self.body.addStretch(1)
+
+    def compare_dns(self) -> None:
+        """Asked by the notice on another screen: the answer should already be on its way."""
+        self.ensureWidgetVisible(self.dns)
+        self.dns.compare()
 
     def shut_down(self) -> None:
         for card in self.cards:

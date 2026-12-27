@@ -36,7 +36,7 @@ def answer(card: ToolCard, *events: dict[str, Any], code: int = 0, errors: str =
 
 
 def test_the_dns_answer_says_what_to_do(page: ToolsPage) -> None:
-    page.dns._start()
+    page.dns.compare()
     text = answer(
         page.dns,
         {**DNS, "event": "row", "name": "Do sistema", "system": True, "cached_ms": 3.2,

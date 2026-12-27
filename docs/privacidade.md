@@ -21,6 +21,7 @@ O ISP Bench mede a sua internet no seu computador, para você. Não há conta, n
 | Quando | Para onde | O quê |
 |---|---|---|
 | Em cada medição | Cloudflare, Google, Quad9, NIC.br, Amazon e Steam | sondas que só medem o tempo de resposta. Como em qualquer site, eles veem o seu IP |
+| Em cada medição | o DNS que você usa e o da Cloudflare | o nome de alguns sites famosos e de 10 sorteados de uma lista fixa do app. Nunca os sites que você visita |
 | No teste de velocidade | Cloudflare | dados aleatórios |
 | No teste de velocidade do M-Lab, só se você aceitar antes | M-Lab | dados aleatórios. **O M-Lab publica cada resultado com o IP de quem testou** |
 | Ao saber o tipo de NAT | servidores STUN públicos | uma pergunta sem conteúdo |

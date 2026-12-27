@@ -16,6 +16,7 @@ from ispbench.campaigns.plan import Stage
 from ispbench.domain import Profile, Scenario
 from ispbench.gui import charts, dialogs
 from ispbench.gui.context import AppContext
+from ispbench.gui.dns_help import notice_card
 from ispbench.gui.widgets import (
     Card,
     Combo,
@@ -31,7 +32,15 @@ from ispbench.gui.widgets import (
     tabular,
 )
 from ispbench.i18n import N_, tr, trn
-from ispbench.services import Measured, daily, measured, plan_share, run_verdicts, week_cells
+from ispbench.services import (
+    Measured,
+    daily,
+    dns_notice,
+    measured,
+    plan_share,
+    run_verdicts,
+    week_cells,
+)
 
 VERDICT_DAYS = 30
 PROFILE_TEXT = {
@@ -58,6 +67,7 @@ class HomePage(Page):
     open_run = Signal(str)
     create_scenario = Signal()
     open_campaigns = Signal()
+    compare_dns = Signal()
 
     def __init__(self, ctx: AppContext, *, running: Callable[[], bool]) -> None:
         super().__init__()
@@ -79,6 +89,9 @@ class HomePage(Page):
             last_any = older[0] if older else None
         self.add(self._hero(scenario.title, labels.describe(scenario), last_any, scenario))
         self.add(self._verdicts(recent))
+        notice = self._dns_notice(recent)
+        if notice is not None:
+            self.add(notice)
         campaign = self._campaign(scenario, last_any is not None)
         if campaign is not None:
             self.add(campaign)
@@ -270,6 +283,18 @@ class HomePage(Page):
             cards.addWidget(card, 0, index)
         layout.addLayout(cards)
         return holder
+
+    def _dns_notice(self, recent: list[Measured]) -> Card | None:
+        found = dns_notice(recent)
+        ctx = self.ctx
+        if found is None or found.server == ctx.config.dns_notice_off:
+            return None
+
+        def hide() -> None:
+            ctx.save_config(ctx.config.with_(dns_notice_off=found.server))
+            self.refresh()
+
+        return notice_card(ctx.tokens, found.advice, self.compare_dns.emit, hide)
 
     def _campaign(self, scenario: Scenario, measured_once: bool) -> Card | None:
         """The campaign going on in this scenario; without any, why to start one."""

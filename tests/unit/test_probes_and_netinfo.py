@@ -6,6 +6,10 @@ import socket
 import struct
 import sys
 
+import dns.asyncquery
+import dns.exception
+import dns.message
+import dns.rrset
 import pytest
 
 from ispbench.domain import WifiStandard
@@ -18,7 +22,7 @@ from ispbench.netinfo.wifi import (
     parse_power_save,
     standard_from_modulation,
 )
-from ispbench.probes import IcmpUnavailableError, ReplyKind, system_icmp
+from ispbench.probes import IcmpUnavailableError, ReplyKind, net, system_icmp
 from ispbench.probes.base import ProbeResult
 from ispbench.probes.net import tcp_connect
 from ispbench.probes.route import HopReplies, address_class, read_path
@@ -204,6 +208,24 @@ def test_stun_against_a_local_server() -> None:
 
 
 # --- real probes on this machine (loopback only) -----------------------------------------------
+
+
+def test_a_name_can_be_asked_to_one_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def answer(query: dns.message.Message, server: str, **_: object) -> dns.message.Message:
+        if server != "192.0.2.53":
+            raise dns.exception.Timeout
+        name = query.question[0].name
+        response = dns.message.make_response(query)
+        response.answer = [
+            dns.rrset.from_text(name, 60, "IN", "CNAME", "real.example."),
+            dns.rrset.from_text("real.example.", 60, "IN", "A", "192.0.2.7", "192.0.2.8"),
+        ]
+        return response
+
+    monkeypatch.setattr("dns.asyncquery.udp", answer)
+    found = asyncio.run(net.resolve_at("192.0.2.53", "site.example"))
+    assert sorted(found) == ["192.0.2.7", "192.0.2.8"]
+    assert asyncio.run(net.resolve_at("192.0.2.1", "site.example")) == []
 
 
 def test_tcp_connect_reply_and_refusal() -> None:

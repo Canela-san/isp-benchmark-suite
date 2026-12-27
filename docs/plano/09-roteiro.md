@@ -145,7 +145,7 @@ As versões 1.x trazem as ferramentas novas do [capítulo 11](11-expansao.md#111
 
 | Versão | Tema | O que entra |
 |---|---|---|
-| 1.1 | Ferramentas | MTU, modo sessão, resumo do mês, horário nobre (a caixa de ferramentas e o verificador de DNS já saíram) |
+| 1.1 | Ferramentas | MTU, modo sessão, resumo do mês, horário nobre (a caixa de ferramentas, o verificador e o aviso de DNS já saíram) |
 | 1.2 | Casa | mapa por cômodo, canais e vizinhança, roaming e mesh, planejador de plano, cartão para compartilhar |
 | 1.3 | Consumidor e empresas | diário da reclamação, relatório para reclamação, relatório de SLA, vários pontos de medição, pacote de suporte |
 | 1.4 | Integrações | Prometheus e MQTT, avisos de queda, modo sem tela e `arm64` (Raspberry Pi), teste com e sem VPN, jogos na nuvem |

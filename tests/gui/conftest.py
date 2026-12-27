@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+
+# No window of a test on the desktop of whoever runs it, whatever the session asks for. To watch:
+# ISPBENCH_TEST_DISPLAY=wayland (or xcb).
+os.environ["QT_QPA_PLATFORM"] = os.environ.get("ISPBENCH_TEST_DISPLAY", "offscreen")
 
 pytest.importorskip("PySide6")
 
@@ -22,7 +27,7 @@ from ispbench.gui.theme import LIGHT
 from ispbench.lan.client import Partner
 from ispbench.runner.core import Runner
 from ispbench.runner.profiles import PROFILES
-from ispbench.simnet import SimConfig, SimNetwork
+from ispbench.simnet import PRESETS, SimConfig, SimNetwork
 from ispbench.storage import Database
 from tests.factories import make_scenario
 
@@ -103,6 +108,18 @@ def two_scenarios(
         source.conn.backup(ctx.db.conn)
     ctx.set_active(cable.id)
     return cable, wifi
+
+
+@pytest.fixture
+def slow_dns(ctx: AppContext) -> list[str]:
+    """Three runs of a good connection whose DNS is slow for sites few people open; their ids."""
+    scenario = make_scenario(title="Fibra", medium=Medium.WIFI)
+    ctx.db.scenarios.add(scenario)
+    bundles = asyncio.run(_runs(scenario, 3, PRESETS["dns-new"]()))
+    for bundle in bundles:
+        ctx.db.runs.add(bundle)
+    ctx.set_active(scenario.id)
+    return [bundle.run.id for bundle in bundles]
 
 
 @pytest.fixture

@@ -16,14 +16,16 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from ispbench import textfmt
+from ispbench.analysis.dns_advice import Problem, dns_advice
 from ispbench.analysis.metrics import RunMetrics
 from ispbench.domain import Medium, ResultStatus, RunBundle, RunStatus
 from ispbench.domain import flags as run_flags
 from ispbench.i18n import N_, tr
 
-VERSION = 3
+VERSION = 4
 """2: a run whose speed test failed is no longer called good. 3: a dead internet behind a router
-that answers is told apart from a computer without a network."""
+that answers is told apart from a computer without a network. 4: a DNS that is slow only for sites
+few people open, or leaves them without an answer, is found too."""
 
 WIFI_WEAK_DBM = -70.0
 """Below this the signal is weak for most homes (between -67 and -70 dBm, by the usual guides)."""
@@ -354,6 +356,28 @@ def diagnose(
             (
                 _ev(N_("Latência"), textfmt.ms(m.latency_ms)),
                 _ev(N_("Perda"), textfmt.pct(m.loss_pct)),
+            ),
+            sure=True,
+        )
+
+    # Last, because it only shows on some sites: whatever else was wrong explains more.
+    advice = dns_advice([m])
+    if advice is not None:
+        return Diagnosis(
+            Culprit.DNS,
+            tr("A conexão está boa, mas o DNS atrasa alguns sites.")
+            if advice.problem in (Problem.NEW, Problem.LOST)
+            else f"{advice.title}.",
+            advice.text,
+            (
+                tr("Compare os DNS em Ferramentas, para saber qual é o melhor aqui."),
+                tr("Troque o DNS do roteador, para a casa toda, ou só o deste computador."),
+            ),
+            (
+                _ev(N_("Sites famosos"), textfmt.ms(m.dns_system_ms)),
+                _ev(N_("Sites menos visitados"), textfmt.ms(m.dns_system_new_ms)),
+                _ev(N_("Sem resposta"), textfmt.pct(m.dns_system_new_loss_pct, 0)),
+                _ev(N_("Os mesmos, na Cloudflare"), textfmt.ms(m.dns_public_new_ms)),
             ),
             sure=True,
         )

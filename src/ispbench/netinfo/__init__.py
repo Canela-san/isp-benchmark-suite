@@ -46,6 +46,13 @@ class NetContext:
     def connected(self) -> bool:
         return self.interface is not None
 
+    @property
+    def dns_in_use(self) -> str | None:
+        """The first of the list, IPv4 if there is one: the system only asks the next when it
+        fails."""
+        ipv4 = next((s for s in self.dns_servers if ":" not in s), None)
+        return ipv4 or next(iter(self.dns_servers), None)
+
     def signature(self) -> dict[str, Any]:
         """What must not change during a run (docs/plano/03-metodologia.md, 3.10)."""
         wifi = self.wifi

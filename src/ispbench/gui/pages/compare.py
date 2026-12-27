@@ -37,6 +37,7 @@ HELP_OF = {
     "bufferbloat_ms": "bufferbloat",
     "gateway_ms": "gateway",
     "dns_system_ms": "dns",
+    "dns_system_new_ms": "dns",
 }
 
 

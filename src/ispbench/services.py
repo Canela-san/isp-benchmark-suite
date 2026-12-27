@@ -13,15 +13,18 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 
 from ispbench import textfmt
+from ispbench.analysis.dns_advice import DnsAdvice, dns_advice
 from ispbench.analysis.metrics import RunMetrics, run_metrics
 from ispbench.analysis.stats import percentile
 from ispbench.analysis.verdicts import Level, Verdict, builtin_thresholds, verdicts
 from ispbench.domain import Medium, Profile, Run, RunBundle, Scenario, WifiStandard
+from ispbench.domain import flags as run_flags
 from ispbench.domain.clock import format_utc, parse_utc
 from ispbench.i18n import N_, tr
 from ispbench.labels import STANDARD_LABELS
 from ispbench.netinfo import NetContext
 from ispbench.storage import Database
+from ispbench.targets import DNS_SYSTEM_NEW
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +89,40 @@ def nat_type(bundles: Sequence[RunBundle]) -> str | None:
         if isinstance(nat, dict) and nat.get("type"):
             return str(nat["type"])
     return None
+
+
+DNS_RUNS = 5
+DNS_MIN_RUNS = 3
+"""One run may catch a bad moment; three in a row are the DNS."""
+
+
+@dataclass(frozen=True, slots=True)
+class DnsNotice:
+    server: str
+    """Address of the DNS in use: hiding the notice is about this one, not about the next."""
+    advice: DnsAdvice
+
+
+def dns_notice(items: Sequence[Measured]) -> DnsNotice | None:
+    """What the last runs (newest first) say about the DNS in use, if it is worth changing. Only
+    runs with the same DNS count, so the notice goes away once the person changes it."""
+    server: str | None = None
+    same: list[RunMetrics] = []
+    for item in items:
+        if run_flags.VPN in item.run.flags:
+            continue  # the DNS of the VPN, not of this connection
+        used = next((s.address for s in item.bundle.latency if s.target_id == DNS_SYSTEM_NEW), None)
+        if used is None:
+            continue
+        if server is None:
+            server = used
+        if used != server or len(same) == DNS_RUNS:
+            break
+        same.append(item.metrics)
+    if server is None or len(same) < DNS_MIN_RUNS:
+        return None
+    advice = dns_advice(same)
+    return None if advice is None else DnsNotice(server, advice)
 
 
 def summary_sentence(found: Sequence[Verdict]) -> str:
@@ -273,11 +310,13 @@ def suggest_title(
 
 __all__ = [
     "Day",
+    "DnsNotice",
     "Measured",
     "ScenarioInfo",
     "band_text",
     "connection_sentence",
     "daily",
+    "dns_notice",
     "measured",
     "nat_type",
     "plan_share",

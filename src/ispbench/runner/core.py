@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import itertools
 import time
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -42,11 +43,22 @@ from ispbench.domain.clock import utc_now
 from ispbench.localtz import local_zone_name
 from ispbench.netinfo import NetContext
 from ispbench.probes import ProbeResult, ReplyKind
+from ispbench.probes.names import less_visited
 from ispbench.probes.net import next_dns_name
 from ispbench.probes.route import PathReading, probe_hops, read_path, summarize_hops
 from ispbench.runner.profiles import ProfileSpec
 from ispbench.runner.toolkit import Toolkit
-from ispbench.targets import DNS_PUBLIC, DNS_SYSTEM, GATEWAY, ISP_EDGE, Category, Target
+from ispbench.targets import (
+    DNS_PUBLIC,
+    DNS_PUBLIC_NEW,
+    DNS_SYSTEM,
+    DNS_SYSTEM_NEW,
+    GATEWAY,
+    ISP_EDGE,
+    PUBLIC_DNS,
+    Category,
+    Target,
+)
 from ispbench.throughput import ProviderUnavailableError, ServerInfo, speed_test
 
 EventSink = Callable[[dict[str, Any]], None]
@@ -55,7 +67,6 @@ PATH_PROBE_ADDRESS = "1.1.1.1"
 ROUTE_TARGETS = ("cloudflare", "google", "aws-sa")
 LOAD_TARGET = "cloudflare"
 GATEWAY_TCP_PORTS = (80, 443, 53)
-PUBLIC_DNS = "1.1.1.1"
 BACKGROUND_SHARE = 0.10
 BACKGROUND_IDLE_MBPS = 5.0
 PROTOCOL_OVERHEAD = 1.06
@@ -148,6 +159,8 @@ class Runner:
         self._idle_plans: list[SeriesPlan] = []
         self._load_plans: list[SeriesPlan] = []
         self._dns_plans: list[SeriesPlan] = []
+        self._new_name_plans: list[SeriesPlan] = []
+        self._new_names: dict[str, Iterator[str]] = {}
         self._web_plans: list[SeriesPlan] = []
         self._route_addresses: list[tuple[str, str]] = []
         self._context: dict[str, Any] = {}
@@ -185,7 +198,9 @@ class Runner:
                 case ProbeKind.TCP:
                     return await self.kit.tcp(plan.address, plan.port or 443, timeout)
                 case ProbeKind.DNS:
-                    return await self.kit.dns(plan.address, next_dns_name(), timeout)
+                    names = self._new_names.get(plan.target_id)
+                    name = next_dns_name() if names is None else next(names)
+                    return await self.kit.dns(plan.address, name, timeout)
                 case ProbeKind.HTTPS:
                     host = plan.host or plan.address
                     return await self.kit.https(host, plan.address, plan.path, timeout * 2)
@@ -420,6 +435,18 @@ class Runner:
         for (target_id, version, _), addresses in zip(jobs, results, strict=True):
             resolved.setdefault((target_id, version), []).extend(addresses)
         missing = sorted({t.id for t in targets if not resolved.get((t.id, 4))})
+        if missing and self.kit.resolve_public is not None:
+            # A bad DNS is a finding of its own (the DNS phase): it must not cost the targets.
+            lost = [t for t in targets if t.id in missing]
+            hosts = [(t.id, host) for t in lost for host in t.hosts]
+            answers = await asyncio.gather(*(self.kit.resolve_public(h, 4) for _, h in hosts))
+            for (target_id, _), addresses in zip(hosts, answers, strict=True):
+                resolved.setdefault((target_id, 4), []).extend(addresses)
+            found = [name for name in missing if resolved.get((name, 4))]
+            if found:
+                self._context["system_dns_missed"] = found
+                self._warn("dns_missed", f"o DNS em uso não achou: {', '.join(found)}")
+            missing = [name for name in missing if name not in found]
         if missing:
             self._context["unresolved_targets"] = missing
             self._warn("unresolved", f"sem endereço para: {', '.join(missing)}")
@@ -506,13 +533,16 @@ class Runner:
                     idle.extend(self._target_plans(target, v6[0], 6, icmp)[:1])
         self._idle_plans = idle
         self._load_plans = load
-        servers = self._ctx_start.dns_servers if self._ctx_start else ()
-        system_dns = next((s for s in servers if ":" not in s), servers[0] if servers else None)
+        system_dns = self._ctx_start.dns_in_use if self._ctx_start else None
+        asked = [(DNS_PUBLIC, DNS_PUBLIC_NEW, PUBLIC_DNS)]
         if system_dns is not None:
-            self._dns_plans.append(
-                SeriesPlan(DNS_SYSTEM, system_dns, ProbeKind.DNS, 6 if ":" in system_dns else 4)
-            )
-        self._dns_plans.append(SeriesPlan(DNS_PUBLIC, PUBLIC_DNS, ProbeKind.DNS))
+            asked.insert(0, (DNS_SYSTEM, DNS_SYSTEM_NEW, system_dns))
+        drawn = less_visited(self.spec.dns_new_names, len(asked))
+        for (known, new, server), names in zip(asked, drawn, strict=True):
+            version = 6 if ":" in server else 4
+            self._dns_plans.append(SeriesPlan(known, server, ProbeKind.DNS, version))
+            self._new_name_plans.append(SeriesPlan(new, server, ProbeKind.DNS, version))
+            self._new_names[new] = itertools.cycle(names)
         self._context["targets"] = sorted({p.target_id for p in idle})
 
     def _target_plans(
@@ -623,7 +653,13 @@ class Runner:
                 Phase.IDLE,
                 interval_s=self.spec.dns_interval_s,
                 count=self.spec.dns_queries,
-            )
+            ),
+            self._run_series(
+                self._new_name_plans,
+                Phase.IDLE,
+                interval_s=self.spec.dns_new_interval_s,
+                count=self.spec.dns_new_names,
+            ),
         ]
         if self._web_plans:
             jobs.append(
@@ -795,7 +831,8 @@ class Runner:
         the whole run. (Silent references alone may be a firewall.)"""
         if self._ctx_start is None or not self._ctx_start.connected:
             return False
-        local = (GATEWAY, DNS_SYSTEM)  # the router can answer names it remembers
+        # The router can answer names it remembers, or any name with a page of its own.
+        local = (GATEWAY, DNS_SYSTEM, DNS_SYSTEM_NEW)
         outside = any(s.received for s in series if s.target_id not in local)
         return not outside and not any(t.status is ResultStatus.OK for t in self._tests)
 

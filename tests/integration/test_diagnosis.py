@@ -36,6 +36,7 @@ CASES = [
     ("weak-wifi", 300.0, Culprit.WIFI),
     ("isp", 300.0, Culprit.ISP),
     ("dns", 300.0, Culprit.DNS),
+    ("dns-new", 300.0, Culprit.DNS),
     ("bufferbloat", 300.0, Culprit.BUFFERBLOAT),
     ("background", 300.0, Culprit.BACKGROUND),
     ("offline", 300.0, Culprit.OFFLINE),

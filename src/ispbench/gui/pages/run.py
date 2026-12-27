@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from ispbench import targets, textfmt
 from ispbench.analysis.diagnosis import Culprit, Diagnosis, diagnose
+from ispbench.analysis.dns_advice import dns_advice
 from ispbench.analysis.metrics import REFERENCES, RunMetrics, run_metrics
 from ispbench.domain import (
     Direction,
@@ -36,6 +37,7 @@ from ispbench.domain import (
 from ispbench.domain import flags as run_flags
 from ispbench.gui import charts, dialogs
 from ispbench.gui.context import AppContext
+from ispbench.gui.dns_help import notice_card
 from ispbench.gui.pages.lan import lan_sentence
 from ispbench.gui.widgets import (
     Card,
@@ -80,8 +82,19 @@ SEGMENT_OF = {
 }
 
 
+FIRST_THINGS = {
+    Culprit.OFFLINE,
+    Culprit.NO_INTERNET,
+    Culprit.BACKGROUND,
+    Culprit.WIFI,
+    Culprit.LOCAL_LINK,
+}
+"""With any of these, the DNS is not what to look at: every number of the run is off."""
+
+
 class RunPage(Page):
     test_again = Signal(str)
+    compare_dns = Signal()
     back = Signal()
     deleted = Signal()
 
@@ -129,6 +142,10 @@ class RunPage(Page):
             if self.mode != "diagnosis":
                 self.add(self._uses(metrics, bundle))
             self.add(self._path(metrics, found))
+            told = self.mode == "diagnosis" and found.culprit is Culprit.DNS
+            advice = dns_advice([metrics])
+            if advice is not None and not told and found.culprit not in FIRST_THINGS:
+                self.add(notice_card(self.ctx.tokens, advice, self.compare_dns.emit))
         warnings = self._warnings(bundle)
         if warnings is not None:
             self.add(warnings)
@@ -187,7 +204,7 @@ class RunPage(Page):
         t = self.ctx.tokens
         card = Card(margins=(24, 22, 24, 22))
         card.body.setSpacing(10)
-        doubt = not found.sure or found.culprit is Culprit.NO_SPEED
+        doubt = not found.sure or found.culprit in (Culprit.NO_SPEED, Culprit.DNS)
         color = t.ok if found.good else (t.warning if doubt else t.error)
         symbol = "●" if found.good else ("◐" if doubt else "○")
         mark = label(f"<span style='color:{color}; font-size:22px'>{symbol}</span>", rich=True)
@@ -203,6 +220,11 @@ class RunPage(Page):
             card.add(label(tr("O que fazer"), "label"))
             for number, suggestion in enumerate(found.suggestions, start=1):
                 card.add(label(f"{number}. {suggestion}"))
+        if found.culprit is Culprit.DNS:
+            compare = button(
+                tr("Comparar os DNS"), icon_name="gauge", tokens=t, on_click=self.compare_dns.emit
+            )
+            card.add(row(compare, None))
         if found.evidence:
             card.add(label(tr("O que o teste viu"), "label"))
             facts = grid(4, 16)
@@ -376,7 +398,7 @@ class RunPage(Page):
                 line.addLayout(segment, 1)
         card.add(line)
         description = found.title
-        if not found.good and self.mode != "diagnosis":
+        if not found.good and self.mode != "diagnosis" and found.culprit is not Culprit.DNS:
             description = f"{found.title} {found.explanation}"
         card.add(label(description, "muted"))
         card.setAccessibleName(

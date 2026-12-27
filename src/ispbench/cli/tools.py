@@ -56,7 +56,7 @@ def tool_dns(as_json: JsonOption = False) -> None:
     from ispbench import netinfo
     from ispbench.tools import dns
 
-    mine = netinfo.collect().dns_servers
+    mine = netinfo.collect().dns_in_use
     results = asyncio.run(
         dns.compare(mine, on_result=(lambda r: _event("row", **r.as_dict())) if as_json else None)
     )
@@ -67,7 +67,7 @@ def tool_dns(as_json: JsonOption = False) -> None:
     table = Table()
     for name in ("Servidor", "Endereço"):
         table.add_column(name)
-    for name in ("Já conhecido", "Nome novo", "Sem resposta"):
+    for name in ("Site famoso", "Site menos visitado", "Sem resposta"):
         table.add_column(name, justify="right")
     for r in results:
         table.add_row(
@@ -85,8 +85,8 @@ def tool_dns(as_json: JsonOption = False) -> None:
         console.print("O DNS em uso está bom: trocar não faria diferença que dê para sentir.")
     else:
         console.print(
-            f"Vale trocar para o {best.name} ({best.address}): {textfmt.ms(best.cached_ms)} para "
-            f"o que ele já conhece e {textfmt.ms(best.uncached_ms)} para um nome novo."
+            f"Vale trocar para o {best.name} ({best.address}): {textfmt.ms(best.cached_ms)} nos "
+            f"sites famosos e {textfmt.ms(best.uncached_ms)} nos menos visitados."
         )
 
 
