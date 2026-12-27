@@ -4,12 +4,15 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
-O computador passa a medir sozinho, e o Wi-Fi passa a ser medido sem a operadora no meio.
+## [0.3.0] - 2026-12-26
+
+O computador passa a medir sozinho, o Wi-Fi passa a ser medido sem a operadora no meio, e o app avisa quando o DNS atrasa os sites.
 
 ### Adicionado
 
 - **Campanhas:** medições automáticas em horários marcados, por uma semana, um mês ou só no horário de pico, mesmo com o app fechado. Um mapa mostra o que foi medido, perdido e pulado, e cada ponto abre a sua medição. O app estima o consumo de dados antes, mede ao voltar o que perdeu com o computador desligado, pula quando você está em outra rede e avisa na área de trabalho em quedas, falhas e no fim. Na linha de comando: `ispbench campaign`.
 - **Rede local:** outro computador da casa, ligado por cabo, vira o parceiro, e este mede contra ele. Compara dois cenários (Wi-Fi 5 e Wi-Fi 6E, Wi-Fi e cabo) em rodadas alternadas e confere sozinho em qual rede você está. Funciona com um código de 6 números e só dentro da sua rede. Na linha de comando: `ispbench serve` e `ispbench run --profile lan`.
+- **Aviso de DNS lento:** cada medição pergunta também por sites menos visitados, onde a demora aparece. Se o DNS em uso perde por muito, ou deixa perguntas sem resposta, o resultado mostra, e o Início avisa quando se repete. Um botão compara com o Cloudflare, o Google e o Quad9 e mostra como trocar, no roteador ou no computador ([como funciona](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#aviso-do-dns)).
 - **Ferramentas:** qual DNS é mais rápido na sua conexão (e se ele inventa resposta para site que não existe), se um site está no ar, o caminho até um servidor, o ping ao vivo e uma calculadora de tempo de download. Na linha de comando: `ispbench tool`.
 - Diagnóstico novo: "O roteador responde, mas a internet não", quando o problema está no modem, na linha ou na operadora.
 - Política de privacidade no site e página de manual (`man ispbench`).
@@ -19,11 +22,13 @@ O computador passa a medir sozinho, e o Wi-Fi passa a ser medido sem a operadora
 - Uma medição inteira sem internet contava zero quedas no histórico e no relatório.
 - Com meses de medições o app ficaria lento: com 300 delas, abrir caiu de 2,8 s para 0,3 s, e Comparar de 2,5 s para 0,13 s.
 - Desligar o computador no meio de uma medição não perde mais o que já foi medido (Linux).
+- Um DNS que falhava em um dos destinos deixava a medição incompleta. O app agora pergunta a um DNS público e registra o que faltou.
 - Os campos de número usam vírgula em português.
 - `ispbench scenario` aceita o final do ID, como os outros comandos.
 
 ### Mudado
 
+- O diagnóstico guiado (versão 4) encontra também o DNS que só é lento fora dos sites famosos.
 - O banco passa para a versão 2, com cópia de segurança antes. Os arquivos `.ispbench` das versões anteriores continuam sendo lidos; os novos precisam desta versão.
 
 ## [0.2.1] - 2026-12-21
@@ -107,7 +112,8 @@ A base do aplicativo: instala, abre, verifica o computador e importa as mediçõ
 
 - Os dados de medição (`datasets/` e `relatórios/`) saíram de todo o histórico do Git, porque tinham IP público, coordenadas e o nome da máquina.
 
-[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.2.1...HEAD
+[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Canela-san/isp-benchmark-suite/releases/tag/v0.1.0
