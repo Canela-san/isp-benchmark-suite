@@ -258,7 +258,7 @@ class Comparison:
         if all(m.outcome is Outcome.FEW_DATA for m in self.measured):
             return tr(
                 "Poucos dados para comparar: são precisas pelo menos {minimum} medições de cada "
-                "cenário ({a} tem {n_a}, {b} tem {n_b})."
+                "lado ({a} tem {n_a}, {b} tem {n_b})."
             ).format(minimum=MIN_RUNS, a=name_a, n_a=self.n_a, b=name_b, n_b=self.n_b)
         parts = []
         if b_wins:

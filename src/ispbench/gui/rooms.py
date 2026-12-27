@@ -134,17 +134,18 @@ class RoomCombo(NameCombo):
         self.setCurrentIndex(0 if room is None else max(0, self.findData(room)))
 
     def _activated(self, index: int) -> None:
-        value = self.itemData(index)
-        if value == NEW:
+        room = self.itemData(index)
+        if room == NEW:
             known = known_rooms(self.ctx.db, self._scenario) if self._scenario else []
-            accepted, value = ask_room(self, tr("Em que cômodo você está?"), known)
-            if not accepted or value is None:
+            accepted, room = ask_room(self, tr("Em que cômodo você está?"), known)
+            if not accepted or room is None:
                 self._show(self._last)
                 return
-            self.fill(self._scenario, value)
-        if value != self._last or index == self.count() - 1:
-            self._last = value
-            self.chosen.emit(value)
+        if room != self._last:
+            self.fill(self._scenario, room)
+            self.chosen.emit(room)
+        else:
+            self._show(room)
 
 
 __all__ = ["RoomCombo", "RoomDialog", "ask_room"]

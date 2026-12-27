@@ -30,7 +30,7 @@ from ispbench.domain import Profile, RunBundle, Scenario
 from ispbench.domain import flags as run_flags
 from ispbench.labels import describe
 from ispbench.reports import charts
-from ispbench.services import sides, week_cells
+from ispbench.services import RoomSide, room_sides, sides, week_cells
 from ispbench.storage import Database
 
 
@@ -71,6 +71,8 @@ class ScenarioSection:
     runs: list[RunMetrics]
     period: str
     numbers: list[Number] = field(default_factory=list)
+    rooms: list[RoomSide] = field(default_factory=list)
+    """Each room of the home, when the runs say where they were made."""
     uses: list[Verdict] = field(default_factory=list)
     games: list[Verdict] = field(default_factory=list)
     calls: list[Verdict] = field(default_factory=list)
@@ -285,7 +287,10 @@ def build(
         # Tests against a partner computer say nothing about the internet: only the comparison
         # takes them.
         internet = [b for b in bundles if b.run.profile is not Profile.LAN]
-        sections.append(section(side.scenario, internet, side.connection))
+        found = section(side.scenario, internet, side.connection)
+        by_room = room_sides([m for m in side.items if m.run.profile is not Profile.LAN])
+        found.rooms = by_room if any(r.room for r in by_room) else []
+        sections.append(found)
         everything.append([m.metrics for m in side.items])
     comparisons = []
     if len(sections) >= 2:

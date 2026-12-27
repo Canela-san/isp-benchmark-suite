@@ -567,8 +567,10 @@ class Page(QScrollArea):
         def arrange(room: int) -> None:
             widest = max((least_width(card) for card in cards), default=0)
             columns = max(1, min(most, (room + spacing) // max(1, widest + spacing)))
-            if len(cards) % columns == 1 and columns > 2:
-                columns -= 1  # one alone on the last line looks like a mistake
+            alone = len(cards) % columns == 1
+            even = len(cards) % columns != 0 and len(cards) % max(1, columns - 1) == 0
+            if columns > 2 and (alone or even):
+                columns -= 1  # one alone on the last line looks like a mistake; 3 + 3 beats 4 + 2
             for index, card in enumerate(cards):
                 layout.addWidget(card, index // columns, index % columns)
             for index in range(most):

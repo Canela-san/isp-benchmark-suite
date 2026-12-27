@@ -467,7 +467,9 @@ class RunPage(Page):
             MetricTile(
                 tr("Perda"),
                 textfmt.pct(m.loss_pct),
-                tr("das sondas sem resposta"),
+                tr("curta demais para medir a perda")
+                if bundle.run.profile is Profile.SWEEP
+                else tr("das sondas sem resposta"),
                 tokens=t,
                 help_key="loss",
             ),

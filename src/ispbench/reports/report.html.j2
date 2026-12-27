@@ -147,6 +147,16 @@ footer dd { margin: 0; }
     <div class="note"><p>Parte destas medições veio da ferramenta antiga, que guardava a média do ping em vez da mediana e não media jitter nem latência sob carga. Esses números são aproximados.</p></div>
     {% endif %}
 
+    {% if s.rooms %}
+    <h3>Cômodo por cômodo</h3>
+    <table>
+      <tr><th>Cômodo</th><th>Medições</th><th>Download</th><th>Upload</th><th>Ping</th><th>Sinal do Wi-Fi</th></tr>
+      {% for r in s.rooms %}
+      <tr><td>{{ r.room or "Sem cômodo" }}</td><td>{{ r["items"]|length }}</td><td>{{ r.download_mbps|mbps }}</td><td>{{ r.upload_mbps|mbps }}</td><td>{{ r.latency_ms|ms }}</td><td>{{ (r.signal_dbm|number(0)|replace("-", "−") ~ " dBm") if r.signal_dbm is not none else "—" }}</td></tr>
+      {% endfor %}
+    </table>
+    {% endif %}
+
     <h3>Para cada uso</h3>
     <ul class="verdicts">
       {% for v in s.uses %}

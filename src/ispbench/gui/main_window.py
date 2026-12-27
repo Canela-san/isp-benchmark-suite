@@ -26,6 +26,7 @@ from ispbench.gui.pages.campaigns import CampaignsPage
 from ispbench.gui.pages.compare import ComparePage
 from ispbench.gui.pages.history import HistoryPage
 from ispbench.gui.pages.home import HomePage
+from ispbench.gui.pages.home_map import MapPage
 from ispbench.gui.pages.lan import LanPage
 from ispbench.gui.pages.measuring import MeasuringPage
 from ispbench.gui.pages.run import RunPage
@@ -38,6 +39,7 @@ from ispbench.i18n import N_, tr
 
 NAV = (
     ("home", "house", N_("Início")),
+    ("map", "map", N_("Mapa")),
     ("campaigns", "calendar-days", N_("Campanhas")),
     ("scenarios", "layers", N_("Cenários")),
     ("history", "rotate-ccw-clock", N_("Histórico")),
@@ -66,7 +68,7 @@ class MainWindow(QMainWindow):
         self.measuring = MeasuringPage(ctx)
         self.measuring.done.connect(self._measured)
         self.measuring.failed.connect(self._measure_failed)
-        ctx.measuring = lambda: self.measuring.running or self.lan.running
+        ctx.measuring = lambda: self.measuring.running or self.lan.running or self.map.running
         self.ready: tuple[str, str] | None = None
         self.shell = self._build_shell()
         self.top.addWidget(self.shell)
@@ -116,6 +118,11 @@ class MainWindow(QMainWindow):
         self.home.open_campaigns.connect(lambda: self.show_screen("campaigns"))
         self.home.compare_dns.connect(self._compare_dns)
         self.home.discarded.connect(self._run_discarded)
+        self.home.open_map.connect(lambda: self.show_screen("map"))
+        self.map = MapPage(self.ctx)
+        self.map.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
+        self.map.create_scenario.connect(self._create_scenario)
+        self.map.over.connect(self.measurement_over.emit)
         self.campaigns = CampaignsPage(self.ctx)
         self.campaigns.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
         self.campaigns.create_scenario.connect(self._create_scenario)
@@ -140,6 +147,7 @@ class MainWindow(QMainWindow):
         self.run_page.deleted.connect(self._run_discarded)
         self.screens: dict[str, QWidget] = {
             "home": self.home,
+            "map": self.map,
             "campaigns": self.campaigns,
             "scenarios": self.scenarios,
             "history": self.history,
@@ -153,7 +161,7 @@ class MainWindow(QMainWindow):
         for widget in self.screens.values():
             self.pages.addWidget(widget)
         # Each one is filled when first shown: opening the app only pays for the home screen.
-        self._dirty = {"campaigns", "scenarios", "history", "compare", "lan", "tools", "settings"}
+        self._dirty = {key for key in self.screens if key not in ("home", "measuring", "run")}
         self._run_origin = "home"
 
         self.nav = QButtonGroup(self)
@@ -286,7 +294,7 @@ class MainWindow(QMainWindow):
     def open_run(self, run_id: str, mode: str = "detail") -> None:
         current = self.pages.currentWidget()
         origin = next((k for k, w in self.screens.items() if w is current), "home")
-        self._run_origin = origin if origin in ("home", "history", "campaigns") else "home"
+        self._run_origin = origin if origin in ("home", "map", "history", "campaigns") else "home"
         if self.ready is not None and self.ready[0] == run_id:
             self.ready = None
         if self.run_page.show_run(run_id, mode):
@@ -338,9 +346,10 @@ class MainWindow(QMainWindow):
         if self.measuring.running:
             self.show_screen("measuring")
             return
-        if self.lan.running:
-            self.show_screen("lan")
-            return
+        for key, page in (("lan", self.lan), ("map", self.map)):
+            if page.running:
+                self.show_screen(key)
+                return
         self.ready = None
         scenario = self.ctx.active_scenario()
         if scenario is None:
@@ -413,6 +422,7 @@ class MainWindow(QMainWindow):
     def shut_down(self) -> None:
         """This window goes away (closed, or replaced by one in another language)."""
         self.lan.shut_down()
+        self.map.shut_down()
         self.tools.shut_down()
 
     # --- opening and closing --------------------------------------------------------------------

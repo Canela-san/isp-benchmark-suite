@@ -12,7 +12,7 @@ from ispbench import textfmt
 from ispbench.domain import Profile, Scenario, WifiStandard
 from ispbench.gui import charts
 from ispbench.gui.context import AppContext
-from ispbench.gui.measure import MeasureProcess, run_arguments
+from ispbench.gui.measure import MeasureProcess, failure_text, run_arguments
 from ispbench.gui.widgets import Card, HeroFrame, Page, button, label, tabular
 from ispbench.i18n import N_, tr
 from ispbench.labels import STANDARD_LABELS
@@ -427,12 +427,4 @@ class MeasuringPage(Page):
         if run_id and status:
             self.done.emit(run_id, status, self.purpose)
             return
-        if code == 3:
-            message = tr(
-                "Outra medição já está em andamento neste computador (talvez uma agendada). "
-                "Espere ela terminar e tente de novo."
-            )
-        else:
-            detail = errors.splitlines()[-1] if errors else tr("código {code}").format(code=code)
-            message = tr("A medição não começou: {detail}").format(detail=detail)
-        self.failed.emit(message)
+        self.failed.emit(failure_text(code, errors))

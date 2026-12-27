@@ -277,6 +277,7 @@ class HomePage(Page):
             )
             compare.setAccessibleName(tr("Comparar os cômodos deste cenário"))
             head.addWidget(compare)
+        head.addWidget(link(tr("Ver no mapa"), self.open_map.emit))
         layout.addLayout(head)
         best = max((r.download_mbps or 0.0 for r in rooms), default=0.0)
         whole = _median([m.metrics.download_mbps for m in everywhere])

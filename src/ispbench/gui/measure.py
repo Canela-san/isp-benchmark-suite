@@ -19,6 +19,7 @@ from typing import Any
 from PySide6.QtCore import QObject, Signal
 
 from ispbench.domain import Profile
+from ispbench.i18n import tr
 from ispbench.launch import cli_command
 
 
@@ -59,6 +60,17 @@ def run_arguments(
         if sim_scale:
             args += ["--time-scale", sim_scale]
     return args
+
+
+def failure_text(code: int, errors: str) -> str:
+    """Why a run did not even start."""
+    if code == 3:
+        return tr(
+            "Outra medição já está em andamento neste computador (talvez uma agendada). "
+            "Espere ela terminar e tente de novo."
+        )
+    detail = errors.splitlines()[-1] if errors else tr("código {code}").format(code=code)
+    return tr("A medição não começou: {detail}").format(detail=detail)
 
 
 class MeasureProcess(QObject):

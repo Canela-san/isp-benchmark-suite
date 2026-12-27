@@ -367,6 +367,16 @@ def stylesheet(t: Tokens) -> str:
     }}
     QPushButton#ctaSecondary:hover {{ background: {t.sidebar_hover}; }}
     QPushButton#ctaSecondary:focus {{ border: 2px solid {t.accent}; }}
+    QToolButton[role="tool"] {{
+        background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px;
+        padding: 7px 12px; font-weight: 600; color: {t.text};
+    }}
+    QToolButton[role="tool"]:hover {{ background: {t.surface_alt}; }}
+    QToolButton[role="tool"]:focus {{ border: 2px solid {t.text}; padding: 6px 11px; }}
+    QToolButton[role="tool"]:checked {{
+        background: {t.accent}; border-color: {t.accent}; color: {t.accent_text};
+    }}
+    QToolButton[role="tool"]:disabled {{ color: {t.text_muted}; background: transparent; }}
     QToolButton[role="help"] {{
         background: transparent;
         border: none;
