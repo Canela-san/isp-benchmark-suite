@@ -15,14 +15,16 @@ from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QToolButton, QW
 from pytestqt.qtbot import QtBot
 
 from ispbench.detect import Provider
-from ispbench.domain import Medium, Profile, RunBundle, Scenario, flags
+from ispbench.domain import Medium, Profile, RunBundle, Scenario, ThroughputTest, flags
 from ispbench.domain.clock import format_utc
 from ispbench.egress import through
+from ispbench.gui import theme
 from ispbench.gui.context import AppContext
 from ispbench.gui.main_window import MainWindow
 from ispbench.gui.measure import run_arguments
 from ispbench.gui.pages.campaign_editor import CampaignEditor
 from ispbench.gui.pages.scenario_editor import ScenarioEditor
+from ispbench.gui.theme import LIGHT
 from ispbench.gui.widgets import ChoiceTile, Combo
 from ispbench.netinfo import collect_all
 from ispbench.runner.core import Runner
@@ -45,10 +47,18 @@ def pairs() -> list[RunBundle]:
 
         return [await one(i) for i in range(6)]
 
+    def speed(bundle: RunBundle) -> tuple[ThroughputTest, ...]:
+        """A busy computer slows the simulation down, and the two would tie."""
+        fast = 1.0 if bundle.run.iface_kind is Medium.ETHERNET else 0.5
+        return tuple(
+            replace(x, mbps_mean=500.0 * fast, mbps_p50=500.0 * fast) for x in bundle.throughput
+        )
+
     start = datetime.now(UTC) - timedelta(days=2)
     return [
         replace(
             b,
+            throughput=speed(b),
             run=replace(
                 b.run,
                 started_at=format_utc(start + timedelta(hours=6 * (i // 2), minutes=i % 2)),
@@ -254,7 +264,7 @@ def test_it_all_fits_the_smallest_window(
 ) -> None:  # fmt: skip
     """The letters of another system may be wider than the ones of this one."""
     request.addfinalizer(lambda: qapp.setStyleSheet(""))
-    qapp.setStyleSheet("* { letter-spacing: 1.2px; }")
+    qapp.setStyleSheet(theme.stylesheet(LIGHT) + "* { letter-spacing: 1.5px; }")
     window.resize(window.minimumSize())
     window.open_run(home_of_two[1][0], "result")
     window.show_screen("compare")

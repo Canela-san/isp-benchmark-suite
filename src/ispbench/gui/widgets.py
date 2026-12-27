@@ -17,6 +17,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
+    QBoxLayout,
     QComboBox,
     QDoubleSpinBox,
     QFrame,
@@ -24,6 +25,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLayout,
+    QLayoutItem,
     QMenu,
     QProgressBar,
     QPushButton,
@@ -45,6 +47,8 @@ from ispbench.gui.theme import LEVEL_SYMBOLS, Tokens, level_color
 from ispbench.i18n import N_, tr
 
 CONTENT_WIDTH = 1080
+CARD_MARGINS = 46
+"""What the two sides of a card take from the room of what is inside."""
 
 HELP: dict[str, tuple[str, str]] = {
     "download": (
@@ -204,6 +208,31 @@ def label(
     if selectable:
         widget.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
     return widget
+
+
+class PathLabel(QLabel):
+    """A folder's address. Where it does not fit, the middle of it gives way to "…"."""
+
+    def __init__(self, path: str) -> None:
+        super().__init__(path)
+        self._path = path
+        self.setProperty("role", "muted")
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.setAccessibleName(path)
+        self.setToolTip(path)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt
+        width = self.fontMetrics().horizontalAdvance(self._path) + 4
+        return QSize(width, super().sizeHint().height())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt
+        return QSize(min(120, self.sizeHint().width()), super().minimumSizeHint().height())
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 - Qt
+        super().resizeEvent(event)
+        middle = Qt.TextElideMode.ElideMiddle
+        self.setText(self.fontMetrics().elidedText(self._path, middle, self.width()))
 
 
 def tabular(widget: QLabel) -> QLabel:
@@ -390,6 +419,13 @@ def row(*items: QWidget | QLayout | int | None, spacing: int = 10) -> QHBoxLayou
     return layout
 
 
+def titled(heading: QLabel, beside: QWidget) -> QHBoxLayout:
+    """The heading has all the room the other leaves, and only breaks when it needs to."""
+    line = row(heading, beside)
+    line.setStretch(0, 1)
+    return line
+
+
 def column(*items: QWidget | QLayout | None, spacing: int = 6) -> QVBoxLayout:
     layout = QVBoxLayout()
     layout.setContentsMargins(0, 0, 0, 0)
@@ -497,6 +533,8 @@ class Page(QScrollArea):
         self.body.setSpacing(20)
         self.setWidget(holder)
         self._fits: list[Callable[[int], None]] = []
+        self._settled = QTimer(self, singleShot=True, interval=0)
+        self._settled.timeout.connect(self._arrange_again)
 
     def add(self, item: QWidget | QLayout, stretch: int = 0) -> None:
         if isinstance(item, QLayout):
@@ -514,13 +552,14 @@ class Page(QScrollArea):
         not fit is cut."""
         self._fits.append(arrange)
         arrange(self._room())
+        self._settled.start()  # a part only knows its real width once it is on the screen
 
     def flow(self, cards: Sequence[QWidget], *, most: int, spacing: int = 12) -> QGridLayout:
         """The cards in as many columns as their words leave room for."""
         layout = grid(most, spacing)
 
         def arrange(room: int) -> None:
-            widest = max((card.minimumSizeHint().width() for card in cards), default=0)
+            widest = max((least_width(card) for card in cards), default=0)
             columns = max(1, min(most, (room + spacing) // max(1, widest + spacing)))
             if len(cards) % columns == 1 and columns > 2:
                 columns -= 1  # one alone on the last line looks like a mistake
@@ -532,14 +571,31 @@ class Page(QScrollArea):
         self.fit(arrange)
         return layout
 
+    def fold(self, line: QBoxLayout, *, inside: int = 0) -> QBoxLayout:
+        """``line`` side by side, or one below the other when its words need more room.
+        ``inside``: what the margins of the card that holds it take."""
+        across = line.direction()
+
+        def arrange(room: int) -> None:
+            widths = [least_width(line.itemAt(i)) for i in range(line.count())]
+            needed = sum(w + line.spacing() for w in widths if w)
+            down = QBoxLayout.Direction.TopToBottom
+            line.setDirection(across if needed <= room - inside + line.spacing() else down)
+
+        self.fit(arrange)
+        return line
+
     def _room(self) -> int:
         margins = self.widget().layout().contentsMargins()  # type: ignore[union-attr]
         room = self.viewport().width() - margins.left() - margins.right()
         return min(CONTENT_WIDTH, room)
 
-    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 - Qt
+    def _arrange_again(self) -> None:
         for arrange in self._fits:
             arrange(self._room())
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 - Qt
+        self._arrange_again()
         super().resizeEvent(event)
 
 
@@ -597,6 +653,22 @@ def grid(columns: int, spacing: int = 12) -> QGridLayout:
     return layout
 
 
+def least_width(item: QWidget | QLayoutItem | None) -> int:
+    """The width ``item`` needs now. Qt keeps the last answer of the layouts inside it until the
+    next time it draws, which is late for deciding what goes beside what."""
+    if item is None or (isinstance(item, QLayoutItem) and item.isEmpty()):
+        return 0
+    layout = item.layout()
+    if layout is None and isinstance(item, QLayoutItem) and (widget := item.widget()) is not None:
+        layout = widget.layout()
+    if layout is not None:
+        for index in range(layout.count()):
+            least_width(layout.itemAt(index))
+        layout.invalidate()
+    size = item.minimumSizeHint() if isinstance(item, QWidget) else item.minimumSize()
+    return size.width()
+
+
 def clear_layout(layout: QLayout) -> None:
     while layout.count():
         item = layout.takeAt(0)
@@ -621,6 +693,7 @@ __all__ = [
     "MetricTile",
     "NameCombo",
     "Page",
+    "PathLabel",
     "SpeedBox",
     "button",
     "clear_layout",
@@ -630,10 +703,12 @@ __all__ = [
     "header",
     "hline",
     "label",
+    "least_width",
     "level_badge",
     "link",
     "more",
     "row",
     "set_role",
     "tabular",
+    "titled",
 ]

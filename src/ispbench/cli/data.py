@@ -91,7 +91,7 @@ def history(
     console.print(_history_table(rows, hidden=hidden))
 
 
-LEAST_WANTED = ("Jitter", "Perfil", "Perda", "Upload", "Conexão")
+LEAST_WANTED = ("Jitter", "Perfil", "Perda", "Upload", "Latência", "Conexão")
 """What leaves the history first in a narrow terminal. The ID never does: it is what ``show``,
 ``delete`` and ``move`` ask for."""
 SCENARIO_WIDTH = (12, 28)

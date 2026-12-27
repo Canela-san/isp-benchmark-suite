@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
+    QLabel,
+    QLayout,
     QLineEdit,
     QMenu,
     QPlainTextEdit,
@@ -48,6 +50,7 @@ from ispbench.gui.context import AppContext
 from ispbench.gui.dns_help import notice_card
 from ispbench.gui.pages.lan import lan_sentence
 from ispbench.gui.widgets import (
+    CARD_MARGINS,
     Card,
     ChoiceTile,
     MetricTile,
@@ -58,10 +61,12 @@ from ispbench.gui.widgets import (
     header,
     hline,
     label,
+    least_width,
     level_badge,
     link,
     more,
     row,
+    titled,
 )
 from ispbench.i18n import N_, tr
 from ispbench.services import (
@@ -195,8 +200,9 @@ class RunPage(Page):
         layout = QVBoxLayout(holder)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
-        head = row(label(tr("Cada conexão, no mesmo teste"), "h3", wrap=False), None)
-        layout.addLayout(head)
+        compare = link(tr("Comparar com todas as medições"), self._compare_connections)
+        compare.setVisible(len({n.split(" · ")[0] for n in names}) > 1)
+        layout.addLayout(titled(label(tr("Cada conexão, no mesmo teste"), "h3"), compare))
         sentence = fastest_sentence(list(zip(names, found, strict=True)))
         if sentence:
             layout.addWidget(label(sentence, "lead"))
@@ -231,9 +237,6 @@ class RunPage(Page):
                 "small",
             )
         )
-        if len({n.split(" · ")[0] for n in names}) > 1:
-            compare = link(tr("Comparar com todas as medições"), self._compare_connections)
-            head.addWidget(compare)
         return holder
 
     def _look_at(self, run_id: str) -> None:
@@ -510,15 +513,17 @@ class RunPage(Page):
         t = self.ctx.tokens
         card = Card()
         card.add(label(tr("Onde está o gargalo"), "h3"))
-        nodes = [tr("Este computador"), tr("Roteador"), tr("Operadora"), tr("Internet")]
+        nodes = [tr("Computador"), tr("Roteador"), tr("Operadora"), tr("Internet")]
         values = [m.gateway_ms, m.isp_edge_ms, m.latency_ms]
         keys = ["gateway", "isp_edge", "latency"]
         bad = SEGMENT_OF.get(found.culprit)
         line = QHBoxLayout()
         line.setSpacing(0)
+        pills: list[QLabel] = []
         for index, node in enumerate(nodes):
             pill = label(node, "pill", wrap=False)
             pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            pills.append(pill)
             line.addWidget(pill)
             if index < len(values):
                 segment = QVBoxLayout()
@@ -544,7 +549,17 @@ class RunPage(Page):
                 segment.addWidget(bar)
                 segment.addWidget(caption)
                 line.addLayout(segment, 1)
+
+        def arrange(room: int) -> None:
+            """With no room, the ends lose their names: the captions already say where to."""
+            for pill in pills:
+                pill.show()
+            if least_width(line) > room - CARD_MARGINS:
+                pills[0].hide()
+                pills[-1].hide()
+
         card.add(line)
+        self.fit(arrange)
         description = found.title
         if not found.good and self.mode != "diagnosis" and found.culprit is not Culprit.DNS:
             description = f"{found.title} {found.explanation}"
@@ -578,13 +593,8 @@ class RunPage(Page):
             )
         return card
 
-    def _charts(self, bundle: RunBundle) -> QWidget:
+    def _charts(self, bundle: RunBundle) -> QLayout:
         t = self.ctx.tokens
-        holder = QWidget()
-        layout = QHBoxLayout(holder)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(16)
-
         latency = charts.LineChart(
             t,
             "ms",
@@ -650,14 +660,15 @@ class RunPage(Page):
             )
         speed.set_series(speed_series)
 
+        cards = []
         for chart, title in ((latency, tr("Latência")), (speed, tr("Velocidade"))):
             card = Card()
             table = link(tr("Ver como tabela"), partial(dialogs.show_table, self, title, chart))
             table.setVisible(bool(chart.series))
-            card.add(row(label(title, "h3"), None, table))
+            card.add(titled(label(title, "h3"), table))
             card.add(chart, 1)
-            layout.addWidget(card, 1)
-        return holder
+            cards.append(card)
+        return self.flow(cards, most=2, spacing=16)
 
     def _route(self, bundle: RunBundle) -> Card | None:
         traces = [r for r in bundle.routes if r.hops]

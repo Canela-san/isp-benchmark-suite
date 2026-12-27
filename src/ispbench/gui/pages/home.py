@@ -42,6 +42,7 @@ from ispbench.gui.widgets import (
     link,
     row,
     tabular,
+    titled,
 )
 from ispbench.i18n import N_, tr, trn
 from ispbench.netinfo import NetContext
@@ -69,13 +70,6 @@ PROFILE_TEXT = {
     Profile.QUICK: (Profile.QUICK, N_("Rápido"), N_("cerca de 1 minuto")),
     Profile.STANDARD: (Profile.STANDARD, N_("Padrão"), N_("cerca de 4 minutos, com rota")),
 }
-
-
-def _titled(heading: QLabel, beside: QWidget) -> QHBoxLayout:
-    """The heading has all the room the other leaves, and only breaks when it needs to."""
-    line = row(heading, beside)
-    line.setStretch(0, 1)
-    return line
 
 
 def _field_name(text: str) -> QLabel:
@@ -666,7 +660,6 @@ class HomePage(Page):
         holder = QWidget()
         layout = QHBoxLayout(holder)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(16)
 
         first = datetime.now().astimezone().date() - timedelta(days=6)
         week = [m for m in items if m.local_time.date() >= first]
@@ -714,7 +707,7 @@ class HomePage(Page):
         chart.set_series(series)
         left = Card()
         left.add(
-            _titled(
+            titled(
                 label(tr("Últimos 7 dias"), "h3"),
                 link(
                     tr("Ver como tabela"),
@@ -723,14 +716,13 @@ class HomePage(Page):
             )
         )
         left.add(chart, 1)
-        layout.addWidget(left, 1)
 
         cells, _ = week_cells(items, plan)
         grid_chart = charts.WeekGrid(t)
         grid_chart.set_cells(cells)
         right = Card()
         right.add(
-            _titled(
+            titled(
                 label(tr("Sua semana, hora a hora"), "h3"),
                 link(
                     tr("Ver como tabela"),
@@ -748,7 +740,7 @@ class HomePage(Page):
                 "small",
             )
         )
-        layout.addWidget(right, 1)
+        layout.addLayout(self.flow([left, right], most=2, spacing=16))
         return holder
 
 

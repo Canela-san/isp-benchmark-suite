@@ -23,7 +23,7 @@ Cabo e cada Wi-Fi cabem no mesmo cenário, medidos um depois do outro. Mediçõe
 
 ### Corrigido
 
-- Com a janela estreita, o Início e o Histórico ficavam cortados à direita.
+- Com a janela estreita, ou com letras mais largas, o Início, o Histórico, o resultado e as Configurações ficavam cortados à direita.
 - Em terminais de 80 colunas, `ispbench history` cortava os números e o ID. Agora mostra menos colunas, inteiras.
 
 ### Mudado

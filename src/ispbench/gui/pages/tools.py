@@ -19,7 +19,6 @@ from ispbench.gui.widgets import (
     SpeedBox,
     button,
     clear_layout,
-    grid,
     header,
     label,
     row,
@@ -406,8 +405,8 @@ class ToolsPage(Page):
         self.site, self.ping = SiteCard(ctx), PingCard(ctx)
         self.dns, self.route, self.calc = DnsCard(ctx), RouteCard(ctx), CalcCard(ctx)
         self.cards = [self.site, self.dns, self.ping, self.route, self.calc]
-        columns = grid(2, 14)
-        for index, stack in enumerate(((self.site, self.ping), (self.dns, self.route, self.calc))):
+        stacks = []
+        for stack in ((self.site, self.ping), (self.dns, self.route, self.calc)):
             holder = QWidget()
             layout = QVBoxLayout(holder)
             layout.setContentsMargins(0, 0, 0, 0)
@@ -415,8 +414,8 @@ class ToolsPage(Page):
             for card in stack:
                 layout.addWidget(card)
             layout.addStretch(1)
-            columns.addWidget(holder, 0, index)
-        self.add(columns)
+            stacks.append(holder)
+        self.add(self.flow(stacks, most=2, spacing=14))
         self.body.addStretch(1)
 
     def compare_dns(self) -> None:

@@ -25,9 +25,10 @@ from PySide6.QtWidgets import (
 from pytestqt.qtbot import QtBot
 
 from ispbench.domain import Scenario
-from ispbench.gui import desktop, dialogs
+from ispbench.gui import desktop, dialogs, theme
 from ispbench.gui.context import AppContext
 from ispbench.gui.main_window import MainWindow
+from ispbench.gui.theme import LIGHT
 from ispbench.gui.widgets import Combo, SpeedBox
 
 pytestmark = pytest.mark.gui
@@ -64,7 +65,7 @@ def test_scrolling_the_page_never_changes_a_value(
     assert after == before
 
 
-@pytest.mark.parametrize("letters", ["", "* { letter-spacing: 1.2px; }"], ids=["usual", "wide"])
+@pytest.mark.parametrize("letters", ["", "* { letter-spacing: 1.5px; }"], ids=["usual", "wide"])
 def test_every_screen_fits_the_smallest_window(
     qapp: QApplication, window: MainWindow, ctx: AppContext,
     two_scenarios: tuple[Scenario, Scenario], letters: str, request: pytest.FixtureRequest,
@@ -72,16 +73,16 @@ def test_every_screen_fits_the_smallest_window(
     """Nothing scrolls sideways: what does not fit is cut, and nobody knows it is there. The
     letters of another system may be wider than the ones of this one."""
     request.addfinalizer(lambda: qapp.setStyleSheet(""))
-    qapp.setStyleSheet(letters)
+    qapp.setStyleSheet(theme.stylesheet(LIGHT) + letters)
     window.resize(window.minimumSize())
     window.show_screen("history")
     window.history.more.click()
     window.history.pick([ctx.db.runs.select(limit=1)[0].id])
     window.open_run(ctx.db.runs.select(limit=1)[0].id, "detail")
-    pages = {**window.screens, "run": window.run_page}
-    for name, page in pages.items():
-        window.pages.setCurrentWidget(page)
-        QApplication.processEvents()
+    for name, page in window.screens.items():
+        window.show_screen(name)
+        for _ in range(2):
+            QApplication.processEvents()
         assert isinstance(page, QScrollArea)
         needed = page.widget().minimumSizeHint().width()
         assert needed <= page.viewport().width(), name

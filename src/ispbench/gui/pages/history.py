@@ -403,8 +403,11 @@ class HistoryPage(Page):
             tr("Continuam aqui, mas saem das médias, dos veredictos e das comparações.")
         )
         holder = QWidget()
-        line = row(self.count, self.pick_all, None, *self.tools.values(), self.trash_link)
+        what = row(*self.tools.values(), self.trash_link)
+        line = row(row(self.count, self.pick_all, None), what)
+        line.setStretch(0, 1)
         holder.setLayout(line)
+        self.fold(line)
         # As tall as with the buttons: the table must not jump when a row is picked.
         holder.setMinimumHeight(self.tools["move"].sizeHint().height())
         return holder

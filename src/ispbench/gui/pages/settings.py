@@ -20,9 +20,11 @@ from ispbench.environment import computer_name
 from ispbench.gui import desktop, dialogs
 from ispbench.gui.context import AppContext
 from ispbench.gui.widgets import (
+    CARD_MARGINS,
     Card,
     Combo,
     Page,
+    PathLabel,
     button,
     column,
     header,
@@ -123,7 +125,7 @@ class SettingsPage(Page):
         folder = paths.data_dir()
         where = column(
             label(tr("Pasta dos dados"), "label"),
-            label(str(folder), "muted", wrap=False, selectable=True),
+            PathLabel(str(folder)),
             spacing=2,
         )
         card.add(
@@ -288,11 +290,14 @@ class SettingsPage(Page):
             tr("O arquivo .ispbench leva cenários e medições, sem o nome da rede Wi-Fi."),
         )
         card.add(
-            row(
-                button(tr("Exportar tudo…"), on_click=self._export),
-                button(tr("Importar .ispbench…"), on_click=self._import),
-                link(tr("Importar da ferramenta antiga…"), self._import_legacy),
-                None,
+            self.fold(
+                row(
+                    button(tr("Exportar tudo…"), on_click=self._export),
+                    button(tr("Importar .ispbench…"), on_click=self._import),
+                    link(tr("Importar da ferramenta antiga…"), self._import_legacy),
+                    None,
+                ),
+                inside=CARD_MARGINS,
             )
         )
         return card
