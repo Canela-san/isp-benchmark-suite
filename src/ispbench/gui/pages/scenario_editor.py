@@ -1,5 +1,6 @@
 """The scenario editor: what is being measured. The app detects what it can (cable or Wi-Fi, the
-standard, the band) and only asks what it cannot know (plan, room)."""
+standard, the band) and only asks what it cannot know (plan, home). The room is not here: it is
+of each measurement."""
 
 from __future__ import annotations
 
@@ -64,12 +65,14 @@ class ScenarioEditor(QDialog):
         color_index: int = 0,
         connected: Connected | None = None,
         ask_internet: bool = False,
+        copied: bool = False,
     ) -> None:
         """``connected``: to fill in what the computer can tell by itself; ``ask_internet``, also
         the ISP, which only the other side sees."""
         super().__init__(parent)
         self.tokens = tokens
         self.original = scenario
+        self.copied = copied
         self.result_scenario: Scenario | None = None
         self._title_edited = scenario is not None
         self.setWindowTitle(tr("Editar cenário") if scenario else tr("Novo cenário"))
@@ -90,9 +93,9 @@ class ScenarioEditor(QDialog):
         layout.addWidget(
             label(
                 tr(
-                    "Um cenário diz o que você está medindo: a operadora, o plano, o cômodo. "
-                    "Cabo e Wi-Fi cabem no mesmo; para outra operadora ou outro cômodo, crie "
-                    "outro."
+                    "Um cenário é uma operadora numa casa. Cabo, Wi-Fi e todos os cômodos cabem "
+                    "no mesmo: o cômodo você diz ao medir. Crie outro só para outra operadora ou "
+                    "outra casa."
                 ),
                 "muted",
             )
@@ -192,10 +195,10 @@ class ScenarioEditor(QDialog):
         self.router.setAccessibleName(tr("Roteador"))
         form.addRow(tr("Roteador"), self.router)
         self.location = QLineEdit()
-        self.location.setPlaceholderText(tr("Ex.: Escritório, mesa"))
-        self.location.setAccessibleName(tr("Local"))
+        self.location.setPlaceholderText(tr("Ex.: Casa, Trabalho, Casa da praia"))
+        self.location.setAccessibleName(tr("Casa ou lugar"))
         self.location.textChanged.connect(self._suggest)
-        form.addRow(tr("Local"), self.location)
+        form.addRow(tr("Lugar"), self.location)
         self.device = QLineEdit()
         self.device.setPlaceholderText(tr("Ex.: Notebook do trabalho"))
         self.device.setAccessibleName(tr("Computador"))
@@ -375,6 +378,9 @@ class ScenarioEditor(QDialog):
         }
         if self.original is None:
             self.result_scenario = Scenario(id=new_id(), created_at=now, **values)
+        elif self.copied and values["location_label"] != self.original.location_label:
+            # Another home, another floor plan.
+            self.result_scenario = replace(self.original, **values, plan_id=None)
         else:
             self.result_scenario = replace(self.original, **values)
         self.accept()

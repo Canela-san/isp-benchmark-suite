@@ -53,6 +53,7 @@ from ispbench.environment import Scene, Trait
 from ispbench.gui import dialogs, icons, library, reports
 from ispbench.gui.context import AppContext
 from ispbench.gui.pages.run import PROFILE_NAMES
+from ispbench.gui.rooms import ask_room
 from ispbench.gui.theme import Tokens
 from ispbench.gui.widgets import (
     Combo,
@@ -65,7 +66,7 @@ from ispbench.gui.widgets import (
     row,
 )
 from ispbench.i18n import N_, tr, trn
-from ispbench.services import TRASH_DAYS, Measured, measured, scenes, trash
+from ispbench.services import TRASH_DAYS, Measured, known_rooms, measured, scenes, trash
 
 PERIODS = ((7, N_("Últimos 7 dias")), (30, N_("Últimos 30 dias")), (90, N_("Últimos 90 dias")),
            (None, N_("Qualquer data")))  # fmt: skip
@@ -80,6 +81,7 @@ TRAITS = (
     (Trait.ADAPTER, N_("Placa de rede"), N_("Todas")),
     (Trait.CONNECTION, N_("Conexão"), N_("Todas")),
     (Trait.NETWORK, N_("Rede"), N_("Todas")),
+    (Trait.ROOM, N_("Cômodo"), N_("Todos")),
 )
 STATES = (
     ("", N_("Todas")),
@@ -92,7 +94,7 @@ UNKNOWN = "?"
 """Runs from before the app looked at the computer, or of a system that did not say."""
 SORT_ROLE = Qt.ItemDataRole.UserRole + 1
 RUN_ROLE = Qt.ItemDataRole.UserRole + 2
-PICK, WHEN, SCENARIO, COMPUTER, PROFILE, DOWN, UP, PING, LOSS, STATE = range(10)
+PICK, WHEN, SCENARIO, ROOM, COMPUTER, PROFILE, DOWN, UP, PING, LOSS, STATE = range(11)
 NUMBERS = (DOWN, UP, PING, LOSS)
 """Columns of numbers: aligned to the right, header included."""
 LEAST_WANTED = (PROFILE, LOSS, PING, UP)
@@ -159,10 +161,13 @@ class _Table(QTableView):
     def __init__(self) -> None:
         super().__init__()
         self.several_computers = False
+        self.rooms = False
+        """Whether some run says in which room it was made."""
 
     def fit_columns(self) -> None:
         """Show the columns that fit with the names still readable; the result has them all."""
-        shown = [c for c in range(STATE + 1) if c != COMPUTER or self.several_computers]
+        empty = {COMPUTER: not self.several_computers, ROOM: not self.rooms}
+        shown = [c for c in range(STATE + 1) if not empty.get(c)]
         header = self.horizontalHeader()
         needed = {
             c: NAME_WIDTH
@@ -380,6 +385,7 @@ class HistoryPage(Page):
         self.pick_all = link(tr("Marcar todas"), self.table.selectAll)
         self.trash_link = link("", lambda: self.show_trash(True))
         self.tools: dict[str, QPushButton] = {
+            "room": button(tr("Cômodo…"), on_click=self.room_of_selected),
             "move": button(tr("Mover…"), on_click=self.move_selected),
             "ignore": button(tr("Desconsiderar"), on_click=self.ignore_selected),
             "restore": button(
@@ -398,12 +404,14 @@ class HistoryPage(Page):
                 on_click=self.discard_selected,
             ),
         }
+        self.tools["room"].setToolTip(tr("Diz em que cômodo as marcadas foram feitas."))
         self.tools["move"].setToolTip(tr("Passa as marcadas para outro cenário."))
         self.tools["ignore"].setToolTip(
             tr("Continuam aqui, mas saem das médias, dos veredictos e das comparações.")
         )
         holder = QWidget()
-        what = row(*self.tools.values(), self.trash_link)
+        tools = list(self.tools.values())
+        what = self.fold(row(row(*tools[:2]), row(*tools[2:], self.trash_link)))
         line = row(row(self.count, self.pick_all, None), what)
         line.setStretch(0, 1)
         holder.setLayout(line)
@@ -586,6 +594,7 @@ class HistoryPage(Page):
                 "",
                 tr("Quando"),
                 tr("Cenário"),
+                tr("Cômodo"),
                 tr("Computador"),
                 tr("Perfil"),
                 tr("Download"),
@@ -621,6 +630,7 @@ class HistoryPage(Page):
                 ("", m.started_at),
                 (textfmt.when(m.local_time, year=m.local_time.year != this_year), m.started_at),
                 (run.title or scenario, scenario),
+                (run.room or "—", run.room or ""),
                 (computer[1] if computer else "—", computer[1] if computer else ""),
                 (tr(PROFILE_NAMES.get(str(run.profile), str(run.profile))), str(run.profile)),
                 (textfmt.mbps(m.download_mbps), m.download_mbps or -1.0),
@@ -663,6 +673,7 @@ class HistoryPage(Page):
         header_view.setSectionResizeMode(COMPUTER, QHeaderView.ResizeMode.Stretch)
         # With a single computer, its name on every row would only take room.
         self.table.several_computers = len(where.computers) > 1
+        self.table.rooms = any(m.run.room for m in items)
         self.table.fit_columns()
         self.table.sortByColumn(*order)
         self._pick(picked)
@@ -700,7 +711,7 @@ class HistoryPage(Page):
             text = trn("{n} medição", "{n} medições", total).format(n=total)
         self.count.setText(text)
         self.pick_all.setVisible(total > 1 and len(ids) < total)
-        shown = {"restore", "purge"} if self.in_trash else {"move", "ignore", "delete"}
+        shown = {"restore", "purge"} if self.in_trash else {"room", "move", "ignore", "delete"}
         for name, action in self.tools.items():
             action.setVisible(bool(ids) and name in shown)
         thrown = self.ctx.db.runs.trash_count()
@@ -708,6 +719,7 @@ class HistoryPage(Page):
         again = self._all_ignored(ids)
         self.tools["ignore"].setText(tr("Voltar a considerar") if again else tr("Desconsiderar"))
         self.tools["ignore"].setAccessibleName(self.tools["ignore"].text())
+        self._arrange_again()  # with the buttons there, the line may no longer fit
 
     # --- actions --------------------------------------------------------------------------------
 
@@ -734,6 +746,7 @@ class HistoryPage(Page):
             if len(ids) == 1:
                 menu.addAction(tr("Abrir"), lambda: self.open_run.emit(ids[0]))
                 menu.addSeparator()
+            menu.addAction(tr("Dizer o cômodo…"), self.room_of_selected)
             menu.addAction(tr("Mover para outro cenário…"), self.move_selected)
             menu.addAction(self.tools["ignore"].text(), self.ignore_selected)
             menu.addSeparator()
@@ -769,6 +782,35 @@ class HistoryPage(Page):
         self.notice.say(
             text.format(n=len(ids)), partial(library.set_ignored, self.ctx, ids, not ignored)
         )
+
+    def room_of_selected(self) -> None:
+        ids = self.selected()
+        runs = [run for i in ids if (run := self.ctx.db.runs.get(i))]
+        scenario = self.ctx.db.scenarios.get(runs[0].scenario_id) if runs else None
+        if scenario is None:
+            return
+        n = len(ids)
+        accepted, room = ask_room(
+            self,
+            trn(
+                "Em que cômodo foi feita {n} medição?",
+                "Em que cômodo foram feitas {n} medições?",
+                n,
+            ).format(n=n),
+            known_rooms(self.ctx.db, scenario),
+            can_clear=any(run.room for run in runs),
+        )
+        if not accepted:
+            return
+        before = library.set_room(self.ctx, ids, room)
+        text = (
+            trn("{n} medição sem cômodo.", "{n} medições sem cômodo.", n).format(n=n)
+            if room is None
+            else trn("{n} medição em: {room}.", "{n} medições em: {room}.", n).format(
+                n=n, room=room
+            )
+        )
+        self.notice.say(text, partial(library.put_rooms_back, self.ctx, before))
 
     def move_selected(self) -> None:
         ids = self.selected()

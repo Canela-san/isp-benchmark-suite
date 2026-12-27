@@ -79,7 +79,12 @@ def test_the_boxes_add_up(qtbot: QtBot, history: HistoryPage) -> None:
     click(qtbot, history, 2, PICK)
     assert len(history.selected()) == 2
     assert history.count.text() == "2 marcadas"
-    assert {n for n, b in history.tools.items() if b.isVisible()} == {"move", "ignore", "delete"}
+    assert {n for n, b in history.tools.items() if b.isVisible()} == {
+        "room",
+        "move",
+        "ignore",
+        "delete",
+    }
     click(qtbot, history, 0, PICK)  # again: takes it out
     assert history.count.text() == "1 marcada"
     click(qtbot, history, 1, WHEN)  # elsewhere on the row: only that one
@@ -398,4 +403,10 @@ def test_the_right_click_menu_picks_the_row(
     where: QPoint = history.table.visualRect(history.proxy.index(3, WHEN)).center()
     history._menu(where)
     assert len(history.selected()) == 1
-    assert offered == ["Abrir", "Mover para outro cenário…", "Desconsiderar", "Apagar"]
+    assert offered == [
+        "Abrir",
+        "Dizer o cômodo…",
+        "Mover para outro cenário…",
+        "Desconsiderar",
+        "Apagar",
+    ]

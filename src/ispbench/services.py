@@ -20,6 +20,7 @@ from ispbench.analysis.verdicts import Level, Verdict, builtin_thresholds, verdi
 from ispbench.domain import Medium, Profile, Run, RunBundle, Scenario, WifiStandard
 from ispbench.domain import flags as run_flags
 from ispbench.domain.clock import format_utc, parse_utc
+from ispbench.domain.floorplan import MAX_NAME, Point
 from ispbench.environment import (
     Change,
     ConnectionKind,
@@ -28,6 +29,7 @@ from ispbench.environment import (
     changes,
     connection_of,
     scene,
+    signal_of,
     signal_word,
 )
 from ispbench.i18n import tr
@@ -185,15 +187,114 @@ class Side:
     items: tuple[Measured, ...]
 
 
-def sides(db: Database, scenario: Scenario, *, lan: bool = False) -> list[Side]:
+def sides(
+    db: Database, scenario: Scenario, *, lan: bool = False, room: str | None = None
+) -> list[Side]:
+    """``room``: only what was measured there; without it, the whole home."""
     items = measured(db, scenario_id=scenario.id, lan=lan)
+    title = scenario.title
+    if room is not None:
+        items, title = [m for m in items if m.run.room == room], f"{title} · {room}"
     found = connections(items)
     if len(found) < 2:
-        return [Side(scenario.id, scenario.title, scenario, None, tuple(items))]
+        return [Side(scenario.id, title, scenario, None, tuple(items))]
     return [
-        Side(f"{scenario.id}|{c.key}", f"{scenario.title} · {c.name}", scenario, c.name, c.items)
+        Side(f"{scenario.id}|{c.key}", f"{title} · {c.name}", scenario, c.name, c.items)
         for c in found
     ]
+
+
+# --- the rooms of a home ----------------------------------------------------------------------
+
+
+def clean_room(text: str | None) -> str | None:
+    """A room as the person writes it, without spaces to spare; ``None`` when there is none."""
+    name = " ".join((text or "").split())
+    return name[:MAX_NAME] or None
+
+
+def known_rooms(db: Database, scenario: Scenario) -> list[str]:
+    """The rooms to offer: the ones measured, the last one first, then the others of the plan."""
+    names = db.runs.rooms(scenario.id)
+    plan = db.plans.get(scenario.plan_id)
+    drawn = [room.name for room in plan.rooms] if plan is not None else []
+    known = {name.casefold() for name in names}
+    return names + [name for name in dict.fromkeys(drawn) if name.casefold() not in known]
+
+
+def same_room(db: Database, scenario_id: str, text: str | None) -> str | None:
+    """The room as it was written before: ``quarto`` is the ``Quarto`` already there."""
+    name, scenario = clean_room(text), db.scenarios.get(scenario_id)
+    if name is None or scenario is None:
+        return name
+    return next((k for k in known_rooms(db, scenario) if k.casefold() == name.casefold()), name)
+
+
+def set_room(
+    db: Database,
+    run_ids: Sequence[str],
+    room: str | None,
+    spot: Point | None = None,
+    plan_id: str | None = None,
+) -> int:
+    """Say where runs were made. Returns how many changed."""
+    changed = db.runs.set_room(run_ids, room, spot, plan_id)
+    for run_id in run_ids:
+        db.summaries.pop(run_id, None)
+    return changed
+
+
+@dataclass(frozen=True, slots=True)
+class RoomSide:
+    """The runs made in one room through the same connection, newest first."""
+
+    room: str | None
+    connection: str
+    connection_key: str
+    items: tuple[Measured, ...]
+
+    def _median(self, values: Iterable[float | None]) -> float | None:
+        known = [v for v in values if v is not None]
+        return statistics.median(known) if known else None
+
+    @property
+    def key(self) -> str:
+        return f"{self.room or ''}|{self.connection_key}"
+
+    @property
+    def download_mbps(self) -> float | None:
+        return self._median(m.metrics.download_mbps for m in self.items)
+
+    @property
+    def upload_mbps(self) -> float | None:
+        return self._median(m.metrics.upload_mbps for m in self.items)
+
+    @property
+    def latency_ms(self) -> float | None:
+        return self._median(m.metrics.latency_ms for m in self.items)
+
+    @property
+    def gateway_ms(self) -> float | None:
+        return self._median(m.metrics.gateway_ms for m in self.items)
+
+    @property
+    def signal_dbm(self) -> float | None:
+        return self._median(signal_of(m.run) for m in self.items)
+
+
+def room_sides(items: Sequence[Measured]) -> list[RoomSide]:
+    """The runs (newest first) of each room through each connection, the fastest download first:
+    the order answers "where is the internet good?". The ones without a room come last."""
+    found = []
+    for connection in connections(items):
+        by_room: dict[str | None, list[Measured]] = defaultdict(list)
+        for item in connection.items:
+            by_room[item.run.room].append(item)
+        found += [
+            RoomSide(room, connection.name, connection.key, tuple(runs))
+            for room, runs in by_room.items()
+        ]
+    return sorted(found, key=lambda s: (s.room is None, -(s.download_mbps or 0.0), s.room or ""))
 
 
 TRASH_DAYS = 30
@@ -474,10 +575,11 @@ def suggest_title(
     band_ghz: float | None = None,
     location: str | None = None,
 ) -> str:
-    """``Claro 500 Mega · Wi-Fi 6 · Sala``: what the scenario is, short enough for a list."""
+    """``Claro · Casa``: the ISP and the home, short enough for a list. Without a home, the plan
+    tells one scenario from another: ``Claro 500 Mega``."""
     parts = []
     head = (isp or "").strip()
-    if plan_down_mbps:
+    if plan_down_mbps and not (location and location.strip()):
         mega = tr("{n} Mega").format(n=f"{plan_down_mbps:g}")
         head = f"{head} {mega}".strip()
     if head:
@@ -503,15 +605,18 @@ __all__ = [
     "DnsNotice",
     "Measured",
     "NewScene",
+    "RoomSide",
     "ScenarioInfo",
     "Side",
     "band_text",
+    "clean_room",
     "connection_sentence",
     "connections",
     "daily",
     "dns_notice",
     "empty_old_trash",
     "fastest_sentence",
+    "known_rooms",
     "listed",
     "measured",
     "move_runs",
@@ -519,9 +624,12 @@ __all__ = [
     "new_scene",
     "plan_share",
     "recheck_marks",
+    "room_sides",
     "run_verdicts",
+    "same_room",
     "scenario_infos",
     "scenes",
+    "set_room",
     "sides",
     "signal_word",
     "suggest_title",

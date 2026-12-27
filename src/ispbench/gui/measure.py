@@ -28,6 +28,8 @@ def run_arguments(
     profile: Profile,
     db_path: Path,
     via: str = "auto",
+    room: str | None = None,
+    spot: tuple[float, float] | None = None,
     simulate: bool = False,
     sim_preset: str | None = None,
     sim_scale: str | None = None,
@@ -46,6 +48,10 @@ def run_arguments(
     ]
     if via != "auto":
         args += ["--via", via]
+    if room is not None:
+        args.append(f"--room={room}")  # in one piece: a name may start with a dash
+    if spot is not None:
+        args.append(f"--spot={spot[0]:.2f},{spot[1]:.2f}")
     if simulate:
         args.append("--simulate")
         if sim_preset:

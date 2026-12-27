@@ -62,12 +62,20 @@ def history(
     network: Annotated[
         str | None, typer.Option("--network", help="Só nesta rede Wi-Fi ou roteador.")
     ] = None,
+    room: Annotated[
+        str | None, typer.Option("--room", help="Só neste cômodo (parte do nome).")
+    ] = None,
     limit: Annotated[int, typer.Option("--limit", "-n", help="Quantas mostrar.", min=1)] = 20,
     as_json: Annotated[bool, typer.Option("--json", help="Saída em JSON.")] = False,
     db_path: DbOption = None,
 ) -> None:
     """Lista as últimas medições com os números principais."""
-    wanted = {Trait.COMPUTER: computer, Trait.ADAPTER: adapter, Trait.NETWORK: network}
+    wanted = {
+        Trait.COMPUTER: computer,
+        Trait.ADAPTER: adapter,
+        Trait.NETWORK: network,
+        Trait.ROOM: room,
+    }
     with Database.open(db_path) as db:
         chosen = resolve_scenario(db, scenario) if scenario else None
         runs = db.runs.select(scenario_id=chosen.id if chosen else None)
@@ -86,12 +94,13 @@ def history(
     by_id = {r.id: r for r in runs}
     rows = [_history_row(m, by_id[m.run_id], titles) for m in metrics]
     hidden = {"Cenário"} if chosen else set()
-    if len({str(row["Conexão"]) for row in rows}) < 2:
-        hidden.add("Conexão")  # every one the same: it says nothing
+    for name in ("Conexão", "Cômodo"):
+        if len({str(row[name]) for row in rows}) < 2:
+            hidden.add(name)  # every one the same: it says nothing
     console.print(_history_table(rows, hidden=hidden))
 
 
-LEAST_WANTED = ("Jitter", "Perfil", "Perda", "Upload", "Latência", "Conexão")
+LEAST_WANTED = ("Jitter", "Perfil", "Perda", "Upload", "Latência", "Cômodo", "Conexão")
 """What leaves the history first in a narrow terminal. The ID never does: it is what ``show``,
 ``delete`` and ``move`` ask for."""
 SCENARIO_WIDTH = (12, 28)
@@ -105,6 +114,7 @@ def _history_row(m: RunMetrics, run: Run, titles: Mapping[str, str]) -> dict[str
     return {
         "Quando": Text(textfmt.when(m.local_time, year=m.local_time.year != this_year)),
         "Cenário": Text(titles.get(m.scenario_id, "?")),
+        "Cômodo": Text(run.room or "—"),
         "Conexão": Text(kind.short if (kind := connection_of(run)) else "—"),
         "Perfil": Text(_profile_label(run.profile)),
         "Download": Text(textfmt.mbps(m.download_mbps)),
@@ -269,11 +279,11 @@ RunIds = Annotated[
 ]
 
 
-def _run_ids(db: Database, queries: list[str]) -> list[str]:
+def find_runs(db: Database, queries: list[str]) -> list[str]:
     return list(dict.fromkeys(_find_run(db, q).run.id for q in queries))
 
 
-def _count(n: int, one: str, many: str) -> str:
+def count_text(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
 
@@ -282,8 +292,8 @@ def delete(run_ids: RunIds, db_path: DbOption = None) -> None:
     """Apaga medições. Elas ficam 30 dias na lixeira: ispbench trash."""
     with Database.open(db_path) as db:
         empty_old_trash(db)
-        n = db.runs.discard(_run_ids(db, run_ids))
-    console.print(f"{_count(n, 'medição foi', 'medições foram')} para a lixeira.")
+        n = db.runs.discard(find_runs(db, run_ids))
+    console.print(f"{count_text(n, 'medição foi', 'medições foram')} para a lixeira.")
     console.print("Para trazer de volta: ispbench trash restore", style="dim")
 
 
@@ -295,10 +305,10 @@ def ignore(
 ) -> None:
     """Desconsidera medições: continuam no histórico, mas saem das médias e comparações."""
     with Database.open(db_path) as db:
-        n = db.runs.set_ignored(_run_ids(db, run_ids), not undo)
+        n = db.runs.set_ignored(find_runs(db, run_ids), not undo)
     after = "voltou a contar|voltaram a contar" if undo else "não conta mais|não contam mais"
     one, many = after.split("|")
-    console.print(f"{_count(n, 'medição ' + one, 'medições ' + many)}.")
+    console.print(f"{count_text(n, 'medição ' + one, 'medições ' + many)}.")
 
 
 @app.command()
@@ -310,8 +320,8 @@ def move(
     """Passa medições para outro cenário."""
     with Database.open(db_path) as db:
         target = resolve_scenario(db, to)
-        n = move_runs(db, _run_ids(db, run_ids), target)
-    console.print(f"{_count(n, 'medição passou', 'medições passaram')} para “{target.title}”.")
+        n = move_runs(db, find_runs(db, run_ids), target)
+    console.print(f"{count_text(n, 'medição passou', 'medições passaram')} para “{target.title}”.")
 
 
 @trash_app.callback()
@@ -362,7 +372,7 @@ def trash_restore(
     with Database.open(db_path) as db:
         ids = _trashed(db, run_ids) if run_ids else [run.id for run, _ in db.runs.trash()]
         n = db.runs.restore(ids)
-    console.print(f"{_count(n, 'medição voltou', 'medições voltaram')} ao histórico.")
+    console.print(f"{count_text(n, 'medição voltou', 'medições voltaram')} ao histórico.")
 
 
 @trash_app.command("empty")
@@ -374,10 +384,12 @@ def trash_empty(
     with Database.open(db_path) as db:
         n = db.runs.trash_count()
         if n and not yes:
-            question = f"Apagar de vez {_count(n, 'medição', 'medições')}? Não dá para desfazer."
+            question = (
+                f"Apagar de vez {count_text(n, 'medição', 'medições')}? Não dá para desfazer."
+            )
             typer.confirm(question, abort=True)
         db.runs.purge()
-    console.print(f"{_count(n, 'medição apagada', 'medições apagadas')} de vez.")
+    console.print(f"{count_text(n, 'medição apagada', 'medições apagadas')} de vez.")
 
 
 @app.command()

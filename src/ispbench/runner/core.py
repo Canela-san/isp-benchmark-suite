@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import itertools
+import statistics
 import time
 from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from dataclasses import asdict, dataclass, field
@@ -138,6 +139,8 @@ class Runner:
         title: str | None = None,
         notes: str = "",
         campaign_id: str | None = None,
+        room: str | None = None,
+        spot: tuple[float, float] | None = None,
         local_tz: str | None = None,
         sink: EventSink | None = None,
     ) -> None:
@@ -148,6 +151,8 @@ class Runner:
         self.title = title
         self.notes = notes
         self.campaign_id = campaign_id
+        self.room = room
+        self.spot = spot
         self.local_tz = local_tz or local_zone_name()
         self.sink = sink
         self.run_id = new_id()
@@ -177,6 +182,7 @@ class Runner:
         self._router: Router | None = None
         self._router_task: asyncio.Task[None] | None = None
         self._around: Around | None = None
+        self._signal: list[float] = []
         self._cpu_idle: tuple[float, float] | None = None
         self._cpu_load: list[tuple[float, float]] = []
         self._errors_at_start: int | None = None
@@ -326,6 +332,7 @@ class Runner:
         cancelled = False
         try:
             await self._phase("prepare", self._prepare())
+            watch = self._spawn(self._watch_signal())
             if self.spec.route and self.spec.route_at_start:
                 await self._phase("route", self._trace_routes(Phase.START))
             if self.spec.speed_s and self.spec.speed_at_end:
@@ -338,7 +345,8 @@ class Runner:
                 await self._phase("dns", self._dns_and_web())
             if self.spec.route:
                 await self._phase("route", self._trace_routes(Phase.END))
-            if self._can_look_around():
+            watch.cancel()
+            if self.spec.around and self._can_look_around():
                 await self._phase("surroundings", self._look_around())
         except asyncio.CancelledError:
             cancelled = True
@@ -383,6 +391,22 @@ class Runner:
     async def _ask_router(self, ask: Callable[[str], Router | None], gateway: str) -> None:
         with contextlib.suppress(Exception):
             self._router = await asyncio.to_thread(ask, gateway)
+
+    async def _watch_signal(self) -> None:
+        """One reading says little: the strength of the Wi-Fi moves by itself, and with whoever
+        walks past."""
+        context, read = self._ctx_start, self.kit.wifi_signal
+        if read is None or context is None or context.wifi is None:
+            return
+        while True:
+            try:
+                dbm = await asyncio.to_thread(read, context)
+            except Exception:  # nothing is measured with it: never worth a warning
+                return
+            if dbm is not None:
+                self._signal.append(dbm)
+                self._emit("signal", dbm=dbm)
+            await asyncio.sleep(self.spec.signal_interval_s)
 
     def _can_look_around(self) -> bool:
         context = self._ctx_start
@@ -843,6 +867,13 @@ class Runner:
             context["router"] = asdict(self._router)
         if self._around is not None:
             context["around"] = asdict(self._around)
+        if self._signal:
+            context["signal"] = {
+                "median_dbm": round(statistics.median(self._signal), 1),
+                "min_dbm": min(self._signal),
+                "max_dbm": max(self._signal),
+                "readings": len(self._signal),
+            }
         wifi = ctx.wifi if ctx is not None else None
         server = self._server
         run = Run(
@@ -876,6 +907,9 @@ class Runner:
             adapter_key=ctx.adapter.key if ctx and ctx.adapter else None,
             adapter_name=ctx.adapter.name if ctx and ctx.adapter else None,
             router_name=self._router.name if self._router else None,
+            room=self.room,
+            spot=self.spot if self.scenario.plan_id else None,
+            plan_id=self.scenario.plan_id if self.spot else None,
             flags=tuple(sorted(self._flags)),
             context=context,
         )

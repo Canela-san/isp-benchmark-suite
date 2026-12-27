@@ -199,6 +199,12 @@ def wifi_info(name: str) -> WifiInfo | None:
     return wifi
 
 
+def signal_linux(name: str) -> float | None:
+    link = _run("iw", "dev", name, "link")
+    wifi = parse_iw_link(link) if link else None
+    return wifi.rssi_dbm if wifi is not None else None
+
+
 def look_around_linux(name: str, wifi: WifiInfo) -> Around | None:
     """Through NetworkManager, which may scan without root. Without it, nothing is known."""
     text = _run(

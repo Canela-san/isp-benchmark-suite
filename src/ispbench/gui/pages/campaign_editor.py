@@ -22,6 +22,7 @@ from ispbench.campaigns.schedule import SchedulerError
 from ispbench.domain import Campaign, Profile, Scenario
 from ispbench.gui import dialogs
 from ispbench.gui.context import AppContext
+from ispbench.gui.rooms import RoomCombo
 from ispbench.gui.widgets import Card, Combo, NameCombo, button, label, row
 from ispbench.i18n import N_, tr, trn
 
@@ -76,6 +77,11 @@ class CampaignEditor(QDialog):
         if active is not None:
             self.scenario.setCurrentIndex(max(0, self.scenario.findData(active.id)))
         form.addRow(tr("Cenário"), self.scenario)
+        self.room = RoomCombo(ctx)
+        self.room.setAccessibleName(tr("Em que cômodo o computador vai ficar"))
+        form.addRow(tr("Onde"), self.room)
+        self.scenario.currentIndexChanged.connect(self._fill_rooms)
+        self._fill_rooms()
         self.times = QLineEdit()
         self.times.setAccessibleName(tr("Horários"))
         self.times.setToolTip(tr("Separe por vírgula. Cada medição começa até 15 minutos depois."))
@@ -134,6 +140,10 @@ class CampaignEditor(QDialog):
         self.resize(560, self.sizeHint().height())
 
     # --- choices --------------------------------------------------------------------------------
+
+    def _fill_rooms(self, *_: object) -> None:
+        scenario = self.ctx.db.scenarios.get(str(self.scenario.currentData()))
+        self.room.fill(scenario, self.ctx.room_of(scenario) if scenario else None)
 
     def _template(self) -> plan.Template:
         checked = self.templates.checkedButton()
@@ -230,6 +240,7 @@ class CampaignEditor(QDialog):
                 speed_tests_per_day=int(self.speed.currentData() or 0),
                 profile=Profile(self.profile.currentData()),
                 every_link=self._measures_all(scenario),
+                room=self.room.room,
                 db_path=ctx.db_path,
             )
         except SchedulerError as exc:

@@ -17,7 +17,7 @@ from ispbench.cli.base import CliError, DbOption, app, console, write_json
 from ispbench.cli.scenarios import resolve_scenario
 from ispbench.domain import Scenario
 from ispbench.environment import connection_of
-from ispbench.services import Side, connections, sides
+from ispbench.services import Side, connections, same_room, sides
 from ispbench.storage import Database
 
 _OUTCOME_STYLE = {
@@ -44,9 +44,20 @@ ConnectionOption = Annotated[
 ]
 
 
-def _sides(db: Database, scenario: Scenario, connection: str | None) -> list[Side]:
+RoomOption = Annotated[
+    str | None, typer.Option("--room", "-r", help="Só as medições deste cômodo, ex.: Quarto.")
+]
+
+
+def _sides(
+    db: Database, scenario: Scenario, connection: str | None, room: str | None = None
+) -> list[Side]:
     """The connections of a scenario, each with its runs, or the only one asked for."""
-    found = sides(db, scenario, lan=True)
+    wanted_room = same_room(db, scenario.id, room)
+    found = sides(db, scenario, lan=True, room=wanted_room)
+    if wanted_room is not None and not any(s.items for s in found):
+        rooms = ", ".join(db.runs.rooms(scenario.id)) or "nenhum"
+        raise CliError(f"“{scenario.title}” não foi medido em “{wanted_room}”. Cômodos: {rooms}")
     if connection is None:
         return found
     wanted = connection.casefold()
@@ -72,6 +83,7 @@ def compare_command(
         str | None,
         typer.Option("--against", help="Com um cenário só: a conexão do lado B."),
     ] = None,
+    room: RoomOption = None,
     as_json: Annotated[bool, typer.Option("--json", help="Saída em JSON.")] = False,
     db_path: DbOption = None,
 ) -> None:
@@ -83,9 +95,9 @@ def compare_command(
         if second is not None and one.id == other.id:
             raise CliError("escolha dois cenários diferentes, ou um só para comparar as conexões")
         if second is None:
-            a, b = _two_connections(db, one, connection, against)
+            a, b = _two_connections(db, one, connection, against, room)
         else:
-            a, b = (_only_side(db, s, connection) for s in (one, other))
+            a, b = (_only_side(db, s, connection, room) for s in (one, other))
     result = compare(
         [m.metrics for m in a.items], [m.metrics for m in b.items], name_a=a.name, name_b=b.name
     )
@@ -170,16 +182,20 @@ def compare_command(
 
 
 def _two_connections(
-    db: Database, scenario: Scenario, first: str | None, second: str | None
+    db: Database,
+    scenario: Scenario,
+    first: str | None,
+    second: str | None,
+    room: str | None = None,
 ) -> tuple[Side, Side]:
-    found = _sides(db, scenario, None)
+    found = _sides(db, scenario, None, room)
     if len(found) < 2:
         raise CliError(
             f"“{scenario.title}” só foi medido por uma conexão; meça também por outra, ou informe "
             "um segundo cenário"
         )
-    a = _sides(db, scenario, first)[0] if first else None
-    b = _sides(db, scenario, second)[0] if second else None
+    a = _sides(db, scenario, first, room)[0] if first else None
+    b = _sides(db, scenario, second, room)[0] if second else None
     left = [s for s in found if s.key not in {x.key for x in (a, b) if x is not None}]
     a = a or left.pop(0)
     b = b or left.pop(0)
@@ -188,8 +204,10 @@ def _two_connections(
     return a, b
 
 
-def _only_side(db: Database, scenario: Scenario, connection: str | None) -> Side:
-    found = _sides(db, scenario, connection)
+def _only_side(
+    db: Database, scenario: Scenario, connection: str | None, room: str | None = None
+) -> Side:
+    found = _sides(db, scenario, connection, room)
     if len(found) > 1 and scenario.only_one_medium:
         # A run made by mistake on the Wi-Fi does not speak for a scenario about the cable.
         media = [connection_of(s.items[0].run) for s in found]
@@ -223,11 +241,12 @@ def verdict(
         str | None, typer.Option("--scenario", "-s", help="Cenário (ID ou título).")
     ] = None,
     connection: ConnectionOption = None,
+    room: RoomOption = None,
     db_path: DbOption = None,
 ) -> None:
     """Diz se a conexão de um cenário serve para cada uso: navegar, vídeo, chamadas, jogos."""
     with Database.open(db_path) as db:
-        found = _sides(db, resolve_scenario(db, scenario), connection)
+        found = _sides(db, resolve_scenario(db, scenario), connection, room)
     for index, side in enumerate(found):
         if index:
             console.print()

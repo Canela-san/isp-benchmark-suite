@@ -63,7 +63,10 @@ def test_suggested_titles() -> None:
         standard=WifiStandard.WIFI6,
         location="Sala",
     )
-    assert title == "Claro 500 Mega · Wi-Fi 6 · Sala"
+    assert title == "Claro · Wi-Fi 6 · Sala"
+    assert services.suggest_title(isp="Claro", plan_down_mbps=500, medium=Medium.ANY) == (
+        "Claro 500 Mega"
+    )
     assert services.suggest_title(isp=None, plan_down_mbps=None, medium=Medium.ETHERNET) == "Cabo"
     assert (
         services.suggest_title(isp="", plan_down_mbps=None, medium=Medium.OTHER) == "Minha internet"

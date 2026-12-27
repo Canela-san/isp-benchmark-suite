@@ -32,6 +32,7 @@ from ispbench.domain import (
     ProbeKind,
     Profile,
     ResultStatus,
+    Run,
     RunBundle,
     RunStatus,
     Scenario,
@@ -49,6 +50,7 @@ from ispbench.gui import charts, dialogs, library
 from ispbench.gui.context import AppContext
 from ispbench.gui.dns_help import notice_card
 from ispbench.gui.pages.lan import lan_sentence
+from ispbench.gui.rooms import RoomCombo
 from ispbench.gui.widgets import (
     CARD_MARGINS,
     Card,
@@ -88,6 +90,7 @@ PROFILE_NAMES = {
     "stability": N_("Estabilidade"),
     "legacy": N_("Ferramenta antiga"),
     "lan": N_("Rede local"),
+    "sweep": N_("Varredura"),
 }
 PROVIDER_NAMES = {
     "cloudflare": "Cloudflare",
@@ -150,9 +153,11 @@ class RunPage(Page):
         found = diagnose(bundle, metrics, plan_down_mbps=plan)
 
         self.add(self._top(bundle, scenario, metrics))
+        together = db.runs.together(bundle.run)
+        if scenario is not None:
+            self.add(self._where(bundle.run, scenario, together))
         if bundle.run.ignored:
             self.add(self._ignored())
-        together = db.runs.together(bundle.run)
         if together:
             self.add(self._together(together, scenario))
         if bundle.run.profile is Profile.LAN:
@@ -311,6 +316,23 @@ class RunPage(Page):
             pill = label(tr(STATUS_PILLS[run.status]), "pill-accent", wrap=False)
             layout.insertWidget(1, pill, 0, Qt.AlignmentFlag.AlignVCenter)
         return layout
+
+    def _where(self, run: Run, scenario: Scenario, together: list[str]) -> QHBoxLayout:
+        """In which room it was: easy to forget to change before a test, so easy to change after.
+        What was measured in the same test was in the same place."""
+        combo = self.room = RoomCombo(self.ctx)
+        combo.fill(scenario, run.room)
+        combo.setAccessibleName(tr("Em que cômodo foi esta medição"))
+        combo.setMinimumWidth(220)
+
+        def change(room: str | None) -> None:
+            library.set_room(self.ctx, together or [run.id], room)
+            if run.room == self.ctx.room_of(scenario):
+                self.ctx.go_to_room(scenario, room)  # corrected here, the next one is there too
+            self._again()
+
+        combo.chosen.connect(change)
+        return row(label(tr("Onde"), "small", wrap=False), combo, None, spacing=8)
 
     def _ignored(self) -> QFrame:
         """Said at the top: otherwise the averages elsewhere seem to have lost a run."""

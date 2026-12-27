@@ -529,6 +529,15 @@ def links_windows() -> list[Link]:
     ]
 
 
+def signal_windows(name: str) -> float | None:
+    try:
+        card = next((a for a in _adapters() if a.name == name), None)
+    except OSError:
+        return None
+    wifi = wifi_info(card.description) if card is not None else None
+    return wifi.rssi_dbm if wifi is not None else None
+
+
 def collect_windows(os_name: str) -> NetContext:
     from ispbench.netinfo.hardware_windows import adapter_info
 

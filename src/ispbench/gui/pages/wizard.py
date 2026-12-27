@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 from ispbench.detect import Provider
 from ispbench.domain import AccessTech, Medium, Scenario, new_id
 from ispbench.domain.clock import utc_now
+from ispbench.domain.floorplan import MAX_NAME
 from ispbench.gui import charts, icons
 from ispbench.gui.context import AppContext
 from ispbench.gui.theme import SCENARIO_COLORS
@@ -29,7 +30,7 @@ from ispbench.gui.widgets import Combo, SpeedBox, button, label, row
 from ispbench.i18n import LANGUAGES, N_, tr
 from ispbench.labels import ACCESS_LABELS
 from ispbench.netinfo import NetContext
-from ispbench.services import connection_sentence, suggest_title
+from ispbench.services import clean_room, connection_sentence, suggest_title
 
 STEPS = (N_("Boas-vindas"), N_("Privacidade"), N_("Sua conexão"), N_("Seu plano"),
          N_("Primeiro cenário"), N_("Primeiro teste"))  # fmt: skip
@@ -246,8 +247,9 @@ class Wizard(QWidget):
         layout.addWidget(
             label(
                 tr(
-                    "O cenário diz o que está sendo medido. Cabo e Wi-Fi ficam no mesmo, cada um "
-                    "com os seus números. Para outro cômodo ou outra operadora, crie outro depois."
+                    "O cenário é a sua operadora nesta casa. Cabo, Wi-Fi e todos os cômodos ficam "
+                    "nele, cada um com os seus números. Só outra casa ou outra operadora pede "
+                    "outro."
                 ),
                 "lead",
             )
@@ -256,10 +258,15 @@ class Wizard(QWidget):
         form.setHorizontalSpacing(16)
         form.setVerticalSpacing(10)
         self.location = QLineEdit()
-        self.location.setPlaceholderText(tr("Ex.: Sala, Escritório"))
-        self.location.setAccessibleName(tr("Cômodo ou local"))
+        self.location.setPlaceholderText(tr("Ex.: Casa, Trabalho, Casa da praia"))
+        self.location.setAccessibleName(tr("Casa ou lugar"))
         self.location.textChanged.connect(self._suggest)
-        form.addRow(tr("Cômodo"), self.location)
+        form.addRow(tr("Lugar"), self.location)
+        self.room = QLineEdit()
+        self.room.setMaxLength(MAX_NAME)
+        self.room.setPlaceholderText(tr("Ex.: Sala. Dá para trocar a cada teste"))
+        self.room.setAccessibleName(tr("Em que cômodo o computador está"))
+        form.addRow(tr("Cômodo de agora"), self.room)
         self.title = QLineEdit()
         self.title.setAccessibleName(tr("Título do cenário"))
         self.title.textEdited.connect(
@@ -430,6 +437,9 @@ class Wizard(QWidget):
             updated_at=now,
         )
         ctx.db.scenarios.add(scenario)
+        room = clean_room(self.room.text())
+        if room is not None:
+            ctx.go_to_room(scenario, room)
         ctx.save_config(ctx.config.with_(onboarded=True, active_scenario=scenario.id))
         ctx.data_changed.emit()
         self.finished.emit(test_now)

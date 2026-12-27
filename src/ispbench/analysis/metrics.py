@@ -20,6 +20,7 @@ from ispbench.domain import (
     LatencySeries,
     Phase,
     ProbeKind,
+    Profile,
     ResultStatus,
     RunBundle,
     ThroughputKind,
@@ -177,6 +178,8 @@ def run_metrics(bundle: RunBundle) -> RunMetrics:
     run = bundle.run
     series = list(bundle.latency)
     approximate = run.method_version == 0
+    # A sweep sends a dozen probes to each target: one lost would read as a loss of 8%.
+    few_probes = run.profile is Profile.SWEEP
 
     def speed(
         direction: Direction, kind: ThroughputKind = ThroughputKind.INTERNET
@@ -223,7 +226,7 @@ def run_metrics(bundle: RunBundle) -> RunMetrics:
         latency_ms=_median_of([_rtt(s) for s in references]),
         latency_p95_ms=_median_of([s.rtt_p95_ms for s in references]),
         jitter_ms=_median_of([s.jitter_ms for s in references]),
-        loss_pct=_loss(references),
+        loss_pct=None if few_probes else _loss(references),
         max_loss_burst=max((s.max_loss_burst or 0 for s in references), default=None),
         gateway_ms=_median_of([_rtt(s) for s in gateway]),
         gateway_p95_ms=_median_of([s.rtt_p95_ms for s in gateway]),
@@ -243,7 +246,7 @@ def run_metrics(bundle: RunBundle) -> RunMetrics:
         games_ms=_median_of([_rtt(s) for s in games]),
         games_p95_ms=_median_of([s.rtt_p95_ms for s in games]),
         games_jitter_ms=_median_of([s.jitter_ms for s in games]),
-        games_loss_pct=_loss(games),
+        games_loss_pct=None if few_probes else _loss(games),
         international_ms=_median_of([_rtt(s) for s in _pick(series, INTERNATIONAL)]),
         ipv4_ms=_median_of([_rtt(s) for s in _pick(series, REFERENCES, version=4)]),
         ipv6_ms=_median_of([_rtt(s) for s in _pick(series, REFERENCES, version=6)]),

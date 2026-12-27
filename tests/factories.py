@@ -64,6 +64,15 @@ def make_campaign(scenario_id: str, **changes: Any) -> Campaign:
     return Campaign(**values)
 
 
+def add_old_scenario(conn: sqlite3.Connection, scenario: Scenario) -> None:
+    """A scenario in a database of an older schema: only the columns every version has."""
+    conn.execute(
+        "INSERT INTO scenario (id, title, medium, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+        (scenario.id, scenario.title, str(scenario.medium), scenario.created_at,
+         scenario.updated_at),
+    )  # fmt: skip
+
+
 def add_old_run(conn: sqlite3.Connection, run: Run) -> None:
     """A run in a database of an older schema: only the columns every version has."""
     values = {

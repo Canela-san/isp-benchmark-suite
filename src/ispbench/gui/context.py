@@ -57,6 +57,7 @@ class AppContext(QObject):
         """Whether this window is measuring; the main window says."""
         with contextlib.suppress(sqlite3.OperationalError):
             empty_old_trash(self.db)  # a run being saved right now is no reason not to open
+        self._rooms: dict[str, str | None] = {}
         self._seen = self._data_version()
         self._watch = QTimer(self)
         self._watch.setInterval(WATCH_MS)
@@ -138,6 +139,16 @@ class AppContext(QObject):
                 return scenario
         scenarios = self.db.scenarios.list()
         return scenarios[0] if scenarios else None
+
+    def room_of(self, scenario: Scenario) -> str | None:
+        """Where the next measurement of a scenario is made: what the person last said, or else
+        the room of the last one."""
+        if scenario.id in self._rooms:
+            return self._rooms[scenario.id]
+        return self.db.runs.last_room(scenario.id)
+
+    def go_to_room(self, scenario: Scenario, room: str | None) -> None:
+        self._rooms[scenario.id] = room
 
     def set_active(self, scenario_id: str | None) -> None:
         if scenario_id == self.config.active_scenario:

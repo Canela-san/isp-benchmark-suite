@@ -40,9 +40,8 @@ from ispbench.services import move_runs
 from ispbench.simnet import SimNetwork
 from ispbench.storage import Database, migrations
 from ispbench.storage.database import connect
-from ispbench.storage.repositories import ScenarioRepository
 from tests.conftest import LEGACY
-from tests.factories import NOW, add_old_run, make_run, make_scenario
+from tests.factories import NOW, add_old_run, add_old_scenario, make_run, make_scenario
 
 EXACT = ExportOptions(trim_route_hops=0)
 
@@ -277,7 +276,7 @@ def test_a_run_whose_campaign_did_not_come_is_kept(filled: Database, tmp_path: P
         assert all(r.campaign_id is None for r in other.runs.select())
 
 
-@pytest.mark.parametrize("version", [1, 2], ids=["0.2", "0.3"])
+@pytest.mark.parametrize("version", [1, 2, 3], ids=["0.2", "0.3", "0.4"])
 def test_backups_of_older_versions_are_still_read(tmp_path: Path, version: int) -> None:
     """A .ispbench made before campaigns (0.2) or before the computers were known (0.3)."""
     old = tmp_path / "antigo.ispbench"
@@ -287,7 +286,7 @@ def test_backups_of_older_versions_are_still_read(tmp_path: Path, version: int) 
     try:
         migrations.migrate(conn, backup_dir=None, up_to=version)
         conn.execute("PRAGMA journal_mode = DELETE")
-        ScenarioRepository(conn).add(scenario)
+        add_old_scenario(conn, scenario)
         add_old_run(conn, run)
         conn.execute(
             "CREATE TABLE export_meta (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL) STRICT"

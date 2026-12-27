@@ -65,6 +65,7 @@ def create(
     speed_tests_per_day: int,
     profile: Profile = Profile.STANDARD,
     every_link: bool = False,
+    room: str | None = None,
     starts_on: str | None = None,
     db_path: Path | None = None,
 ) -> Campaign:
@@ -80,6 +81,7 @@ def create(
         starts_on=starts_on or first_useful_day(times).isoformat(),
         days=days,
         every_link=every_link,
+        room=room,
         created_at=now,
         updated_at=now,
     )

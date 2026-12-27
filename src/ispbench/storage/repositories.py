@@ -28,6 +28,7 @@ from ispbench.domain.enums import (
     Trigger,
     WifiStandard,
 )
+from ispbench.domain.floorplan import FloorPlan, from_drawing
 from ispbench.domain.models import (
     Campaign,
     CampaignSkip,
@@ -71,7 +72,7 @@ class ScenarioRepository:
         "id", "title", "description", "isp_name", "isp_asn", "access_tech", "plan_down_mbps",
         "plan_up_mbps", "medium", "wifi_standard", "wifi_band_ghz", "router_label",
         "location_label", "device_label", "color", "tags", "origin", "archived", "created_at",
-        "updated_at",
+        "updated_at", "plan_id",
     )  # fmt: skip
 
     def __init__(self, conn: sqlite3.Connection) -> None:
@@ -86,6 +87,7 @@ class ScenarioRepository:
             None if s.wifi_standard is None else str(s.wifi_standard),
             s.wifi_band_ghz, s.router_label, s.location_label, s.device_label, s.color,
             _json_list(s.tags), str(s.origin), int(s.archived), s.created_at, s.updated_at,
+            s.plan_id,
         )  # fmt: skip
 
     @staticmethod
@@ -106,6 +108,7 @@ class ScenarioRepository:
             location_label=row["location_label"],
             device_label=row["device_label"],
             color=row["color"],
+            plan_id=row["plan_id"],
             tags=tuple(json.loads(row["tags"])),
             origin=Origin(row["origin"]),
             archived=bool(row["archived"]),
@@ -181,10 +184,48 @@ class ScenarioRepository:
         return int(runs)
 
 
+class FloorPlanRepository:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    @staticmethod
+    def _from_row(row: sqlite3.Row) -> FloorPlan:
+        return from_drawing(
+            row["id"], row["title"], row["drawing_json"], row["created_at"], row["updated_at"]
+        )
+
+    def list(self) -> list[FloorPlan]:
+        rows = self._conn.execute("SELECT * FROM floor_plan ORDER BY updated_at DESC, id")
+        return [self._from_row(r) for r in rows]
+
+    def get(self, plan_id: str | None) -> FloorPlan | None:
+        row = self._conn.execute("SELECT * FROM floor_plan WHERE id = ?", (plan_id,)).fetchone()
+        return None if row is None else self._from_row(row)
+
+    def save(self, plan: FloorPlan) -> None:
+        """Add the plan, or change the one there is."""
+        with transaction(self._conn):
+            self.insert(plan)
+
+    def insert(self, plan: FloorPlan) -> None:
+        """Save inside a transaction the caller already opened."""
+        self._conn.execute(
+            """INSERT INTO floor_plan (id, title, drawing_json, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title,
+               drawing_json = excluded.drawing_json, updated_at = excluded.updated_at""",
+            (plan.id, plan.title, plan.drawing(), plan.created_at, plan.updated_at),
+        )
+
+    def delete(self, plan_id: str) -> None:
+        """The scenarios that used it stay, without a plan; the runs keep their rooms."""
+        with transaction(self._conn):
+            self._conn.execute("DELETE FROM floor_plan WHERE id = ?", (plan_id,))
+
+
 class CampaignRepository:
     _COLUMNS = (
         "id", "scenario_id", "title", "profile", "runs_per_day", "speed_tests_per_day",
-        "starts_on", "days", "active", "created_at", "updated_at", "times", "every_link",
+        "starts_on", "days", "active", "created_at", "updated_at", "times", "every_link", "room",
     )  # fmt: skip
 
     def __init__(self, conn: sqlite3.Connection) -> None:
@@ -195,7 +236,7 @@ class CampaignRepository:
         return (
             c.id, c.scenario_id, c.title, str(c.profile), len(c.times), c.speed_tests_per_day,
             c.starts_on, c.days, int(c.active), c.created_at, c.updated_at, _json_list(c.times),
-            int(c.every_link),
+            int(c.every_link), c.room,
         )  # fmt: skip
 
     @staticmethod
@@ -211,6 +252,7 @@ class CampaignRepository:
             days=row["days"],
             active=bool(row["active"]),
             every_link=bool(row["every_link"]),
+            room=row["room"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -354,7 +396,8 @@ class RunRepository:
         "link_mbps", "wifi_standard", "wifi_freq_mhz", "wifi_channel", "wifi_width_mhz",
         "wifi_rssi_dbm", "wifi_tx_mbps", "wifi_rx_mbps", "isp_asn", "isp_name_seen",
         "background_mbps", "computer_id", "adapter_key", "adapter_name", "router_name",
-        "ignored", "flags", "context_json",
+        "ignored", "flags", "context_json", "room", "spot_x", "spot_y",
+        "plan_id",
     )  # fmt: skip
 
     def __init__(self, conn: sqlite3.Connection) -> None:
@@ -399,7 +442,8 @@ class RunRepository:
             r.wifi_channel, r.wifi_width_mhz, r.wifi_rssi_dbm, r.wifi_tx_mbps, r.wifi_rx_mbps,
             r.isp_asn, r.isp_name_seen, r.background_mbps, r.computer_id, r.adapter_key,
             r.adapter_name, r.router_name, int(r.ignored), _json_list(r.flags),
-            json.dumps(r.context, ensure_ascii=False, sort_keys=True),
+            json.dumps(r.context, ensure_ascii=False, sort_keys=True), r.room,
+            *(r.spot or (None, None)), r.plan_id,
         )  # fmt: skip
         placeholders = ", ".join("?" * len(self._RUN_COLUMNS))
         execute = self._conn.execute
@@ -526,6 +570,11 @@ class RunRepository:
             adapter_key=row["adapter_key"],
             adapter_name=row["adapter_name"],
             router_name=row["router_name"],
+            room=row["room"],
+            spot=None
+            if row["spot_x"] is None or row["spot_y"] is None
+            else (row["spot_x"], row["spot_y"]),
+            plan_id=row["plan_id"],
             ignored=bool(row["ignored"]),
             flags=tuple(json.loads(row["flags"])),
             context=json.loads(row["context_json"]),
@@ -889,6 +938,36 @@ class RunRepository:
     def set_ignored(self, run_ids: Iterable[str], ignored: bool) -> int:
         """Leave runs out of every average and comparison, or bring them back."""
         return self._change(run_ids, "ignored = ?", int(ignored))
+
+    def set_room(
+        self,
+        run_ids: Iterable[str],
+        room: str | None,
+        spot: tuple[float, float] | None = None,
+        plan_id: str | None = None,
+    ) -> int:
+        """Say where runs were made. Another room is another place: the spot goes, unless given."""
+        x, y = spot or (None, None)
+        what = "room = ?, spot_x = ?, spot_y = ?, plan_id = ?"
+        return self._change(run_ids, what, room, x, y, plan_id if spot else None)
+
+    def last_room(self, scenario_id: str) -> str | None:
+        """Where the last run of a scenario was made, when it was said."""
+        row = self._conn.execute(
+            """SELECT room FROM run WHERE scenario_id = ? AND deleted_at IS NULL
+               ORDER BY started_at DESC, id DESC LIMIT 1""",
+            (scenario_id,),
+        ).fetchone()
+        return None if row is None else row["room"]
+
+    def rooms(self, scenario_id: str) -> builtins.list[str]:
+        """The rooms where a scenario was measured, the last one first."""
+        rows = self._conn.execute(
+            """SELECT room FROM run WHERE scenario_id = ? AND room IS NOT NULL
+               AND deleted_at IS NULL GROUP BY room ORDER BY max(started_at) DESC, room""",
+            (scenario_id,),
+        )
+        return [str(r[0]) for r in rows]
 
     def move(self, flags_by_run: Mapping[str, Sequence[str]], scenario_id: str) -> None:
         """Put runs in another scenario, each with the marks it has there."""

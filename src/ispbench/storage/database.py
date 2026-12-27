@@ -13,6 +13,7 @@ from ispbench.storage import migrations
 from ispbench.storage.repositories import (
     CampaignRepository,
     ComputerRepository,
+    FloorPlanRepository,
     RunRepository,
     ScenarioRepository,
 )
@@ -69,6 +70,7 @@ class Database:
         self.conn = conn
         self.migration = report
         self.scenarios = ScenarioRepository(conn)
+        self.plans = FloorPlanRepository(conn)
         self.campaigns = CampaignRepository(conn)
         self.computers = ComputerRepository(conn)
         self.runs = RunRepository(conn)
@@ -104,6 +106,7 @@ class Database:
             self.conn.execute("DELETE FROM campaign")
             self.conn.execute("DELETE FROM scenario")
             self.conn.execute("DELETE FROM computer")
+            self.conn.execute("DELETE FROM floor_plan")
         self.conn.execute("VACUUM")
         self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 

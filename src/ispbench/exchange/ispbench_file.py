@@ -23,11 +23,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ispbench import __version__
-from ispbench.domain import Campaign, RouteTrace, RunBundle, Scenario
+from ispbench.domain import Campaign, FloorPlan, RouteTrace, RunBundle, Scenario
 from ispbench.domain.clock import utc_now
 from ispbench.storage import Database, migrations, transaction
 from ispbench.storage.database import connect
-from ispbench.storage.repositories import CampaignRepository, RunRepository, ScenarioRepository
+from ispbench.storage.repositories import (
+    CampaignRepository,
+    FloorPlanRepository,
+    RunRepository,
+    ScenarioRepository,
+)
 
 FORMAT_VERSION = 1
 MAX_BYTES = 2 * 1024**3
@@ -45,7 +50,8 @@ class ExportOptions:
     """``None`` exports every scenario, archived ones included."""
     trim_route_hops: int = 2
     include_notes: bool = True
-    """Titles and notes of the runs (the scenario's title and description always go)."""
+    """Titles, notes and rooms of the runs, and the floor plans (the scenario's title and
+    description always go)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +104,7 @@ def _is_public(address: str) -> bool:
 def anonymize(bundle: RunBundle, options: ExportOptions) -> RunBundle:
     run, computer = bundle.run, bundle.computer
     if not options.include_notes:
-        run = dataclasses.replace(run, title=None, notes="")
+        run = dataclasses.replace(run, title=None, notes="", room=None, spot=None, plan_id=None)
         if computer is not None:  # its name is also something the person wrote
             computer = dataclasses.replace(computer, name=None)
     return dataclasses.replace(
@@ -127,8 +133,15 @@ def export_file(db: Database, path: Path, options: ExportOptions | None = None) 
             campaigns: set[str] = set()
             with transaction(conn):
                 for scenario in scenarios:
-                    target.scenarios.insert(scenario)
+                    plan = db.plans.get(scenario.plan_id) if options.include_notes else None
+                    if plan is not None:
+                        target.plans.insert(plan)
+                    target.scenarios.insert(
+                        dataclasses.replace(scenario, plan_id=plan.id if plan else None)
+                    )
                     for campaign in db.campaigns.list(scenario_id=scenario.id):
+                        if not options.include_notes:
+                            campaign = dataclasses.replace(campaign, room=None)
                         target.campaigns.insert(campaign)
                         campaigns.add(campaign.id)
                 for scenario in scenarios:
@@ -262,6 +275,7 @@ class ExportContents:
     scenarios: list[Scenario]
     campaigns: list[Campaign]
     bundles: list[RunBundle]
+    plans: list[FloorPlan] = field(default_factory=list)
 
 
 def _bring_up_to_date(path: Path) -> None:
@@ -301,6 +315,7 @@ def read_file(path: Path) -> ExportContents:
                 campaigns = [
                     dataclasses.replace(c, active=False) for c in CampaignRepository(conn).list()
                 ]
+                plans = FloorPlanRepository(conn).list()
                 runs_repo = RunRepository(conn)
                 bundles = []
                 for scenario in scenarios:
@@ -321,7 +336,9 @@ def read_file(path: Path) -> ExportContents:
         raise InvalidExportError("há medições de um computador que não está no arquivo")
     if {c.scenario_id for c in campaigns} - {s.id for s in scenarios}:
         raise InvalidExportError("há campanhas sem cenário no arquivo")
-    return ExportContents(meta, scenarios, campaigns, bundles)
+    if {s.plan_id for s in scenarios if s.plan_id} - {p.id for p in plans}:
+        raise InvalidExportError("há cenários de uma planta que não está no arquivo")
+    return ExportContents(meta, scenarios, campaigns, bundles, plans)
 
 
 def import_file(db: Database, path: Path, *, dry_run: bool = False) -> ImportReport:
@@ -346,6 +363,10 @@ def import_file(db: Database, path: Path, *, dry_run: bool = False) -> ImportRep
     if dry_run:
         return report
     with transaction(db.conn):
+        wanted = {s.plan_id for s in new_scenarios}
+        for plan in contents.plans:
+            if plan.id in wanted and db.plans.get(plan.id) is None:
+                db.plans.insert(plan)
         for scenario in new_scenarios:
             db.scenarios.insert(scenario)
         for campaign in contents.campaigns:

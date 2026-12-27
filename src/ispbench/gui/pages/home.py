@@ -25,9 +25,11 @@ from ispbench.analysis.verdicts import Verdict
 from ispbench.campaigns import plan, service
 from ispbench.campaigns.plan import Stage
 from ispbench.domain import Profile, Scenario
+from ispbench.environment import signal_word
 from ispbench.gui import charts, dialogs, library
 from ispbench.gui.context import AppContext
 from ispbench.gui.dns_help import notice_card
+from ispbench.gui.rooms import RoomCombo
 from ispbench.gui.widgets import (
     Card,
     ChoiceTile,
@@ -49,6 +51,7 @@ from ispbench.netinfo import NetContext
 from ispbench.services import (
     Connection,
     Measured,
+    RoomSide,
     connections,
     daily,
     dns_notice,
@@ -57,6 +60,7 @@ from ispbench.services import (
     move_runs,
     new_scene,
     plan_share,
+    room_sides,
     run_verdicts,
     week_cells,
 )
@@ -66,6 +70,7 @@ LOOK_MS = 15_000
 """How often the connections are looked at while the screen is open."""
 HERO_SIDE_BY_SIDE = 860
 """Room for the last result beside the buttons."""
+WHOLE_HOME = ""
 PROFILE_TEXT = {
     Profile.QUICK: (Profile.QUICK, N_("Rápido"), N_("cerca de 1 minuto")),
     Profile.STANDARD: (Profile.STANDARD, N_("Padrão"), N_("cerca de 4 minutos, com rota")),
@@ -73,11 +78,17 @@ PROFILE_TEXT = {
 
 
 def _field_name(text: str) -> QLabel:
-    """The names of the two choices of the test take the same room, so the fields line up."""
+    """The names of the choices of the test take the same width, so the fields line up."""
     name = label(text, "small", wrap=False)
     metrics = name.fontMetrics()
-    name.setMinimumWidth(max(metrics.horizontalAdvance(tr(x)) for x in ("Teste", "Por")) + 6)
+    name.setMinimumWidth(
+        max(metrics.horizontalAdvance(tr(x)) for x in ("Teste", "Por", "Onde")) + 6
+    )
     return name
+
+
+def _count(runs: int) -> str:
+    return trn("{n} medição", "{n} medições", runs).format(n=runs)
 
 
 def _median(values: Sequence[float | None]) -> float | None:
@@ -114,6 +125,9 @@ class HomePage(Page):
     compare_dns = Signal()
     compare_sides = Signal(str, str)
     """Two connections of the scenario, as the compare screen calls them."""
+    compare_rooms = Signal(str, str, str)
+    """A scenario and two of its rooms."""
+    open_map = Signal()
     discarded = Signal(str)
     """The last run went to the trash."""
 
@@ -123,6 +137,8 @@ class HomePage(Page):
         self._running = running
         self._chosen: dict[str, str] = {}
         """Of each scenario, the connection whose numbers are on the screen."""
+        self._chosen_room: dict[str, str] = {}
+        """The same for the room; ``WHOLE_HOME`` for all of them together."""
         self._via = QWidget()
         ctx.connected.changed.connect(self._show_via)
         self._look = QTimer(self)
@@ -152,15 +168,23 @@ class HomePage(Page):
         shown = self._shown(scenario, found, recent)
         if shown is not None:
             recent = list(shown.items)
+        rooms = room_sides(recent)
+        place = self._shown_room(scenario, rooms, recent)
+        everywhere = recent
+        if place is not None:
+            recent = list(place.items)
         last_any = recent[0] if recent else None
         if last_any is None:
             older = measured(ctx.db, scenario_id=scenario.id, limit=1)
             last_any = older[0] if older else None
         several = shown is not None and len(found) > 1
-        self.add(self._hero(scenario, last_any, shown.name if shown and several else None))
+        what = [shown.name if shown and several else None, last_any.run.room if last_any else None]
+        self.add(self._hero(scenario, last_any, " · ".join(w for w in what if w) or None))
         if several:
             self.add(self._by_connection(scenario, found, shown))
-        self.add(self._verdicts(recent))
+        if len(rooms) > 1:
+            self.add(self._by_room(scenario, rooms, place, everywhere))
+        self.add(self._verdicts(recent, place.room if place else None))
         changed = self._scene_notice(recent, scenario)
         if changed is not None:
             self.add(changed)
@@ -185,9 +209,9 @@ class HomePage(Page):
         layout.addWidget(
             label(
                 tr(
-                    "Crie um cenário para dizer o que está medindo: a operadora, o plano e o "
-                    "cômodo. O app descobre sozinho se é cabo ou Wi-Fi. Depois, um clique faz o "
-                    "teste."
+                    "Crie um cenário para a sua casa: a operadora e o plano. O app descobre "
+                    "sozinho se é cabo ou Wi-Fi. Depois, diga em que cômodo está e um clique faz "
+                    "o teste."
                 ),
                 "muted",
             )
@@ -219,6 +243,86 @@ class HomePage(Page):
             next(c for c in found if any(m.run.id in ids for m in c.items)),
         )
 
+    def _shown_room(
+        self, scenario: Scenario, rooms: list[RoomSide], recent: list[Measured]
+    ) -> RoomSide | None:
+        """The room the person chose, or else the one of the last test; ``None`` is all of them,
+        which is also what there is with a single one."""
+        wanted = self._chosen_room.get(scenario.id)
+        if len(rooms) < 2 or wanted == WHOLE_HOME:
+            return None
+        last = recent[0].run.room
+        chosen = next((r for r in rooms if r.room is not None and r.room == wanted), None)
+        return chosen or next((r for r in rooms if r.room is not None and r.room == last), None)
+
+    def _by_room(
+        self,
+        scenario: Scenario,
+        rooms: list[RoomSide],
+        shown: RoomSide | None,
+        everywhere: list[Measured],
+    ) -> QWidget:
+        """Where in the home the internet is good: each room, the fastest first."""
+        holder = QWidget()
+        layout = QVBoxLayout(holder)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        head = row(label(tr("Por cômodo"), "h3"), None, spacing=18)
+        named = [r.room for r in rooms if r.room is not None]
+        if len(named) > 1:
+            first = shown.room if shown is not None and shown.room else named[0]
+            other = next(r for r in named if r != first)
+            compare = link(
+                tr("Comparar"), partial(self.compare_rooms.emit, scenario.id, first, other)
+            )
+            compare.setAccessibleName(tr("Comparar os cômodos deste cenário"))
+            head.addWidget(compare)
+        layout.addLayout(head)
+        best = max((r.download_mbps or 0.0 for r in rooms), default=0.0)
+        whole = _median([m.metrics.download_mbps for m in everywhere])
+        tile = ChoiceTile(
+            tr("Casa toda"),
+            textfmt.mbps(whole),
+            _count(len(everywhere)),
+            share=(whole or 0.0) / best if best else None,
+        )
+        tile.setChecked(shown is None)
+        tile.clicked.connect(partial(self._choose_room, scenario.id, WHOLE_HOME))
+        tiles = [tile]
+        for room in rooms:
+            if room.room is None:
+                continue
+            signal = room.signal_dbm
+            detail = (
+                tr("ping de {ping} · {count}").format(
+                    ping=textfmt.ms(room.latency_ms), count=_count(len(room.items))
+                )
+                if signal is None
+                else tr("sinal {word} · {count}").format(
+                    word=signal_word(signal), count=_count(len(room.items))
+                )
+            )
+            speed = room.download_mbps
+            tile = ChoiceTile(
+                room.room,
+                textfmt.mbps(speed),
+                detail,
+                share=(speed or 0.0) / best if best else None,
+            )
+            tile.setChecked(room is shown)
+            tile.clicked.connect(partial(self._choose_room, scenario.id, room.room))
+            tiles.append(tile)
+        layout.addLayout(self.flow(tiles, most=min(4, max(2, len(tiles))), spacing=12))
+        layout.addWidget(
+            label(
+                tr(
+                    "Do download mais rápido ao mais lento. O que vem abaixo é do cômodo escolhido."
+                ),
+                "small",
+            )
+        )
+        return holder
+
     def _by_connection(
         self, scenario: Scenario, found: list[Connection], shown: Connection | None
     ) -> QWidget:
@@ -241,9 +345,7 @@ class HomePage(Page):
         tiles = []
         for connection, speed in zip(found, speeds, strict=True):
             ping = _median([m.metrics.latency_ms for m in connection.items])
-            count = trn("{n} medição", "{n} medições", len(connection.items)).format(
-                n=len(connection.items)
-            )
+            count = _count(len(connection.items))
             tile = ChoiceTile(
                 connection.name,
                 textfmt.mbps(speed),
@@ -264,6 +366,13 @@ class HomePage(Page):
 
     def _choose(self, scenario_id: str, key: str) -> None:
         self._chosen[scenario_id] = key
+        self._refresh_here()
+
+    def _choose_room(self, scenario_id: str, room: str) -> None:
+        self._chosen_room[scenario_id] = room
+        self._refresh_here()
+
+    def _refresh_here(self) -> None:
         place = self.verticalScrollBar().value()
         self.refresh()
         QTimer.singleShot(0, lambda: self.verticalScrollBar().setValue(place))
@@ -303,6 +412,7 @@ class HomePage(Page):
         actions_width = test.minimumSizeHint().width() + slow.minimumSizeHint().width() + 14
         left.addLayout(actions)
         left.addSpacing(4)
+        left.addLayout(self._where_line(scenario))
         left.addLayout(self._profile_line())
         self._via = QWidget()
         left.addWidget(self._via)
@@ -478,6 +588,15 @@ class HomePage(Page):
     def _accept_all(self, scenario: Scenario) -> None:
         library.accept_every_connection(self.ctx, scenario)
 
+    def _where_line(self, scenario: Scenario) -> QHBoxLayout:
+        """The room is of each measurement: walk with the computer, change it here and test."""
+        ctx = self.ctx
+        combo = self.where = RoomCombo(ctx, on_dark=True)
+        combo.setToolTip(tr("Em que cômodo o computador está agora."))
+        combo.fill(scenario, ctx.room_of(scenario))
+        combo.chosen.connect(partial(ctx.go_to_room, scenario))
+        return row(_field_name(tr("Onde")), combo, None, spacing=8)
+
     def _profile_line(self) -> QHBoxLayout:
         ctx = self.ctx
         combo = Combo(on_dark=True)
@@ -493,7 +612,7 @@ class HomePage(Page):
         combo.currentIndexChanged.connect(changed)
         return row(_field_name(tr("Teste")), combo, None, spacing=8)
 
-    def _verdicts(self, items: list[Measured]) -> QWidget:
+    def _verdicts(self, items: list[Measured], room: str | None = None) -> QWidget:
         holder = QWidget()
         layout = QVBoxLayout(holder)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -506,6 +625,8 @@ class HomePage(Page):
         ).format(n=count)
         if 0 < count < 10:
             caption += " " + tr("Ainda são poucas: os veredictos firmam com 10 ou mais.")
+        if room is not None and count:
+            caption = f"{room} · {caption}"
         layout.addWidget(label(tr("Para que a sua internet serve"), "h3"))
         layout.addWidget(label(caption, "small"))
         found: list[Verdict] = (

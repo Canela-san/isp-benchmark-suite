@@ -18,6 +18,7 @@ from ispbench.domain import Direction, Profile, RunStatus, Scenario
 from ispbench.gui import charts
 from ispbench.gui.context import AppContext
 from ispbench.gui.measure import MeasureProcess, run_arguments
+from ispbench.gui.rooms import RoomCombo
 from ispbench.gui.theme import scenario_color
 from ispbench.gui.widgets import (
     Card,
@@ -153,6 +154,10 @@ class LanPage(Page):
         self.first = NameCombo()
         self.first.setAccessibleName(tr("Cenário a medir"))
         card.add(self.first)
+        card.add(label(tr("Onde"), "label"))
+        self.room = RoomCombo(self.ctx)
+        self.room.chosen.connect(self._room_chosen)
+        card.add(self.room)
         card.add(label(tr("Comparar com"), "label"))
         self.second = NameCombo()
         self.second.setAccessibleName(tr("Comparar com"))
@@ -274,9 +279,15 @@ class LanPage(Page):
         second = db.scenarios.get(str(self.second.currentData()))
         return first, None if second is None or second == first else second
 
+    def _room_chosen(self, room: str | None) -> None:
+        scenario = self._chosen()[0]
+        if scenario is not None:
+            self.ctx.go_to_room(scenario, room)
+
     def _ready(self, *_: object) -> None:
         self.address.setVisible(self.partner.count() > 0 and self.partner.currentData() is None)
         first, second = self._chosen()
+        self.room.fill(first, self.ctx.room_of(first) if first else None)
         code = protocol.clean_code(self.code.text())
         fits = len(code) == protocol.CODE_DIGITS and bool(self._where()) and first is not None
         self.start_button.setEnabled(fits and not self.running and not self.ctx.measuring())
@@ -430,6 +441,7 @@ class LanPage(Page):
             scenario_id=scenario.id,
             profile=Profile.LAN,
             db_path=self.ctx.db_path,
+            room=self.room.room,
             simulate=self.ctx.simulate,
             sim_preset=self.ctx.sim_preset,
             sim_scale=self.ctx.sim_scale,

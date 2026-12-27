@@ -63,6 +63,7 @@
             "standard",
             "stability",
             "lan",
+            "sweep",
             "legacy"
           ]
         },
@@ -113,6 +114,24 @@
             "string",
             "null"
           ]
+        },
+        "room": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "spot": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Metres to the right and down from the corner of the floor plan."
         },
         "ignored": {
           "type": "boolean"

@@ -65,8 +65,8 @@ class ScenariosPage(Page):
             header(
                 tr("Cenários"),
                 tr(
-                    "Cada cenário é uma situação que você mede: operadora, plano, cômodo. Cabo e "
-                    "Wi-Fi ficam no mesmo, cada um com os seus números."
+                    "Cada cenário é uma operadora numa casa. Cabo, Wi-Fi e os cômodos ficam no "
+                    "mesmo, cada um com os seus números."
                 ),
                 new,
             )
@@ -168,6 +168,7 @@ class ScenariosPage(Page):
             copy,
             connected=self.ctx.connected,
             ask_internet=self.ctx.may_ask_isp,
+            copied=True,
         )
         editor.setWindowTitle(tr("Duplicar cenário"))
         if editor.exec() == ScenarioEditor.DialogCode.Accepted and editor.result_scenario:

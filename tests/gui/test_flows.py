@@ -58,14 +58,14 @@ def test_assistant_creates_the_first_scenario(qtbot: QtBot, isolated_data_dir: P
     wizard.down.setValue(500)
     wizard._next()  # plan
     wizard.location.setText("Sala")
-    assert wizard.title.text() == "Claro 500 Mega · Sala"
+    assert wizard.title.text() == "Claro · Sala"
     wizard._next()
     assert wizard.step == 5
     wizard._finish(False)
     assert window.wizard is None
     scenario = ctx.active_scenario()
     assert scenario is not None
-    assert scenario.title == "Claro 500 Mega · Sala"
+    assert scenario.title == "Claro · Sala"
     assert scenario.plan_down_mbps == 500
     assert scenario.medium is Medium.ANY  # the cable fits in it later
     assert config_module.load().onboarded
@@ -143,7 +143,7 @@ def test_editor_suggests_a_title_and_saves(qtbot: QtBot) -> None:
     for radio in editor.medium_group.buttons():
         radio.setChecked(radio.property("medium") == "ethernet")
     editor.location.setText("Escritório")
-    assert editor.title.text() == "Vivo 300 Mega · Cabo · Escritório"
+    assert editor.title.text() == "Vivo · Cabo · Escritório"
     assert not editor.wifi_row.isEnabled()
     editor.title.setText("")
     editor._accept()

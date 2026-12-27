@@ -136,6 +136,7 @@ class MainWindow(QMainWindow):
         self.run_page.compare_dns.connect(self._compare_dns)
         self.run_page.compare_sides.connect(self._compare_pair)
         self.home.compare_sides.connect(self._compare_pair)
+        self.home.compare_rooms.connect(self._compare_rooms)
         self.run_page.deleted.connect(self._run_discarded)
         self.screens: dict[str, QWidget] = {
             "home": self.home,
@@ -295,6 +296,10 @@ class MainWindow(QMainWindow):
         self.show_screen("compare")
         self.compare.choose(first, second)
 
+    def _compare_rooms(self, scenario_id: str, first: str, second: str) -> None:
+        self.show_screen("compare")
+        self.compare.choose_rooms(scenario_id, first, second)
+
     def _compare_dns(self) -> None:
         self.show_screen("tools")
         self.tools.compare_dns()
@@ -348,7 +353,8 @@ class MainWindow(QMainWindow):
         try:
             # "Is it slow now?" is about the connection in use, whichever it is.
             via, legs = ("auto", 1) if purpose == "diagnosis" else self.home.via()
-            self.measuring.start(scenario, profile, purpose, via=via, legs=legs)
+            room = self.ctx.room_of(scenario)
+            self.measuring.start(scenario, profile, purpose, via=via, legs=legs, room=room)
         except OSError as exc:
             dialogs.inform(self, tr("A medição não começou"), str(exc), error=True)
             return

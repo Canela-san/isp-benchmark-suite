@@ -36,6 +36,10 @@ class ProfileSpec:
     path_hops: int = 8
     route_rounds: int = 3
     route_gap_s: float = 0.5
+    around: bool = True
+    """Count the other Wi-Fi networks at the end: a scan of some seconds."""
+    signal_interval_s: float = 2.0
+    """How often the strength of the Wi-Fi is read."""
 
     @property
     def dns_new_interval_s(self) -> float:
@@ -47,7 +51,7 @@ class ProfileSpec:
         speed = 2 * (self.speed_s or 0) * (2 if self.speed_at_end else 1)
         dns = self.dns_queries * self.dns_interval_s if self.dns else 0
         route = (2 if self.route_at_start else 1) * 4 if self.route else 0
-        around = 5  # only on Wi-Fi, but the profile does not know that
+        around = 5 if self.around else 0  # only on Wi-Fi, but the profile does not know that
         return 6 + self.idle_s + speed + dns + route + around
 
     def scaled(self, factor: float) -> ProfileSpec:
@@ -64,6 +68,7 @@ class ProfileSpec:
             outage_s=self.outage_s * factor,
             dns_interval_s=self.dns_interval_s * factor,
             route_gap_s=self.route_gap_s * factor,
+            signal_interval_s=self.signal_interval_s * factor,
         )
 
     def with_duration(self, minutes: float) -> ProfileSpec:
@@ -103,9 +108,22 @@ PROFILES[Profile.LAN] = ProfileSpec(
     streams=4,
 )
 
+PROFILES[Profile.SWEEP] = ProfileSpec(
+    Profile.SWEEP,
+    idle_s=5,
+    speed_s=5,
+    dns=False,
+    route=False,
+    probe_interval_s=0.5,
+    warmup_s=1.0,
+    around=False,
+    signal_interval_s=0.5,
+)
+
 DESCRIPTIONS: dict[Profile, str] = {
     Profile.QUICK: N_("Rápido: cerca de 1 minuto, latência, velocidade e DNS."),
     Profile.STANDARD: N_("Padrão: cerca de 4 minutos, com DNS e rota. A unidade das campanhas."),
     Profile.LAN: N_("Rede local: menos de 1 minuto, contra outro computador da casa."),
+    Profile.SWEEP: N_("Varredura: cerca de 20 segundos em cada ponto da casa, para o mapa."),
     Profile.STABILITY: N_("Estabilidade: de 15 a 60 minutos, para achar quedas e picos."),
 }

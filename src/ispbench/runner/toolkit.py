@@ -53,6 +53,8 @@ class Toolkit:
     """How crowded the Wi-Fi is. It scans, so it is only asked when nothing is being measured."""
     cpu_time: Callable[[], CpuTime] | None = None
     interface_errors: Callable[[str | None], int | None] | None = None
+    wifi_signal: Callable[[NetContext], float | None] | None = None
+    """The strength of the Wi-Fi now, in dBm: cheap enough to ask while measuring."""
     links: Callable[[], list[Link]] = list
     """The connections this computer could use now, the preferred one first."""
 
@@ -122,5 +124,6 @@ def system_toolkit(*, provider: str = "cloudflare") -> Toolkit:
         around=netinfo.look_around,
         cpu_time=hardware.cpu_time,
         interface_errors=hardware.interface_errors,
+        wifi_signal=netinfo.wifi_signal,
         links=netinfo.links,
     )

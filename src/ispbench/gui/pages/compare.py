@@ -53,6 +53,7 @@ BY = (
     (Trait.ADAPTER, N_("Placas de rede")),
     (Trait.CONNECTION, N_("Conexões")),
     (Trait.NETWORK, N_("Redes")),
+    (Trait.ROOM, N_("Cômodos")),
 )
 ONLY_ONE = {
     Trait.COMPUTER: N_(
@@ -62,6 +63,10 @@ ONLY_ONE = {
     Trait.ADAPTER: N_("Todas as medições usaram a mesma placa de rede."),
     Trait.CONNECTION: N_("Todas as medições usaram o mesmo tipo de conexão."),
     Trait.NETWORK: N_("Todas as medições foram na mesma rede."),
+    Trait.ROOM: N_(
+        "Todas as medições com cômodo foram no mesmo. Meça em outro, ou diga no Histórico em que "
+        "cômodo cada uma foi feita."
+    ),
 }
 
 
@@ -233,8 +238,18 @@ class ComparePage(Page):
                 tr("Ainda não há dois lados para comparar"),
                 tr(
                     "Para comparar cabo e Wi-Fi, meça pelos dois no mesmo cenário: cada conexão "
-                    "vira um lado. Para comparar operadoras, planos ou cômodos, crie um segundo "
-                    "cenário; na tela Cenários, “Duplicar” ajuda."
+                    "vira um lado. Para comparar cômodos, escolha Cômodos no alto. Para comparar "
+                    "operadoras ou casas, crie um segundo cenário."
+                ),
+                t,
+            )
+        if not self._sides and trait is Trait.ROOM:
+            return empty_state(
+                "git-compare-arrows",
+                tr("Ainda não há cômodos para comparar"),
+                tr(
+                    "Diga em Início, no campo Onde, em que cômodo está antes de medir. As "
+                    "medições já feitas ganham um cômodo no Histórico."
                 ),
                 t,
             )
@@ -259,6 +274,13 @@ class ComparePage(Page):
             # A whole scenario stands for the first of its connections.
             found = next((i for i, key in enumerate(keys) if key.split("|")[0] == wanted), 0)
             combo.setCurrentIndex(keys.index(wanted) if wanted in keys else found)
+
+    def choose_rooms(self, scenario_id: str, first: str, second: str) -> None:
+        """Two rooms of a scenario, side by side."""
+        self.by.setCurrentIndex(self.by.findData(str(Trait.ROOM)))
+        self.within.setCurrentIndex(max(0, self.within.findData(scenario_id)))
+        for combo, wanted in ((self.a, first), (self.b, second)):
+            combo.setCurrentIndex(max(0, combo.findData(wanted)))
 
     def _render(self) -> None:
         if not self.a.count():
@@ -310,7 +332,20 @@ class ComparePage(Page):
         inner.addWidget(self._charts(a.runs, b.runs, name_a, name_b, a.color, b.color))
 
     def _mixed(self, a: Side, b: Side) -> str | None:
-        """Two computers measured on two different plans say more about the plans."""
+        """Two computers measured on two different plans say more about the plans; the cable in
+        the living room and the Wi-Fi in the bedroom, about the rooms."""
+        places = [{m.run.room for m in side.runs if m.run.room} for side in (a, b)]
+        if self.trait is Trait.ROOM:
+            links = [{c.key for c in connections(side.runs) if c.key} for side in (a, b)]
+            if all(links) and links[0] != links[1]:
+                return tr(
+                    "Os dois cômodos não foram medidos pelas mesmas conexões. A diferença pode vir "
+                    "delas, e não do lugar."
+                )
+        elif all(places) and places[0] != places[1] and a.scenario_id == b.scenario_id:
+            return tr(
+                "Os dois lados não foram medidos nos mesmos cômodos. A diferença pode vir do lugar."
+            )
         if self.trait is None:
             return None
         scenarios = [{m.run.scenario_id for m in side.runs} for side in (a, b)]

@@ -379,6 +379,12 @@ class SimNetwork:
         now = time.perf_counter()
         return CpuTime(now * self.config.cpu_pct / 100, now, now * 0.05, now)
 
+    def wifi_signal(self, _: NetContext) -> float | None:
+        wifi = self.config.wifi
+        if self.config.medium is not Medium.WIFI or wifi is None or wifi.rssi_dbm is None:
+            return None
+        return wifi.rssi_dbm + self._rng("signal", "wifi").randint(-2, 2)
+
     def interface_bytes(self, interface: str | None) -> int | None:
         if interface is None:
             return None
@@ -409,6 +415,7 @@ class SimNetwork:
             around=lambda _: self.config.around,
             cpu_time=self.cpu_time,
             interface_errors=lambda _: 0,
+            wifi_signal=self.wifi_signal,
             links=self.links,
         )
 

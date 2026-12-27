@@ -142,7 +142,10 @@ def test_the_diagnosis_is_about_the_connection_in_use(
     monkeypatch.setattr(window.measuring, "start", lambda *_, **options: asked.append(options))
     window.start_measurement("test")
     window.start_measurement("diagnosis")
-    assert asked == [{"via": "all", "legs": 2}, {"via": "auto", "legs": 1}]
+    assert asked == [
+        {"via": "all", "legs": 2, "room": None},
+        {"via": "auto", "legs": 1, "room": None},
+    ]
 
 
 def test_a_scenario_about_the_wifi_can_start_accepting_every_connection(

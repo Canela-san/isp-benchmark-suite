@@ -22,6 +22,7 @@ from ispbench.cli.scenarios import resolve_scenario
 from ispbench.domain import Campaign, Profile, SkipReason
 from ispbench.i18n import tr, using
 from ispbench.runner.lock import RunInProgressError, RunLock
+from ispbench.services import same_room
 from ispbench.storage import Database
 
 
@@ -101,6 +102,10 @@ def campaign_add(
             help="Com o cabo e o Wi-Fi ligados ao mesmo tempo, mede por um e depois pelo outro.",
         ),
     ] = False,
+    room: Annotated[
+        str | None,
+        typer.Option("--room", "-r", help="Em que cômodo o computador vai ficar, ex.: Sala."),
+    ] = None,
     db_path: DbOption = None,
 ) -> None:
     """Agenda medições automáticas de um cenário. O computador precisa estar ligado e com você
@@ -133,6 +138,7 @@ def campaign_add(
                 speed_tests_per_day=speed,
                 profile=Profile(profile.value),
                 every_link=every_link,
+                room=same_room(db, target.id, room),
                 db_path=db_path,
             )
         except SchedulerError as exc:
@@ -191,6 +197,7 @@ def _as_dict(item: service.CampaignInfo) -> dict[str, object]:
         "times": list(c.times),
         "speed_tests_per_day": c.speed_tests_per_day,
         "every_link": c.every_link,
+        "room": c.room,
         "starts_on": c.starts_on,
         "days": c.days,
         "stage": str(item.stage),
@@ -325,6 +332,7 @@ def run_scheduled(
                 scenario,
                 progress=progress,
                 campaign_id=campaign.id,
+                room=campaign.room,
                 simulate=simulate,
                 links=links,
             )

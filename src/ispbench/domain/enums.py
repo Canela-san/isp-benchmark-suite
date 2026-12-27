@@ -41,6 +41,8 @@ class Profile(StrEnum):
     STANDARD = "standard"
     STABILITY = "stability"
     LAN = "lan"
+    SWEEP = "sweep"
+    """A few seconds at each spot of the home, to make a map of it."""
     LEGACY = "legacy"
     """Runs imported from the old Bash tool (method version 0)."""
 

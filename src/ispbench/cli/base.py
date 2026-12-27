@@ -39,6 +39,8 @@ trash_app = typer.Typer(
     invoke_without_command=True,
 )
 app.add_typer(trash_app, name="trash")
+room_app = typer.Typer(help="Cômodos: onde da casa a internet é boa.", no_args_is_help=True)
+app.add_typer(room_app, name="room")
 tool_app = typer.Typer(
     help="Ferramentas avulsas: respondem na hora e não guardam nada.", no_args_is_help=True
 )

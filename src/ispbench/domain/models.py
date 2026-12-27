@@ -7,6 +7,7 @@ could not read stays empty, and the analysis knows the difference. Units are in 
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from datetime import date
@@ -42,8 +43,8 @@ def _check_non_negative(name: str, value: float | None) -> None:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Scenario:
-    """What is being evaluated: an ISP, a plan, a medium, a room. It has its own title and
-    description."""
+    """What is being evaluated: an ISP in a home. The room and the connection are of each run;
+    it has its own title and description."""
 
     id: str
     title: str
@@ -60,6 +61,8 @@ class Scenario:
     location_label: str | None = None
     device_label: str | None = None
     color: str | None = None
+    plan_id: str | None = None
+    """The floor plan of the home, shared by the scenarios measured there."""
     tags: tuple[str, ...] = ()
     origin: Origin = Origin.LOCAL
     archived: bool = False
@@ -123,6 +126,8 @@ class Campaign:
     active: bool = True
     every_link: bool = False
     """Measure by each connection that is on, one after the other, instead of only one."""
+    room: str | None = None
+    """Where the computer stays meanwhile."""
     created_at: str
     updated_at: str
 
@@ -187,6 +192,12 @@ class Run:
     """The model of the network card, the same on any computer: ``pci:168c:003e``."""
     adapter_name: str | None = None
     router_name: str | None = None
+    room: str | None = None
+    """Where the computer was, as the person calls it: ``Quarto``."""
+    spot: tuple[float, float] | None = None
+    """Where in the floor plan, in metres."""
+    plan_id: str | None = None
+    """The floor plan the spot is on: drawn again, or moved to another home, it is no longer it."""
     ignored: bool = False
     """Kept and shown, but out of every average, verdict and comparison."""
     flags: tuple[str, ...] = ()
@@ -196,6 +207,10 @@ class Run:
         if self.method_version < 0:
             raise ValueError("method_version cannot be negative")
         _check_non_negative("link_mbps", self.link_mbps)
+        if self.spot is not None and not all(math.isfinite(v) for v in self.spot):
+            raise ValueError("the spot is not a place")
+        if (self.spot is None) != (self.plan_id is None):
+            raise ValueError("a spot is on a plan")
         # The context is stored as JSON: fail here, not deep inside the database layer.
         json.dumps(self.context)
 

@@ -6,6 +6,7 @@ from ispbench.cli import (  # noqa: F401 - they register commands
     data,
     lan,
     measure,
+    rooms,
     scenarios,
     tools,
 )

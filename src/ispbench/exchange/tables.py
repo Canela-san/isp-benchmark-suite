@@ -21,7 +21,7 @@ from typing import Any, TextIO
 
 from ispbench.analysis.metrics import RunMetrics, run_metrics
 from ispbench.domain import RunBundle, Scenario
-from ispbench.environment import computer_name
+from ispbench.environment import computer_name, signal_of
 from ispbench.exchange.ispbench_file import ExportOptions, anonymize
 
 JSON_FORMAT_VERSION = 1
@@ -33,6 +33,9 @@ CSV_COLUMNS: tuple[tuple[str, str], ...] = (
     ("started_at", "início (UTC)"),
     ("local_time", "início (hora local)"),
     ("local_tz", "fuso"),
+    ("room", "cômodo"),
+    ("spot_x_m", "posição na planta, x (m)"),
+    ("spot_y_m", "posição na planta, y (m)"),
     ("profile", "perfil"),
     ("status", "estado"),
     ("method_version", "versão da metodologia"),
@@ -104,6 +107,9 @@ def _row(bundle: RunBundle, scenario: Scenario, metrics: RunMetrics) -> dict[str
         "started_at": run.started_at,
         "local_time": metrics.local_time.strftime("%Y-%m-%d %H:%M:%S"),
         "local_tz": run.local_tz,
+        "room": run.room,
+        "spot_x_m": run.spot[0] if run.spot else None,
+        "spot_y_m": run.spot[1] if run.spot else None,
         "profile": str(run.profile),
         "status": str(run.status),
         "method_version": run.method_version,
@@ -125,7 +131,7 @@ def _row(bundle: RunBundle, scenario: Scenario, metrics: RunMetrics) -> dict[str
         "dns_owner": run.context.get("dns"),
         "wifi_standard": None if run.wifi_standard is None else str(run.wifi_standard),
         "wifi_freq_mhz": run.wifi_freq_mhz,
-        "wifi_rssi_dbm": run.wifi_rssi_dbm,
+        "wifi_rssi_dbm": signal_of(run),
         "isp_name_seen": run.isp_name_seen,
         "isp_asn": run.isp_asn,
         **{name: getattr(metrics, name) for name, _ in CSV_COLUMNS if hasattr(metrics, name)},
@@ -243,7 +249,7 @@ def run_document(
         "format_version": JSON_FORMAT_VERSION,
         "run": {
             "id": run.id,
-            "scenario": _as_dict(scenario, drop=("archived",)),
+            "scenario": _as_dict(scenario, drop=("archived", "plan_id")),
             "campaign_id": run.campaign_id,
             "title": run.title,
             "notes": run.notes,
@@ -256,6 +262,8 @@ def run_document(
             "app_version": run.app_version,
             "method_version": run.method_version,
             "os": run.os,
+            "room": run.room,
+            "spot": None if run.spot is None else list(run.spot),
             "ignored": run.ignored,
             "computer": None if bundle.computer is None else _as_dict(bundle.computer),
             "observed": observed,

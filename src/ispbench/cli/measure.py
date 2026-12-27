@@ -44,6 +44,7 @@ from ispbench.runner.connections import AUTO, NoSuchConnectionError, pick
 from ispbench.runner.lock import RunInProgressError, RunLock
 from ispbench.runner.profiles import PROFILES, ProfileSpec
 from ispbench.runner.toolkit import Toolkit
+from ispbench.services import same_room
 from ispbench.storage import Database
 
 PHASE_LABELS = {
@@ -62,6 +63,7 @@ PROFILE_LABELS = {
     Profile.STANDARD: "Padrão",
     Profile.STABILITY: "Estabilidade",
     Profile.LAN: "Rede local",
+    Profile.SWEEP: "Varredura",
 }
 STATUS_LABELS = {
     "ok": "[green]concluída[/]",
@@ -76,6 +78,7 @@ class RunProfile(StrEnum):
     STANDARD = "standard"
     STABILITY = "stability"
     LAN = "lan"
+    SWEEP = "sweep"
 
 
 class ProgressMode(StrEnum):
@@ -244,8 +247,8 @@ def run(
         typer.Option(
             "--profile",
             "-p",
-            help="quick (~1 min), standard (~4 min), stability ou lan (contra outro computador da "
-            "casa; veja ispbench serve).",
+            help="quick (~1 min), standard (~4 min), stability, sweep (~20 s, para andar pela "
+            "casa) ou lan (contra outro computador da casa; veja ispbench serve).",
         ),
     ] = RunProfile.STANDARD,
     minutes: Annotated[
@@ -255,6 +258,14 @@ def run(
         str | None, typer.Option("--title", "-t", help="Título desta medição.")
     ] = None,
     notes: Annotated[str, typer.Option("--notes", help="Anotações desta medição.")] = "",
+    room: Annotated[
+        str | None,
+        typer.Option("--room", "-r", help="Em que cômodo o computador está, ex.: Quarto."),
+    ] = None,
+    spot: Annotated[
+        str | None,
+        typer.Option("--spot", hidden=True, help="Onde na planta, em metros: 3.5,2"),
+    ] = None,
     provider: Annotated[
         Provider | None,
         typer.Option("--provider", help="Teste de velocidade (padrão: o da configuração)."),
@@ -359,6 +370,8 @@ def run(
                 target,
                 title=title,
                 notes=notes,
+                room=same_room(db, target.id, room),
+                spot=_spot(spot),
                 progress=progress,
                 simulate=simulate,
                 control=control,
@@ -373,6 +386,16 @@ def run(
         lock.release()
     if all(b.run.status is RunStatus.FAILED for b in bundles):
         raise typer.Exit(1)
+
+
+def _spot(text: str | None) -> tuple[float, float] | None:
+    if text is None:
+        return None
+    try:
+        x, y = (float(part) for part in text.split(","))
+    except ValueError:
+        raise CliError("--spot são dois números em metros, ex.: 3.5,2") from None
+    return x, y
 
 
 def lock_path(db_path: Path | None) -> Path | None:
@@ -403,6 +426,8 @@ def measure(
     *,
     title: str | None = None,
     notes: str = "",
+    room: str | None = None,
+    spot: tuple[float, float] | None = None,
     progress: ProgressMode = ProgressMode.NONE,
     campaign_id: str | None = None,
     simulate: bool = False,
@@ -450,6 +475,8 @@ def measure(
         "campaign_id": campaign_id,
         "title": title,
         "notes": notes,
+        "room": room,
+        "spot": spot,
         "sink": sink,
     }
     saved: list[RunBundle] = []

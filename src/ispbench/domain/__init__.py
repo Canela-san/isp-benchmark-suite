@@ -16,6 +16,7 @@ from ispbench.domain.enums import (
     Trigger,
     WifiStandard,
 )
+from ispbench.domain.floorplan import FloorPlan
 from ispbench.domain.ids import new_id, uuid7, uuid7_from
 from ispbench.domain.models import (
     Campaign,
@@ -39,6 +40,7 @@ __all__ = [
     "Computer",
     "Direction",
     "EventKind",
+    "FloorPlan",
     "LatencySeries",
     "Medium",
     "Origin",

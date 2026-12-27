@@ -31,6 +31,7 @@ __all__ = [
     "links",
     "look_around",
     "neighbor_mac",
+    "wifi_signal",
 ]
 
 VPN_NAME_PREFIXES = (
@@ -177,6 +178,22 @@ def look_around(context: NetContext) -> Around | None:
         from ispbench.netinfo.linux import look_around_linux
 
         return look_around_linux(context.interface, context.wifi)
+    else:
+        return None
+
+
+def wifi_signal(context: NetContext) -> float | None:
+    """How strong the Wi-Fi of ``context`` is right now, in dBm. Quick, and it disturbs nothing."""
+    if context.interface is None or context.wifi is None:
+        return None
+    if sys.platform == "win32":
+        from ispbench.netinfo.windows import signal_windows
+
+        return signal_windows(context.interface)
+    elif sys.platform == "linux":
+        from ispbench.netinfo.linux import signal_linux
+
+        return signal_linux(context.interface)
     else:
         return None
 

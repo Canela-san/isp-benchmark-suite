@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QVBoxLayout,
 
 from ispbench.domain import Medium, Scenario
 from ispbench.domain.clock import utc_now
+from ispbench.domain.floorplan import Point
 from ispbench.gui import icons
 from ispbench.gui.context import AppContext
 from ispbench.gui.pages.scenario_editor import ScenarioEditor, duplicate
@@ -17,6 +18,7 @@ from ispbench.gui.theme import Tokens
 from ispbench.gui.widgets import NameCombo, button, label, row
 from ispbench.i18n import tr, trn
 from ispbench.services import TRASH_DAYS, move_runs, recheck_marks
+from ispbench.services import set_room as set_room_of
 
 
 class NoticeBar(QFrame):
@@ -106,6 +108,7 @@ def new_scenario_from(ctx: AppContext, parent: QWidget, scenario: Scenario) -> S
         duplicate(scenario),
         connected=ctx.connected,
         ask_internet=ctx.may_ask_isp,
+        copied=True,
     )
     editor.setWindowTitle(tr("Novo cenário"))
     if editor.exec() != ScenarioEditor.DialogCode.Accepted or editor.result_scenario is None:
@@ -183,6 +186,25 @@ def move(ctx: AppContext, parent: QWidget, run_ids: Sequence[str]) -> Scenario |
     return target
 
 
+Place = tuple[str | None, Point | None, str | None]
+"""A room, a spot and the plan the spot is on."""
+
+
+def set_room(ctx: AppContext, run_ids: Sequence[str], room: str | None) -> dict[str, Place]:
+    """Say where runs were made. Returns where they were before, for ``put_rooms_back``."""
+    runs = [run for i in run_ids if (run := ctx.db.runs.get(i)) is not None]
+    before = {run.id: (run.room, run.spot, run.plan_id) for run in runs}
+    set_room_of(ctx.db, run_ids, room)
+    ctx.data_changed.emit()
+    return before
+
+
+def put_rooms_back(ctx: AppContext, before: Mapping[str, Place]) -> None:
+    for run_id, (room, spot, plan_id) in before.items():
+        set_room_of(ctx.db, [run_id], room, spot, plan_id)
+    ctx.data_changed.emit()
+
+
 def move_back(ctx: AppContext, before: Mapping[str, str]) -> None:
     """Undo a move: each run to the scenario it came from."""
     for scenario_id in set(before.values()):
@@ -207,6 +229,8 @@ __all__ = [
     "move_back",
     "moved_text",
     "new_scenario_from",
+    "put_rooms_back",
     "restore",
     "set_ignored",
+    "set_room",
 ]

@@ -152,6 +152,7 @@ class MeasuringPage(Page):
         *,
         via: str = "auto",
         legs: int = 1,
+        room: str | None = None,
     ) -> None:
         """``via``: by which connection, or ``all``, in ``legs`` runs, one after the other."""
         ctx = self.ctx
@@ -168,7 +169,7 @@ class MeasuringPage(Page):
         self.kicker.setText(
             tr("Descobrindo o que está lento") if purpose == "diagnosis" else tr("Medindo")
         )
-        self.heading.setText(scenario.title)
+        self.heading.setText(f"{scenario.title} · {room}" if room else scenario.title)
         self.cancel_button.setEnabled(True)
         self.cancel_button.setText(tr("Cancelar"))
         arguments = run_arguments(
@@ -176,6 +177,7 @@ class MeasuringPage(Page):
             profile=profile,
             db_path=ctx.db_path,
             via=via,
+            room=room,
             simulate=ctx.simulate,
             sim_preset=ctx.sim_preset,
             sim_scale=ctx.sim_scale,

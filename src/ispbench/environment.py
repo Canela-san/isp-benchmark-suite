@@ -58,6 +58,15 @@ def band_text(band_ghz: float | None) -> str:
     return f"{textfmt.number(band_ghz, 1 if band_ghz % 1 else 0)} GHz"
 
 
+def signal_of(run: Run) -> float | None:
+    """The strength of the Wi-Fi during the run: the middle of its readings, or else the one at
+    the start (runs made before 0.5.0)."""
+    if run.iface_kind is not Medium.WIFI:
+        return None
+    middle = _part(run, "signal").get("median_dbm")
+    return float(middle) if isinstance(middle, int | float) else run.wifi_rssi_dbm
+
+
 def signal_word(rssi_dbm: float | None) -> str | None:
     if rssi_dbm is None:
         return None
@@ -283,6 +292,8 @@ def _adapter_facts(run: Run) -> Iterable[Fact]:
 def _network_facts(bundle: RunBundle, private: RunPrivate | None) -> Iterable[Fact]:
     run = bundle.run
     group = Group.NETWORK
+    if run.room:
+        yield Fact("room", group, tr("Cômodo"), run.room, (run.room,))
     if run.iface_kind is not None:
         text = medium_text(run.iface_kind, run.wifi_standard, band_of(run.wifi_freq_mhz))
         yield Fact("medium", group, tr("Conexão"), text, (run.iface_kind,))
@@ -301,8 +312,9 @@ def _network_facts(bundle: RunBundle, private: RunPrivate | None) -> Iterable[Fa
     if run.wifi_width_mhz:
         text = f"{run.wifi_width_mhz} MHz"
         yield Fact("width", group, tr("Largura do canal"), text, (run.wifi_width_mhz,))
-    if run.wifi_rssi_dbm is not None:
-        text = f"{textfmt.number(run.wifi_rssi_dbm, 0)} dBm ({signal_word(run.wifi_rssi_dbm)})"
+    signal = signal_of(run)
+    if signal is not None:
+        text = f"{textfmt.number(signal, 0)} dBm ({signal_word(signal)})"
         yield Fact("signal", group, tr("Sinal"), text)
     around = _part(run, "around")
     if around.get("networks") is not None:
@@ -417,6 +429,7 @@ class Trait(StrEnum):
     ADAPTER = "adapter"
     CONNECTION = "connection"
     NETWORK = "network"
+    ROOM = "room"
 
 
 @dataclass(frozen=True, slots=True)
@@ -442,6 +455,9 @@ class Scene:
         kind = connection_of(run)
         return None if kind is None else (kind.key, kind.name)
 
+    def _room(self, run: Run) -> tuple[str, str] | None:
+        return None if run.room is None else (run.room, run.room)
+
     def _network(self, run: Run) -> tuple[str, str] | None:
         private = self.private.get(run.id)
         name = (private.ssid if private else None) or run.router_name
@@ -453,4 +469,5 @@ _TRAITS: dict[Trait, Callable[[Scene, Run], tuple[str, str] | None]] = {
     Trait.ADAPTER: Scene._adapter,
     Trait.CONNECTION: Scene._connection,
     Trait.NETWORK: Scene._network,
+    Trait.ROOM: Scene._room,
 }
