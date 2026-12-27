@@ -79,13 +79,16 @@ def test_every_screen_fits_the_smallest_window(
     window.history.more.click()
     window.history.pick([ctx.db.runs.select(limit=1)[0].id])
     window.open_run(ctx.db.runs.select(limit=1)[0].id, "detail")
+    cut = []
     for name, page in window.screens.items():
         window.show_screen(name)
         for _ in range(2):
             QApplication.processEvents()
         assert isinstance(page, QScrollArea)
         needed = page.widget().minimumSizeHint().width()
-        assert needed <= page.viewport().width(), name
+        if needed > page.viewport().width():
+            cut.append(f"{name}: {needed} of {page.viewport().width()} px")
+    assert not cut
 
 
 def test_every_field_is_the_apps_own(window: MainWindow) -> None:

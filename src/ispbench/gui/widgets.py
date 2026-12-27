@@ -16,6 +16,7 @@ from PySide6.QtGui import (
     QWheelEvent,
 )
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QAbstractSpinBox,
     QBoxLayout,
     QComboBox,
@@ -122,6 +123,11 @@ class Combo(QComboBox):
 
     def sizeHint(self) -> QSize:  # noqa: N802 - Qt
         return super().sizeHint() + QSize(16, 0)  # Qt leaves no room for the arrow
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt
+        """What does not fit ends in "…": a long item must not push the screen out."""
+        size = super().minimumSizeHint()
+        return QSize(min(size.width(), 200), size.height())
 
     def showPopup(self) -> None:  # noqa: N802 - Qt
         metrics = self.fontMetrics()
@@ -579,8 +585,13 @@ class Page(QScrollArea):
         def arrange(room: int) -> None:
             widths = [least_width(line.itemAt(i)) for i in range(line.count())]
             needed = sum(w + line.spacing() for w in widths if w)
-            down = QBoxLayout.Direction.TopToBottom
-            line.setDirection(across if needed <= room - inside + line.spacing() else down)
+            fits = needed <= room - inside + line.spacing()
+            line.setDirection(across if fits else QBoxLayout.Direction.TopToBottom)
+            for index in range(line.count()):
+                item = line.itemAt(index)
+                if item is not None and isinstance(item.widget(), QAbstractButton):
+                    # Below one another they keep their size, instead of filling the line.
+                    item.setAlignment(Qt.AlignmentFlag(0) if fits else Qt.AlignmentFlag.AlignLeft)
 
         self.fit(arrange)
         return line

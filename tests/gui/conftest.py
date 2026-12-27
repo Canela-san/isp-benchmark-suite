@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -12,6 +13,9 @@ import pytest
 # No window of a test on the desktop of whoever runs it, whatever the session asks for. To watch:
 # ISPBENCH_TEST_DISPLAY=wayland (or xcb).
 os.environ["QT_QPA_PLATFORM"] = os.environ.get("ISPBENCH_TEST_DISPLAY", "offscreen")
+if sys.platform == "win32":
+    # Without a window Qt finds no font there, and draws every letter as a wide box.
+    os.environ.setdefault("QT_QPA_FONTDIR", os.path.expandvars(r"%WINDIR%\Fonts"))
 
 pytest.importorskip("PySide6")
 
