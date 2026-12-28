@@ -187,7 +187,8 @@ def print_summary(
     for left, left_value, right, right_value in rows:
         table.add_row(f"[dim]{left}[/]", left_value, f"[dim]{right}[/]", right_value)
     console.print(table)
-    for sentence in (plan_sentence(m, scenario), limit_sentence(m, scenario), micro_side(m)):
+    side = f"Microcortes: {micro_side(m)[0].lower()}{micro_side(m)[1:]}" if m.micro_cuts else ""
+    for sentence in (plan_sentence(m, scenario), limit_sentence(m, scenario), side):
         if sentence:
             console.print(sentence, highlight=False)
     if metrics.outages:
