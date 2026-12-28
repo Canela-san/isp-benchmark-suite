@@ -52,6 +52,7 @@ from ispbench.domain import flags as run_flags
 from ispbench.environment import Scene, Trait, connection_of
 from ispbench.gui import dialogs, icons, library, reports
 from ispbench.gui.context import AppContext
+from ispbench.gui.events import EventsDialog
 from ispbench.gui.pages.run import PROFILE_NAMES
 from ispbench.gui.rooms import ask_room
 from ispbench.gui.theme import Tokens
@@ -232,6 +233,7 @@ class _Table(QTableView):
 
 class HistoryPage(Page):
     open_run = Signal(str)
+    compare_event = Signal(str)
 
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
@@ -246,6 +248,13 @@ class HistoryPage(Page):
         self.report = button(
             tr("Gerar relatório"), icon_name="file-text", tokens=t, on_click=self._report
         )
+        self.events = button(
+            tr("Eventos"),
+            icon_name="flag",
+            tokens=t,
+            on_click=lambda: EventsDialog(ctx, self, self.compare_event.emit).exec(),
+        )
+        self.events.setToolTip(tr("Trocou o roteador? Mudou de plano? Anote e compare depois."))
         self.leave = button(
             tr("Voltar ao histórico"),
             icon_name="chevron-left",
@@ -259,9 +268,9 @@ class HistoryPage(Page):
         titles.setSpacing(4)
         titles.addWidget(self.title, 0, 0)
         titles.addWidget(self.subtitle, 1, 0)
-        top = row(self.leave, self.purge_all, self.report)
+        top = row(self.leave, self.purge_all, self.events, self.report)
         top.insertLayout(0, titles, 1)
-        for widget in (self.leave, self.purge_all, self.report):
+        for widget in (self.leave, self.purge_all, self.events, self.report):
             top.setAlignment(widget, Qt.AlignmentFlag.AlignBottom)
         self.add(top)
 
@@ -585,6 +594,7 @@ class HistoryPage(Page):
             else tr("Todas as medições. Clique duas vezes para abrir uma.")
         )
         self.report.setVisible(not self.in_trash)
+        self.events.setVisible(not self.in_trash)
         self.leave.setVisible(self.in_trash)
         self.purge_all.setVisible(self.in_trash and thrown > 0)
         self.filters.setVisible(not self.in_trash and anything)

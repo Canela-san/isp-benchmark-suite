@@ -103,6 +103,8 @@ class LineChart(QWidget):
         self.zero = zero
         self.empty_text = empty_text or tr("Sem dados ainda.")
         self.series: list[Series] = []
+        self.marks: list[tuple[float, str]] = []
+        """Moments worth a line across the chart, with what happened."""
         self.x_range: tuple[float, float] | None = None
         self.y_max: float | None = None
         self.setMinimumHeight(min_height)
@@ -117,6 +119,13 @@ class LineChart(QWidget):
 
     def set_series(self, series: Sequence[Series]) -> None:
         self.series = list(series)
+        self.update()
+
+    def set_marks(self, marks: Sequence[tuple[float, str]]) -> None:
+        self.marks = sorted(marks)
+        self.setAccessibleDescription(
+            "; ".join(f"{self.x_format(x)}: {name}" for x, name in self.marks)
+        )
         self.update()
 
     def rows(self) -> tuple[list[str], list[list[str]]]:
@@ -229,6 +238,7 @@ class LineChart(QWidget):
                 painter.drawLine(QPointF(x, 10), QPointF(x + 11, 10))
                 x -= 18
 
+        self._draw_marks(painter, plot, px)
         painter.setClipRect(plot.adjusted(-6, -6, 6, 6))
         for series in self.series:
             if series.band:
@@ -277,8 +287,46 @@ class LineChart(QWidget):
                     if yv is not None:
                         painter.drawEllipse(QPointF(px(xv), py(yv)), radius, radius)
 
+    def _draw_marks(self, painter: QPainter, plot: QRectF, px: Callable[[float], float]) -> None:
+        """Under the data: a dashed line, and the name beside it where there is room."""
+        t = self.tokens
+        metrics = painter.fontMetrics()
+        seen = [(px(x), name) for x, name in self.marks if plot.left() <= px(x) <= plot.right()]
+        for index, (x, name) in enumerate(seen):
+            painter.setPen(QPen(_color(t.text_muted, 0.7), 1.2, Qt.PenStyle.DashLine))
+            painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(_color(t.accent))
+            painter.drawEllipse(QPointF(x, plot.top()), 4, 4)
+            end = seen[index + 1][0] if index + 1 < len(seen) else plot.right()
+            room = end - x - 14
+            left = room < 60 and index == len(seen) - 1  # no room after it: write it before
+            if left:
+                room = x - (seen[index - 1][0] if index else plot.left()) - 14
+            if room < 40:
+                continue
+            text = metrics.elidedText(name, Qt.TextElideMode.ElideRight, round(room))
+            width = metrics.horizontalAdvance(text) + 2
+            rect = QRectF(x - width - 9 if left else x + 9, plot.top() - 7, width, 16)
+            painter.fillRect(rect.adjusted(-2, 0, 2, 0), _color(t.surface))
+            painter.setPen(_color(t.text))
+            painter.drawText(rect, Qt.AlignmentFlag.AlignVCenter, text)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+
+    def _mark_at(self, position: QPointF) -> str | None:
+        x0, x1, _, _ = self._scale
+        for x, name in self.marks:
+            place = self._plot.left() + (x - x0) / (x1 - x0) * self._plot.width()
+            if abs(place - position.x()) < 6 and position.y() < self._plot.top() + 16:
+                return f"{name}\n{self.x_format(x)}"
+        return None
+
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt
         if self._plot.isNull() or not self.series:
+            return
+        mark = self._mark_at(event.position())
+        if mark is not None:
+            QToolTip.showText(event.globalPosition().toPoint(), mark, self)
             return
         x0, x1, low, high = self._scale
         position = event.position()

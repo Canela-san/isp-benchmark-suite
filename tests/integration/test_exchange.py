@@ -11,18 +11,24 @@ import shutil
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
+from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 
 import jsonschema
 import pytest
 
+from ispbench import events
 from ispbench.domain import (
     Campaign,
     Computer,
+    Outage,
+    Place,
     Profile,
     RunBundle,
     RunPrivate,
     Scenario,
+    WatchSpan,
     new_id,
 )
 from ispbench.exchange.ispbench_file import (
@@ -34,6 +40,7 @@ from ispbench.exchange.ispbench_file import (
 )
 from ispbench.exchange.tables import CsvStyle, iter_json_lines, schema_path, write_csv
 from ispbench.legacy import import_files
+from ispbench.reports.html import build
 from ispbench.runner.core import Runner
 from ispbench.runner.profiles import PROFILES
 from ispbench.services import move_runs
@@ -269,6 +276,59 @@ def test_campaigns_travel_but_do_not_start_elsewhere(filled: Database, tmp_path:
         assert import_file(other, target).runs_added == 0
 
 
+def test_outages_and_events_travel(filled: Database, tmp_path: Path) -> None:
+    scenario = filled.scenarios.list()[0]
+    at = "2026-12-20T10:00:00.000Z"
+    later = "2026-12-20T10:05:00.000Z"
+    filled.outages.save_span(
+        WatchSpan(id=new_id(), scenario_id=scenario.id, started_at=at, ended_at=later)
+    )
+    ended = Outage(
+        id=new_id(), scenario_id=scenario.id, started_at=at, ended_at=later, place=Place.ISP
+    )
+    filled.outages.save(ended)
+    filled.outages.save(replace(ended, id=new_id(), started_at=later, ended_at=None))
+    everywhere = events.write(filled, "Mudei de plano", datetime(2026, 12, 20, tzinfo=UTC))
+    here = events.write(
+        filled, "O técnico veio", datetime(2026, 12, 21, tzinfo=UTC), scenario_id=scenario.id
+    )
+    target = tmp_path / "dados.ispbench"
+    export_file(filled, target)
+    with Database.open(tmp_path / "other.db") as other:
+        import_file(other, target)
+        # The one going on would look like an outage of the other computer, now.
+        assert other.outages.list(scenario.id) == [ended]
+        assert len(other.outages.spans(scenario.id)) == 1
+        assert other.milestones.list() == [here, everywhere]
+        mine = events.write(other, "Do meu jeito", datetime(2026, 12, 20, tzinfo=UTC), old=here)
+        import_file(other, target)
+        assert mine in other.milestones.list() and len(other.milestones.list()) == 2
+    bare = tmp_path / "sem-notas.ispbench"
+    export_file(filled, bare, ExportOptions(include_notes=False))
+    with Database.open(tmp_path / "third.db") as third:
+        import_file(third, bare)
+        assert third.milestones.list() == [] and third.outages.list(scenario.id) == [ended]
+
+
+def test_the_report_tells_the_outages_and_the_events(filled: Database) -> None:
+    scenario = filled.scenarios.list()[0]
+    at, until = "2026-12-20T10:00:00.000Z", "2026-12-21T10:00:00.000Z"
+    fell = Outage(
+        id=new_id(), scenario_id=scenario.id, started_at=at,
+        ended_at="2026-12-20T10:14:24.000Z", place=Place.ISP,
+    )  # fmt: skip
+    before = build(filled, [scenario])
+    assert "Vigia de quedas" not in before and "<h3>Eventos</h3>" not in before
+    filled.outages.save_span(
+        WatchSpan(id=new_id(), scenario_id=scenario.id, started_at=at, ended_at=until)
+    )
+    filled.outages.save(fell)
+    events.write(filled, "Troquei o <roteador>", datetime(2026, 12, 20, tzinfo=UTC), notes="AX55")
+    text = build(filled, [scenario])
+    assert "99,0" in text and "Vigia de quedas" in text and "14 min" in text
+    assert "Troquei o &lt;roteador&gt;" in text and "<roteador>" not in text and "AX55" in text
+
+
 def test_a_run_whose_campaign_did_not_come_is_kept(filled: Database, tmp_path: Path) -> None:
     _with_campaign(filled)
     changed = _tampered(filled, tmp_path, "DELETE FROM campaign")
@@ -277,7 +337,7 @@ def test_a_run_whose_campaign_did_not_come_is_kept(filled: Database, tmp_path: P
         assert all(r.campaign_id is None for r in other.runs.select())
 
 
-@pytest.mark.parametrize("version", [1, 2, 3], ids=["0.2", "0.3", "0.4"])
+@pytest.mark.parametrize("version", [1, 2, 3, 4], ids=["0.2", "0.3", "0.4", "0.5"])
 def test_backups_of_older_versions_are_still_read(tmp_path: Path, version: int) -> None:
     """A .ispbench made before campaigns (0.2) or before the computers were known (0.3)."""
     old = tmp_path / "antigo.ispbench"

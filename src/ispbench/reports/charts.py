@@ -49,8 +49,9 @@ def timeline(
     height: int = 220,
     zero: bool = True,
     title: str = "",
+    marks: Sequence[tuple[datetime, str]] = (),
 ) -> str:
-    """Values over time: one dot per run, joined by a thin line."""
+    """Values over time: one dot per run, joined by a thin line. ``marks``: what happened when."""
     points = [p for s in series for p in s.points]
     if not points:
         return ""
@@ -97,6 +98,17 @@ def timeline(
         parts.append(
             f'<text x="{px(t):.1f}" y="{height - 8}" text-anchor="{anchor}" class="tick">'
             f"{label}</text>"
+        )
+    for moment, name in marks:
+        if not x0 <= moment.timestamp() <= x1:
+            continue
+        x = px(moment.timestamp())
+        late = x > left + plot_w * 0.75
+        parts.append(
+            f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{top}" y2="{height - bottom}" '
+            f'stroke="#7A869E" stroke-dasharray="3 3"/>'
+            f'<text x="{x + (-6 if late else 6):.1f}" y="{top - 8}" '
+            f'text-anchor="{"end" if late else "start"}" class="tick">{escape(name)}</text>'
         )
     for s in series:
         ordered = sorted(s.points)

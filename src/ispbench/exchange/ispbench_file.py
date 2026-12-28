@@ -23,10 +23,20 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ispbench import __version__
-from ispbench.domain import Campaign, FloorPlan, RouteTrace, RunBundle, Scenario
+from ispbench.domain import (
+    Campaign,
+    FloorPlan,
+    Milestone,
+    Outage,
+    RouteTrace,
+    RunBundle,
+    Scenario,
+    WatchSpan,
+)
 from ispbench.domain.clock import utc_now
 from ispbench.storage import Database, migrations, transaction
 from ispbench.storage.database import connect
+from ispbench.storage.observations import MilestoneRepository, OutageRepository
 from ispbench.storage.repositories import (
     CampaignRepository,
     FloorPlanRepository,
@@ -50,8 +60,8 @@ class ExportOptions:
     """``None`` exports every scenario, archived ones included."""
     trim_route_hops: int = 2
     include_notes: bool = True
-    """Titles, notes and rooms of the runs, and the floor plans (the scenario's title and
-    description always go)."""
+    """Titles, notes and rooms of the runs, the events and the floor plans (the scenario's title
+    and description always go)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +154,15 @@ def export_file(db: Database, path: Path, options: ExportOptions | None = None) 
                             campaign = dataclasses.replace(campaign, room=None)
                         target.campaigns.insert(campaign)
                         campaigns.add(campaign.id)
+                    for span in db.outages.spans(scenario.id):
+                        target.outages.insert_span(span)
+                    for outage in db.outages.list(scenario.id):
+                        if outage.ended_at is not None:  # how long it took is not known yet
+                            target.outages.insert(outage)
+                going = {s.id for s in scenarios} | {None}
+                for event in db.milestones.list() if options.include_notes else ():
+                    if event.scenario_id in going:
+                        target.milestones.insert(event)
                 for scenario in scenarios:
                     for run in db.runs.select(scenario_id=scenario.id, newest_first=False):
                         bundle = db.runs.bundle(run.id, samples=True)
@@ -276,6 +295,9 @@ class ExportContents:
     campaigns: list[Campaign]
     bundles: list[RunBundle]
     plans: list[FloorPlan] = field(default_factory=list)
+    spans: list[WatchSpan] = field(default_factory=list)
+    outages: list[Outage] = field(default_factory=list)
+    events: list[Milestone] = field(default_factory=list)
 
 
 def _bring_up_to_date(path: Path) -> None:
@@ -316,6 +338,13 @@ def read_file(path: Path) -> ExportContents:
                     dataclasses.replace(c, active=False) for c in CampaignRepository(conn).list()
                 ]
                 plans = FloorPlanRepository(conn).list()
+                watched = OutageRepository(conn)
+                spans = [span for s in scenarios for span in watched.spans(s.id)]
+                # One without an end would be taken for an outage of this computer, going on now.
+                outages = [
+                    o for s in scenarios for o in watched.list(s.id) if o.ended_at is not None
+                ]
+                events = MilestoneRepository(conn).list()
                 runs_repo = RunRepository(conn)
                 bundles = []
                 for scenario in scenarios:
@@ -336,9 +365,28 @@ def read_file(path: Path) -> ExportContents:
         raise InvalidExportError("há medições de um computador que não está no arquivo")
     if {c.scenario_id for c in campaigns} - {s.id for s in scenarios}:
         raise InvalidExportError("há campanhas sem cenário no arquivo")
+    if {e.scenario_id for e in events} - {None} - {s.id for s in scenarios}:
+        raise InvalidExportError("há eventos sem cenário no arquivo")
     if {s.plan_id for s in scenarios if s.plan_id} - {p.id for p in plans}:
         raise InvalidExportError("há cenários de uma planta que não está no arquivo")
-    return ExportContents(meta, scenarios, campaigns, bundles, plans)
+    return ExportContents(meta, scenarios, campaigns, bundles, plans, spans, outages, events)
+
+
+def _bring_observations(db: Database, contents: ExportContents) -> None:
+    """The outages and the events, without touching the ones already here."""
+    known = {event.id for event in db.milestones.list()}
+    for event in contents.events:
+        if event.id not in known:
+            db.milestones.insert(event)
+    for scenario in contents.scenarios:
+        spans = {span.id for span in db.outages.spans(scenario.id)}
+        falls = {outage.id for outage in db.outages.list(scenario.id)}
+        for span in contents.spans:
+            if span.scenario_id == scenario.id and span.id not in spans:
+                db.outages.insert_span(span)
+        for outage in contents.outages:
+            if outage.scenario_id == scenario.id and outage.id not in falls:
+                db.outages.insert(outage)
 
 
 def import_file(db: Database, path: Path, *, dry_run: bool = False) -> ImportReport:
@@ -372,6 +420,7 @@ def import_file(db: Database, path: Path, *, dry_run: bool = False) -> ImportRep
         for campaign in contents.campaigns:
             if db.campaigns.get(campaign.id) is None:
                 db.campaigns.insert(campaign)
+        _bring_observations(db, contents)
         for bundle in new_runs:
             campaign_id = bundle.run.campaign_id
             if campaign_id is not None and db.campaigns.get(campaign_id) is None:

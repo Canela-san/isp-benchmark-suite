@@ -333,6 +333,7 @@ def stylesheet(t: Tokens) -> str:
     QPushButton[kind="ghost"] {{ background: transparent; border: 1px solid transparent; }}
     QPushButton[kind="ghost"]:hover {{ background: {t.surface_alt}; }}
     QPushButton[kind="ghost"]:focus {{ border: 2px solid {t.text}; }}
+    QPushButton[kind="chip"] {{ padding: 4px 11px; border-radius: 13px; font-weight: 500; }}
     QPushButton[kind="danger"] {{ color: {t.error}; }}
     QPushButton[kind="danger"]:hover {{ border-color: {t.error}; }}
     QPushButton[role="choice"] {{
@@ -414,7 +415,7 @@ def stylesheet(t: Tokens) -> str:
     QToolButton[role="link"]:focus {{ border-bottom: 2px solid {t.text}; }}
 
     /* inputs */
-    QLineEdit, QPlainTextEdit, QComboBox, QDoubleSpinBox, QSpinBox {{
+    QLineEdit, QPlainTextEdit, QComboBox, QDoubleSpinBox, QSpinBox, QDateTimeEdit {{
         background: {t.surface};
         color: {t.text};
         border: 1px solid {t.outline};
@@ -424,7 +425,7 @@ def stylesheet(t: Tokens) -> str:
         selection-color: {t.text};
     }}
     QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QDoubleSpinBox:focus,
-    QSpinBox:focus {{
+    QSpinBox:focus, QDateTimeEdit:focus {{
         border: 2px solid {t.text};
         padding: 6px 9px;
     }}
@@ -452,6 +453,20 @@ def stylesheet(t: Tokens) -> str:
         background: {t.selection};
         color: {t.text};
     }}
+    QDateTimeEdit::drop-down {{ border: none; width: 30px; }}
+    QDateTimeEdit::down-arrow {{ image: none; }}
+    QCalendarWidget QWidget#qt_calendar_navigationbar {{ background: {t.surface}; }}
+    QCalendarWidget QToolButton {{
+        background: transparent; color: {t.text}; border: none; border-radius: 8px;
+        font-weight: 600; padding: 6px 8px;
+    }}
+    QCalendarWidget QToolButton:hover {{ background: {t.surface_alt}; }}
+    QCalendarWidget QToolButton::menu-indicator {{ image: none; }}
+    QCalendarWidget QAbstractItemView {{
+        background: {t.surface}; color: {t.text}; border: none; outline: none;
+        selection-background-color: {t.accent}; selection-color: {t.accent_text};
+    }}
+    QCalendarWidget QAbstractItemView:disabled {{ color: {t.text_muted}; }}
     QRadioButton, QCheckBox {{ spacing: 8px; }}
     QRadioButton::indicator {{
         width: 12px; height: 12px; border-radius: 8px;

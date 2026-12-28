@@ -1,0 +1,104 @@
+"""``ispbench event``: what happened in the home, to mark the charts and compare."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated
+
+import typer
+from rich.table import Table
+
+from ispbench import events, textfmt
+from ispbench.cli.base import CliError, DbOption, console, event_app, write_json
+from ispbench.cli.scenarios import resolve_scenario
+from ispbench.storage import Database
+
+FORMATS = ("%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M", "%Y-%m-%d", "%d/%m/%Y %H:%M", "%d/%m/%Y")
+
+
+def _moment(text: str | None) -> datetime:
+    if text is None:
+        return datetime.now().astimezone()
+    for pattern in FORMATS:
+        try:
+            return datetime.strptime(text.strip(), pattern).astimezone()
+        except ValueError:
+            continue
+    raise CliError(f"não entendi a data {text!r}; use 24/12/2026 14:30 ou 2026-12-24 14:30")
+
+
+@event_app.command("add")
+def event_add(
+    title: Annotated[str, typer.Argument(help="O que aconteceu, ex.: Troquei o roteador.")],
+    at: Annotated[
+        str | None, typer.Option("--at", help="Quando foi, ex.: 24/12/2026 14:30. Sem isso, agora.")
+    ] = None,
+    scenario: Annotated[
+        str | None,
+        typer.Option("--scenario", "-s", help="Só neste cenário. Sem isso, vale para todos."),
+    ] = None,
+    notes: Annotated[str, typer.Option("--notes", help="Anotação livre.")] = "",
+    db_path: DbOption = None,
+) -> None:
+    """Anota um evento, para marcar os gráficos e comparar antes e depois."""
+    with Database.open(db_path) as db:
+        where = resolve_scenario(db, scenario).id if scenario else None
+        try:
+            made = events.write(db, title, _moment(at), scenario_id=where, notes=notes)
+        except ValueError as exc:
+            raise CliError(str(exc)) from exc
+    console.print(f"Anotado: {made.title}, em {events.when_text(made)}.", highlight=False)
+
+
+@event_app.command("list")
+def event_list(
+    as_json: Annotated[bool, typer.Option("--json", help="Saída em JSON.")] = False,
+    db_path: DbOption = None,
+) -> None:
+    """Os eventos, do mais novo para o mais antigo."""
+    with Database.open(db_path) as db:
+        found = db.milestones.list()
+        titles = {s.id: s.title for s in db.scenarios.list(include_archived=True)}
+    if as_json:
+        write_json(
+            [
+                {
+                    "id": e.id,
+                    "at": e.at,
+                    "title": e.title,
+                    "scenario_id": e.scenario_id,
+                    "notes": e.notes,
+                }
+                for e in found
+            ]
+        )
+        return
+    if not found:
+        console.print("Nenhum evento. Para anotar um: ispbench event add “Troquei o roteador”")
+        return
+    table = Table()
+    for name in ("ID", "Quando", "O que aconteceu", "Cenário"):
+        table.add_column(name)
+    for e in found:
+        where = titles.get(e.scenario_id or "", "todos")
+        table.add_row(textfmt.short_id(e.id), events.when_text(e), e.title, where)
+    console.print(table)
+
+
+@event_app.command("delete")
+def event_delete(
+    event: Annotated[str, typer.Argument(help="ID do evento (o começo ou o fim basta).")],
+    db_path: DbOption = None,
+) -> None:
+    """Apaga a anotação. As medições ficam."""
+    wanted = event.replace("-", "").lower()
+    with Database.open(db_path) as db:
+        mine = [
+            e
+            for e in db.milestones.list()
+            if (plain := e.id.replace("-", "")).startswith(wanted) or plain.endswith(wanted)
+        ]
+        if len(mine) != 1:
+            raise CliError(f"nenhum evento com o ID {event}" if not mine else "ID ambíguo")
+        db.milestones.delete(mine[0].id)
+    console.print(f"Apagado: {mine[0].title}.", highlight=False)

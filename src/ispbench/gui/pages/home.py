@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ispbench import labels, textfmt
+from ispbench import events, labels, textfmt
 from ispbench.analysis.verdicts import Verdict
 from ispbench.campaigns import courtesy, plan, service
 from ispbench.campaigns.plan import Stage
@@ -30,6 +30,7 @@ from ispbench.environment import signal_word
 from ispbench.gui import charts, dialogs, library
 from ispbench.gui.context import AppContext
 from ispbench.gui.dns_help import notice_card
+from ispbench.gui.events import note as note_event
 from ispbench.gui.rooms import RoomCombo
 from ispbench.gui.widgets import (
     Card,
@@ -937,16 +938,20 @@ class HomePage(Page):
                 )
             )
         chart.set_series(series)
+        scenario = self.ctx.active_scenario()
+        if scenario is not None:
+            chart.set_marks(events.marks(self.ctx.db.milestones.list(scenario.id)))
         left = Card()
-        left.add(
-            titled(
-                label(tr("Últimos 7 dias"), "h3"),
-                link(
-                    tr("Ver como tabela"),
-                    lambda: dialogs.show_table(self, tr("Últimos 7 dias"), chart),
-                ),
-            )
+        note = link(tr("Anotar"), lambda: note_event(self.ctx, self, scenario=scenario))
+        note.setAccessibleName(tr("Anotar um evento"))
+        note.setToolTip(tr("Trocou o roteador? Mudou de plano? Marque no gráfico."))
+        see = link(
+            tr("Ver como tabela"), lambda: dialogs.show_table(self, tr("Últimos 7 dias"), chart)
         )
+        links = QWidget()
+        both = row(note, see, spacing=16)
+        links.setLayout(both)
+        left.add(titled(label(tr("Últimos 7 dias"), "h3"), links))
         left.add(chart, 1)
 
         cells, _ = week_cells(items, plan)

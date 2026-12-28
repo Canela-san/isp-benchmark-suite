@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ispbench import targets, textfmt
+from ispbench import events, targets, textfmt
 from ispbench.analysis.diagnosis import Culprit, Diagnosis, diagnose
 from ispbench.analysis.dns_advice import dns_advice
 from ispbench.analysis.metrics import REFERENCES, RunMetrics, run_metrics
@@ -52,6 +52,7 @@ from ispbench.environment import (
 from ispbench.gui import charts, dialogs, library
 from ispbench.gui.context import AppContext
 from ispbench.gui.dns_help import notice_card
+from ispbench.gui.events import note as note_event
 from ispbench.gui.pages.lan import lan_sentence
 from ispbench.gui.rooms import RoomCombo
 from ispbench.gui.timeline import CutStrip
@@ -835,7 +836,7 @@ class RunPage(Page):
         if before is not None:
             found = changes(scene(before, private.get(before.run.id)), facts)
             if found:
-                card.add(self._changes(found))
+                card.add(self._changes(found, run.started_at))
         columns = grid(3, 28)
         for index, (group, title) in enumerate(GROUP_TITLES.items()):
             block = QVBoxLayout()
@@ -866,13 +867,23 @@ class RunPage(Page):
         card.add(label(" · ".join(technical), "small", selectable=True))
         return card
 
-    def _changes(self, found: list[Change]) -> QFrame:
+    def _changes(self, found: list[Change], at: str) -> QFrame:
         box = QFrame()
         box.setProperty("role", "quiet")
         lines = column(label(tr("O que mudou desde a medição anterior"), "label"), spacing=4)
         lines.setContentsMargins(16, 12, 16, 12)
         for change in found:
             lines.addWidget(label(change.sentence))
+        if self.scenario is not None:
+            scenario = self.scenario
+            note = link(
+                tr("Anotar como evento, para marcar os gráficos"),
+                lambda: note_event(
+                    self.ctx, self, scenario=scenario, title=events.from_changes(found), at=at
+                ),
+            )
+            lines.addSpacing(4)
+            lines.addLayout(row(note, None))
         box.setLayout(lines)
         return box
 

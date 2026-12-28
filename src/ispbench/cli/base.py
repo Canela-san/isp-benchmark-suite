@@ -39,6 +39,10 @@ watch_app = typer.Typer(
     invoke_without_command=True,
 )
 app.add_typer(watch_app, name="watch")
+event_app = typer.Typer(
+    help="Eventos: o que mudou na casa, para marcar os gráficos.", no_args_is_help=True
+)
+app.add_typer(event_app, name="event")
 trash_app = typer.Typer(
     help="Lixeira: medições apagadas, por 30 dias.",
     no_args_is_help=False,

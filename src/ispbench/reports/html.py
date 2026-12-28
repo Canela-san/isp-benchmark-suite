@@ -26,12 +26,15 @@ from ispbench.analysis.periods import HOURS as PERIOD_HOURS
 from ispbench.analysis.periods import LABELS as PERIOD_LABELS
 from ispbench.analysis.stats import percentile
 from ispbench.analysis.verdicts import NAT_LABELS, Verdict, builtin_thresholds, verdicts
-from ispbench.domain import Profile, Scenario
+from ispbench.domain import Milestone, Profile, Scenario
 from ispbench.domain import flags as run_flags
+from ispbench.events import moment, when_text
+from ispbench.i18n import tr
 from ispbench.labels import describe
 from ispbench.reports import charts
 from ispbench.services import Measured, RoomSide, room_sides, sides, week_cells
 from ispbench.storage import Database
+from ispbench.watch import service as watch
 
 
 def font_face() -> str:
@@ -62,6 +65,21 @@ class Number:
     detail: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class WatchView:
+    """What the outage watch saw, whatever the connection."""
+
+    isp_pct: str
+    watched: str
+    falls: str
+    split: str
+    longest: list[tuple[str, str, str]]
+    """The longest ones: when, for how long and where."""
+
+
+MOST_FALLS = 15
+
+
 @dataclass(slots=True)
 class ScenarioSection:
     scenario: Scenario
@@ -84,6 +102,12 @@ class ScenarioSection:
     months: list[anatel.MonthIndicators] = field(default_factory=list)
     flags: list[tuple[str, int]] = field(default_factory=list)
     outages: list[tuple[str, str]] = field(default_factory=list)
+    micro: str = ""
+    services: list[tuple[str, float]] = field(default_factory=list)
+    """How long each one usually takes to pick up."""
+    watch: WatchView | None = None
+    events: list[tuple[str, str, str]] = field(default_factory=list)
+    """When, what and the note."""
     approximate: bool = False
     statuses: dict[str, int] = field(default_factory=dict)
 
@@ -138,6 +162,21 @@ def _numbers(scenario: Scenario, runs: Sequence[RunMetrics]) -> list[Number]:
     ]
 
 
+def _micro(runs: Sequence[RunMetrics]) -> str:
+    """``3 em 4 min 20 s de procura: 2 no Wi-Fi ou no roteador, 1 depois dele``."""
+    looked = [m for m in runs if m.micro_cuts is not None and m.micro_s]
+    if not looked:
+        return ""
+    time = textfmt.seconds(sum(m.micro_s or 0 for m in looked))
+    total = sum(m.micro_cuts or 0 for m in looked)
+    if not total:
+        return f"Nenhum em {time} de procura."
+    home = sum(m.micro_home_cuts or 0 for m in looked)
+    return (
+        f"{total} em {time} de procura: {home} no Wi-Fi ou no roteador, {total - home} depois dele."
+    )
+
+
 def _week(scenario: Scenario, runs: Sequence[RunMetrics]) -> tuple[Markup, str]:
     cells, reference = week_cells(runs, scenario.plan_down_mbps)
     if reference is None:
@@ -153,7 +192,38 @@ def _week(scenario: Scenario, runs: Sequence[RunMetrics]) -> tuple[Markup, str]:
     return Markup(svg), caption  # noqa: S704 - built from numbers and escaped labels
 
 
-def _charts(runs: Sequence[RunMetrics]) -> tuple[Markup, Markup]:
+def _watch(db: Database, scenario: Scenario) -> WatchView | None:
+    found = watch.seen(db, scenario.id).availability()
+    if found is None:
+        return None
+    longest = sorted(found.falls, key=lambda f: -f.seconds)[:MOST_FALLS]
+    return WatchView(
+        watch.percent_text(found.isp_pct),
+        textfmt.span(found.watched_s),
+        watch.falls_text(len(found.falls)) if found.falls else "nenhuma queda",
+        watch.split_text(found) if found.falls else "",
+        [
+            (
+                textfmt.when(f.start.astimezone(), year=True),
+                textfmt.seconds(f.seconds),
+                tr(watch.PLACE_NAME[f.outage.place]),
+            )
+            for f in longest
+        ],
+    )
+
+
+def _services(runs: Sequence[RunMetrics]) -> list[tuple[str, float]]:
+    known: dict[str, list[float]] = {}
+    for m in runs:
+        for name, ms in m.services:
+            if ms is not None:
+                known.setdefault(name, []).append(ms)
+    return [(name, statistics.median(values)) for name, values in known.items()]
+
+
+def _charts(runs: Sequence[RunMetrics], events: Sequence[Milestone] = ()) -> tuple[Markup, Markup]:
+    marks = [(moment(e), e.title) for e in reversed(events)]
     down = tuple((m.local_time, v) for m in runs if (v := m.download_mbps) is not None)
     up = tuple((m.local_time, v) for m in runs if (v := m.upload_mbps) is not None)
     latency = tuple((m.local_time, v) for m in runs if (v := m.latency_ms) is not None)
@@ -165,6 +235,7 @@ def _charts(runs: Sequence[RunMetrics]) -> tuple[Markup, Markup]:
         ],
         "Mbps",
         title="Download e upload ao longo do tempo",
+        marks=marks,
     )
     lat = charts.timeline(
         [
@@ -173,6 +244,7 @@ def _charts(runs: Sequence[RunMetrics]) -> tuple[Markup, Markup]:
         ],
         "ms",
         title="Latência ao longo do tempo",
+        marks=marks,
     )
     return Markup(speed), Markup(lat)  # noqa: S704 - built from numbers and escaped labels
 
@@ -183,13 +255,16 @@ def _nat(items: Sequence[Measured]) -> str | None:
 
 
 def section(
-    scenario: Scenario, items: Sequence[Measured], connection: str | None = None
+    scenario: Scenario,
+    items: Sequence[Measured],
+    connection: str | None = None,
+    events: Sequence[Milestone] = (),
 ) -> ScenarioSection:
     runs = sorted((m.metrics for m in items), key=lambda m: m.started_at)
     thresholds = builtin_thresholds()
     nat = _nat(items)
     week, caption = _week(scenario, runs)
-    speed, latency = _charts(runs)
+    speed, latency = _charts(runs, events)
     flag_counts = Counter(f for m in runs for f in m.flags if f != run_flags.LEGACY_IMPORT)
     outages = [
         (textfmt.when(m.local_time, year=True), textfmt.seconds(m.outage_s))
@@ -214,6 +289,9 @@ def section(
         months=anatel.monthly(runs, scenario.plan_down_mbps),
         flags=[(run_flags.describe(f).rstrip("."), n) for f, n in flag_counts.most_common()],
         outages=outages,
+        micro=_micro(runs),
+        services=_services(runs),
+        events=[(when_text(e), e.title, e.notes) for e in events],
         approximate=any(m.approximate for m in runs),
         statuses=dict(Counter(str(m.run.status) for m in items)),
     )
@@ -276,13 +354,19 @@ def build(
     title: str = "Qualidade da internet",
     generated_at: datetime | None = None,
 ) -> str:
-    sections = []
+    sections: list[ScenarioSection] = []
     everything: list[list[RunMetrics]] = []
     for side in (side for scenario in scenarios for side in sides(db, scenario, lan=True)):
         # Tests against a partner computer say nothing about the internet: only the comparison
         # takes them.
         internet = [m for m in side.items if m.run.profile is not Profile.LAN]
-        found = section(side.scenario, internet, side.connection)
+        first_of_it = not any(s.scenario.id == side.scenario.id for s in sections)
+        events = db.milestones.list(side.scenario.id)
+        found = section(side.scenario, internet, side.connection, events)
+        if first_of_it:  # the watch looks at the home, whatever the connection
+            found.watch = _watch(db, side.scenario)
+        else:
+            found.events = []
         by_room = room_sides(internet)
         found.rooms = by_room if any(r.room for r in by_room) else []
         sections.append(found)

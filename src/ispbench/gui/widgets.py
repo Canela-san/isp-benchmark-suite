@@ -6,8 +6,9 @@ from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import Any
 
-from PySide6.QtCore import QObject, QPoint, QPointF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QLocale, QObject, QPoint, QPointF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
+    QColor,
     QFocusEvent,
     QFont,
     QPainter,
@@ -15,6 +16,7 @@ from PySide6.QtGui import (
     QPalette,
     QPen,
     QResizeEvent,
+    QTextCharFormat,
     QWheelEvent,
 )
 from PySide6.QtWidgets import (
@@ -22,7 +24,9 @@ from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QBoxLayout,
     QButtonGroup,
+    QCalendarWidget,
     QComboBox,
+    QDateTimeEdit,
     QDoubleSpinBox,
     QFrame,
     QGridLayout,
@@ -50,7 +54,7 @@ from ispbench import textfmt
 from ispbench.analysis.verdicts import Level
 from ispbench.gui import icons
 from ispbench.gui.theme import LEVEL_SYMBOLS, Tokens, level_color
-from ispbench.i18n import N_, tr
+from ispbench.i18n import N_, language, tr
 
 CONTENT_WIDTH = 1080
 CARD_MARGINS = 46
@@ -173,13 +177,57 @@ class Combo(QComboBox):
             option.currentText, Qt.TextElideMode.ElideRight, field.width() - 4
         )
         painter.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option)
-        pen = QPen(option.palette.color(QPalette.ColorRole.ButtonText), 1.6)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(pen)
-        x, y = self.width() - 17.0, self.height() / 2
-        painter.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
+        painter.end()
+        _draw_chevron(self, option.palette.color(QPalette.ColorRole.ButtonText))
+
+
+def _draw_chevron(widget: QWidget, color: QColor) -> None:
+    """The arrow of something that opens, at its right end."""
+    painter = QPainter(widget)
+    pen = QPen(color, 1.6)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(pen)
+    x, y = widget.width() - 17.0, widget.height() / 2
+    painter.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
+    painter.end()
+
+
+class DateBox(QDateTimeEdit):
+    """A date and a time, to type or to pick in a calendar in the app's colors and language."""
+
+    def __init__(self, tokens: Tokens) -> None:
+        super().__init__()
+        code = language()
+        self.setLocale(QLocale(code))
+        self.setDisplayFormat("dd/MM/yyyy  HH:mm" if code == "pt_BR" else "MMM d, yyyy  HH:mm")
+        self.setCalendarPopup(True)
+        self.setMinimumWidth(220)
+        calendar = QCalendarWidget(self)
+        calendar.setLocale(QLocale(code))
+        calendar.setHorizontalHeaderFormat(
+            QCalendarWidget.HorizontalHeaderFormat.SingleLetterDayNames
+        )
+        calendar.setVerticalHeaderFormat(QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
+        plain, muted = QTextCharFormat(), QTextCharFormat()
+        plain.setForeground(QColor(tokens.text))
+        muted.setForeground(QColor(tokens.text_muted))
+        for day in Qt.DayOfWeek:  # Qt paints the weekend red, which here means a problem
+            calendar.setWeekdayTextFormat(day, plain)
+        calendar.setHeaderTextFormat(muted)
+        for name, icon_name in (("prev", "chevron-left"), ("next", "chevron-right")):
+            arrow = calendar.findChild(QToolButton, f"qt_calendar_{name}month")
+            if arrow is not None:
+                arrow.setIcon(icons.icon(icon_name, tokens.text, 18))
+        self.setCalendarWidget(calendar)
+
+    def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802 - Qt
+        event.ignore()
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 - Qt
+        super().paintEvent(event)
+        _draw_chevron(self, self.palette().color(QPalette.ColorRole.Text))
 
 
 class NameCombo(Combo):

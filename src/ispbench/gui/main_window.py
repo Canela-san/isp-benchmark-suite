@@ -134,6 +134,7 @@ class MainWindow(QMainWindow):
         self.scenarios = ScenariosPage(self.ctx)
         self.history = HistoryPage(self.ctx)
         self.history.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
+        self.history.compare_event.connect(self._compare_event)
         self.compare = ComparePage(self.ctx)
         self.lan = LanPage(self.ctx)
         self.lan.compare_requested.connect(self._compare_pair)
@@ -342,6 +343,10 @@ class MainWindow(QMainWindow):
                     refresh()
             else:
                 self._dirty.add(key)
+
+    def _compare_event(self, event_id: str) -> None:
+        self.show_screen("compare")
+        self.compare.choose_event(event_id)
 
     # --- measuring ------------------------------------------------------------------------------
 

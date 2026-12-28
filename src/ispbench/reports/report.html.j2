@@ -219,8 +219,40 @@ footer dd { margin: 0; }
     <div class="note">{% for line in anatel_disclaimers %}<p>{{ line }}</p>{% endfor %}</div>
     {% endif %}
 
+    {% if s.micro %}
+    <h3>Microcortes</h3>
+    <p>{{ s.micro }}</p>
+    {% endif %}
+
+    {% if s.services %}
+    <h3>Serviços</h3>
+    <table>
+      <thead><tr><th>Serviço</th><th class="num">Tempo para atender</th></tr></thead>
+      <tbody>{% for name, ms in s.services %}<tr><td>{{ name }}</td><td class="num">{{ ms|ms }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% endif %}
+
+    {% if s.watch %}
+    <h3>Vigia de quedas</h3>
+    <p>A operadora esteve no ar {{ s.watch.isp_pct }} do tempo, em {{ s.watch.watched }} de vigia: {{ s.watch.falls }}{% if s.watch.split %} ({{ s.watch.split }}){% endif %}.</p>
+    {% if s.watch.longest %}
+    <table>
+      <thead><tr><th>Quando</th><th class="num">Duração</th><th>Onde</th></tr></thead>
+      <tbody>{% for when, duration, where in s.watch.longest %}<tr><td>{{ when }}</td><td class="num">{{ duration }}</td><td>{{ where }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% endif %}
+    {% endif %}
+
+    {% if s.events %}
+    <h3>Eventos</h3>
+    <table>
+      <thead><tr><th>Quando</th><th>O que aconteceu</th></tr></thead>
+      <tbody>{% for when, title, notes in s.events %}<tr><td>{{ when }}</td><td>{{ title }}{% if notes %}<br><span class="fine">{{ notes }}</span>{% endif %}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% endif %}
+
     {% if s.outages %}
-    <h3>Quedas</h3>
+    <h3>Quedas durante as medições</h3>
     <table>
       <thead><tr><th>Medição</th><th class="num">Tempo sem resposta</th></tr></thead>
       <tbody>{% for when, duration in s.outages %}<tr><td>{{ when }}</td><td class="num">{{ duration }}</td></tr>{% endfor %}</tbody>
@@ -295,6 +327,7 @@ footer dd { margin: 0; }
     <dt>Jitter</dt><dd>Média da diferença entre respostas seguidas: o quanto a latência varia de um pacote para o outro.</dd>
     <dt>Perda</dt><dd>Sondas sem resposta em 2 s. Uma sonda perdida nunca conta como 0 ms.</dd>
     <dt>Bufferbloat</dt><dd>Quanto a latência sobe enquanto a conexão está ocupada baixando ou enviando. Nota A abaixo de 5 ms, B abaixo de 30, C abaixo de 60, D abaixo de 200, F acima.</dd>
+    <dt>Microcortes</dt><dd>Momentos de um décimo de segundo ou mais em que nada chega, procurados com 25 pacotes por segundo. Travam chamadas e jogos.</dd>
     <dt>Veredictos</dt><dd>Quatro pontos: ótimo; três: bom; dois: regular; um: ruim. Cada veredicto diz qual critério decidiu.</dd>
   </dl>
   <p>Metodologia versão {{ method_version }}. Descrição completa: canela-san.github.io/isp-benchmark-suite/metodologia/. ISP Bench é software livre (licença MIT).</p>

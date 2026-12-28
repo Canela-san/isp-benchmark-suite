@@ -10,12 +10,13 @@ from functools import partial
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
-from ispbench import textfmt
+from ispbench import events, textfmt
 from ispbench.analysis.compare import LAN_METRICS, MIN_DAYS, Comparison, Outcome, compare
 from ispbench.domain import Medium, Scenario
 from ispbench.environment import Trait
 from ispbench.gui import charts, dialogs, reports
 from ispbench.gui.context import AppContext
+from ispbench.gui.events import note as note_event
 from ispbench.gui.theme import SCENARIO_COLORS, scenario_color
 from ispbench.gui.widgets import (
     Card,
@@ -58,6 +59,7 @@ HELP_OF = {
 }
 
 
+EVENT = "event"
 BY = (
     (None, N_("Cenários")),
     (Trait.COMPUTER, N_("Computadores")),
@@ -65,6 +67,7 @@ BY = (
     (Trait.CONNECTION, N_("Conexões")),
     (Trait.NETWORK, N_("Redes")),
     (Trait.ROOM, N_("Cômodos")),
+    (EVENT, N_("Antes e depois de um evento")),
 )
 ONLY_ONE = {
     Trait.COMPUTER: N_(
@@ -117,6 +120,7 @@ class ComparePage(Page):
         self.by.setAccessibleName(tr("O que comparar"))
         for trait, text in BY:
             self.by.addItem(tr(text), None if trait is None else str(trait))
+        self._splits: dict[str, events.Split] = {}
         self.within = NameCombo()
         self.within.setAccessibleName(tr("Medições de qual cenário"))
         self.a = NameCombo()
@@ -136,7 +140,15 @@ class ComparePage(Page):
     @property
     def trait(self) -> Trait | None:
         value = self.by.currentData()
-        return None if value is None else Trait(value)
+        return None if value in (None, EVENT) else Trait(value)
+
+    @property
+    def _by_event(self) -> bool:
+        return bool(self.by.currentData() == EVENT)
+
+    @property
+    def _by_scenario(self) -> bool:
+        return self.by.currentData() is None
 
     def refresh(self) -> None:
         kept = (self.by, self.within, self.a, self.b, self.medium)
@@ -145,7 +157,7 @@ class ComparePage(Page):
         self.clear()
         t = self.ctx.tokens
         actions = []
-        if self.trait is None:
+        if self._by_scenario:
             actions.append(
                 button(
                     tr("Gerar relatório"), icon_name="file-text", tokens=t, on_click=self._report
@@ -163,8 +175,8 @@ class ComparePage(Page):
         )
         self._fill_within()
         choice = row(label(tr("Comparar"), "label", wrap=False), self.by, spacing=10)
-        if self.trait is not None:
-            choice.addWidget(label(tr("em"), "label", wrap=False))
+        if not self._by_scenario and self.within.count():
+            choice.addWidget(label(tr("de") if self._by_event else tr("em"), "label", wrap=False))
             choice.addWidget(self.within)
         choice.addStretch(1)
         choice.addWidget(self.medium)
@@ -191,7 +203,13 @@ class ComparePage(Page):
         sides = row(label("A", "label"), self.a, label("B", "label"), self.b, spacing=10)
         sides.setStretch(1, 1)  # names with the scenario and the connection are long
         sides.setStretch(3, 1)
-        self.add(sides)
+        if self._by_event:
+            holder = QWidget()  # there are only two, and always in this order
+            holder.setLayout(sides)
+            holder.hide()
+            self.add(holder)
+        else:
+            self.add(sides)
         self.results = QWidget()
         self.results_layout = QHBoxLayout(self.results)
         self.add(self.results)
@@ -222,16 +240,64 @@ class ComparePage(Page):
         chosen = self.within.currentData()
         self.within.blockSignals(True)
         self.within.clear()
+        if self._by_event:
+            self._fill_events()
+            self.within.setCurrentIndex(max(0, self.within.findData(chosen)))
+            self.within.blockSignals(False)
+            return
         self.within.addItem(tr("Todos os cenários"), None)
         for scenario in self.ctx.db.scenarios.list():
             self.within.addItem(scenario.title, scenario.id)
         self.within.setCurrentIndex(max(0, self.within.findData(chosen)))
         self.within.blockSignals(False)
 
+    def _fill_events(self) -> None:
+        """Each event in each scenario it matters to: the newest first."""
+        db = self.ctx.db
+        scenarios = db.scenarios.list()
+        runs = {s.id: measured(db, scenario_id=s.id, medium=self._only) for s in scenarios}
+        self._splits = {}
+        for event in db.milestones.list():
+            for scenario in scenarios:
+                if event.scenario_id not in (None, scenario.id) or not runs[scenario.id]:
+                    continue
+                found = events.split(event, scenario, runs[scenario.id])
+                self._splits[found.key] = found
+                name = f"{event.title} · {events.when_text(event)}"
+                if len(scenarios) > 1:
+                    name += f" · {scenario.title}"
+                self.within.addItem(name, found.key)
+
+    def _event_sides(self) -> list[Side]:
+        found = self._splits.get(str(self.within.currentData()))
+        if found is None or not found.before or not found.after:
+            return []
+        day = textfmt.day(events.moment(found.event).date())
+        first, second = scenario_color(None, 0), scenario_color(None, 1)
+        return [
+            Side("before", tr("Antes de {day}").format(day=day), first, list(found.before)),
+            Side("after", tr("Depois de {day}").format(day=day), second, list(found.after)),
+        ]
+
+    def choose_event(self, event_id: str) -> None:
+        self.by.setCurrentIndex(self.by.findData(EVENT))
+        self.refresh()
+        mine = [
+            i
+            for i in range(self.within.count())
+            if str(self.within.itemData(i)).split("|")[0] == event_id
+        ]
+        # Of an event of every scenario, first the one with runs on both sides.
+        whole = [i for i in mine if (s := self._splits[self.within.itemData(i)]).before and s.after]
+        if mine:
+            self.within.setCurrentIndex((whole or mine)[0])
+
     def _found_sides(self) -> list[Side]:
         """What there is to compare: the scenarios, or the runs gathered by what they share."""
         db, trait, only = self.ctx.db, self.trait, self._only
         self.medium.select(self.ctx.config.medium(None))
+        if self._by_event:
+            return self._event_sides()
         if trait is None:
             every = [
                 side
@@ -270,7 +336,38 @@ class ComparePage(Page):
             for index, (key, (name, runs)) in enumerate(ordered)
         ]
 
+    def _event_waits(self) -> Card:
+        """No event yet, or one with runs on only one side."""
+        t = self.ctx.tokens
+        found = self._splits.get(str(self.within.currentData()))
+        if found is None:
+            return empty_state(
+                "flag",
+                tr("Nenhum evento anotado ainda"),
+                tr(
+                    "Trocou o roteador, mudou de plano ou o técnico veio? Anote quando foi, e aqui "
+                    "você vê se a internet melhorou."
+                ),
+                t,
+                button(
+                    tr("Anotar um evento"), "primary", on_click=lambda: note_event(self.ctx, self)
+                ),
+            )
+        text = (
+            tr("Ainda não há medições depois de {when}. Meça por alguns dias e volte aqui.")
+            if found.before
+            else tr("Não há medições de antes de {when}, então não há com o que comparar.")
+        )
+        return empty_state(
+            "flag",
+            tr("Falta um dos lados"),
+            text.format(when=events.when_text(found.event)),
+            t,
+        )
+
     def _too_few(self) -> Card:
+        if self._by_event:
+            return self._event_waits()
         t, trait = self.ctx.tokens, self.trait
         if self._only is not None:
             return empty_state(
@@ -417,7 +514,7 @@ class ComparePage(Page):
         line.setStretch(0, 1)
         everything = [
             side.runs
-            if self.trait is not None
+            if not self._by_scenario
             else measured(self.ctx.db, scenario_id=side.scenario_id)
             for side in (a, b)
         ]
