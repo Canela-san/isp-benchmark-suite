@@ -43,6 +43,7 @@ class AppContext(QObject):
         super().__init__()
         self.tokens = tokens
         self.config = settings
+        self._config_at = self._config_time()
         self.db_path = db_path
         self.db = Database.open(db_path)
         # A demo or a test measures a simulated network instead of the real one.
@@ -107,7 +108,11 @@ class AppContext(QObject):
             self._tidying = None
         if self.measuring():
             return  # our own run writes at the end, and the window refreshes then
-        if self._data_version() != self._seen:
+        chosen_at = self._config_time()
+        config_changed = chosen_at is not None and chosen_at != self._config_at
+        if config_changed:
+            self.config, self._config_at = config_module.load(), chosen_at
+        if config_changed or self._data_version() != self._seen:
             self.data_changed.emit()
 
     def go_back_to(self, copy: Path) -> None:
@@ -120,6 +125,15 @@ class AppContext(QObject):
     def save_config(self, settings: config_module.Config) -> None:
         self.config = settings
         config_module.save(settings)
+        self._config_at = self._config_time()
+
+    @staticmethod
+    def _config_time() -> int | None:
+        """When the choices were last written, by this window or by the command line."""
+        try:
+            return config_module.config_path().stat().st_mtime_ns
+        except OSError:
+            return None
 
     @property
     def may_ask_isp(self) -> bool:

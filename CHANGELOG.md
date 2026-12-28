@@ -12,6 +12,10 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 - **Tudo, Só cabo ou Só Wi-Fi:** com os dois no mesmo cenário, o Início, o Histórico e a comparação mostram só o que foi medido pelo meio escolhido, e o app lembra a escolha. A comparação avisa quando um lado é de cabo e o outro de Wi-Fi. Na linha de comando: `--connection cabo` e `--connection wifi`.
 - O Histórico ganhou a coluna Conexão.
 - **Quem era o limite:** o resultado diz quando a velocidade parou na porta de rede do computador ou no Wi-Fi, e não na operadora, e quanto do plano contratado chegou.
+- **Editar uma campanha** sem recriar: horários, duração, título, cômodo e testes de velocidade. O que ela já mediu continua dela, e uma campanha terminada volta a andar se ganhar mais dias. Na linha de comando: `ispbench campaign edit`.
+- **Pausar todas as campanhas** por 1 hora, por 3 horas, até amanhã ou até você voltar. Elas retomam sozinhas. Na linha de comando: `ispbench campaign pause` e `resume`, sem dizer qual.
+- **As campanhas não atrapalham.** O teste de velocidade espera quando este computador está baixando algo ou numa chamada, e não acontece na internet do celular. Em Configurações dá para escolher um horário sem testes, um limite de internet por mês e o que fazer na bateria. Quando uma regra segura o teste, a latência, a perda e o DNS são medidos do mesmo jeito, e o resultado diz o motivo. Na linha de comando: `ispbench campaign rules`.
+- **Quanto os testes gastaram** de internet no mês, na tela Campanhas.
 - **Cópia de segurança sozinha, uma por semana,** com as quatro últimas guardadas. Em Configurações, "Voltar a uma cópia…" mostra o que cada uma tem e copia o que há agora antes de trocar. Na linha de comando: `ispbench backup`.
 - **O computador não dorme no meio de uma medição.** Fechar a tampa continua funcionando como sempre.
 
@@ -21,6 +25,8 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 - Em `ispbench compare --json`, `median_a` e `median_b` viraram `value_a` e `value_b` (a média das medianas de cada dia), com `days_a`, `days_b` e `days_needed` ao lado.
 - **Tudo abre mais rápido:** os números de cada medição são calculados uma vez e guardados prontos. Um ano de medições a cada 30 minutos abre em 1 segundo; antes levava 14. As sondas de cada medição ficam compactadas e ocupam cerca de um décimo do espaço. As medições antigas são arrumadas em segundo plano na primeira vez que o app abre.
 - O banco passa para a versão 5, com cópia de segurança antes. Os arquivos `.ispbench` das versões anteriores continuam sendo lidos; os novos precisam desta versão.
+- O título sugerido para uma campanha diz a frequência, como "Claro · Casa · a cada hora".
+- O tempo em que uma campanha ficou pausada aparece como pausa, e não como computador desligado.
 - "Ping" e "latência" eram dois nomes para a mesma coisa. Agora é sempre latência.
 - "Apagar" saiu da frente do resultado, no Início, e foi para o menu de três pontos.
 - A janela de nova campanha explica melhor o que acontece com o computador desligado: ele mede uma vez quando volta e segue nos próximos horários.

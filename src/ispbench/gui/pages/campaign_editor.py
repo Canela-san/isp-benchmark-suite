@@ -1,8 +1,11 @@
-"""A new campaign: which scenario, how often and for how long, with what it costs in data."""
+"""A campaign, new or being changed: which scenario, how often and for how long, with what it costs
+in data."""
 
 from __future__ import annotations
 
-from datetime import datetime
+from collections.abc import Sequence
+from datetime import datetime, timedelta
+from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -34,21 +37,34 @@ PROFILE_TEXT = (
 
 
 class CampaignEditor(QDialog):
-    def __init__(self, ctx: AppContext, parent: QWidget, template_id: str = "week") -> None:
+    def __init__(
+        self,
+        ctx: AppContext,
+        parent: QWidget,
+        template_id: str = "week",
+        *,
+        campaign: Campaign | None = None,
+    ) -> None:
         super().__init__(parent)
         self.ctx = ctx
+        self.campaign = campaign
         self.created: Campaign | None = None
-        self.setWindowTitle(tr("Nova campanha"))
+        title = tr("Nova campanha") if campaign is None else tr("Editar campanha")
+        self.setWindowTitle(title)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 22, 24, 18)
         layout.setSpacing(14)
-        layout.addWidget(label(tr("Nova campanha"), "h2"))
+        layout.addWidget(label(title, "h2"))
         layout.addWidget(
             label(
                 tr(
                     "O computador mede sozinho nos horários escolhidos, mesmo com o app fechado. "
                     "Ele precisa estar ligado, sem suspender, e com você conectado à sua conta. Se "
                     "não estiver, mede uma vez quando voltar e segue nos próximos horários."
+                )
+                if campaign is None
+                else tr(
+                    "O que ela já mediu continua dela. Horários novos valem a partir de agora."
                 ),
                 "muted",
             )
@@ -56,7 +72,7 @@ class CampaignEditor(QDialog):
 
         self.templates = QButtonGroup(self)
         choices = grid(2, 10)
-        for index, item in enumerate(plan.TEMPLATES):
+        for index, item in enumerate(plan.TEMPLATES if campaign is None else ()):
             radio = QRadioButton(tr(item.title))
             radio.setProperty("template", item.id)
             radio.setAccessibleDescription(tr(item.detail))
@@ -64,19 +80,27 @@ class CampaignEditor(QDialog):
             choices.addWidget(radio, index // 2, index % 2)
         layout.addLayout(choices)
         self.detail = label("", "muted")
+        self.detail.setVisible(campaign is None)
         layout.addWidget(self.detail)
 
         form = QFormLayout()
         form.setHorizontalSpacing(16)
         form.setVerticalSpacing(10)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+        self.name = QLineEdit(campaign.title if campaign else "")
+        self.name.setAccessibleName(tr("Título"))
+        self.name.setMaxLength(80)
+        form.addRow(tr("Título"), self.name)
         self.scenario = NameCombo()
         self.scenario.setAccessibleName(tr("Cenário"))
         for scenario in ctx.db.scenarios.list():
             self.scenario.addItem(scenario.title, scenario.id)
         active = ctx.active_scenario()
-        if active is not None:
-            self.scenario.setCurrentIndex(max(0, self.scenario.findData(active.id)))
+        chosen = campaign.scenario_id if campaign else active.id if active else None
+        if chosen is not None:
+            self.scenario.setCurrentIndex(max(0, self.scenario.findData(chosen)))
+        # Its measurements are in that scenario: another place is another campaign.
+        self.scenario.setEnabled(campaign is None)
         form.addRow(tr("Cenário"), self.scenario)
         self.room = RoomCombo(ctx)
         self.room.setAccessibleName(tr("Em que cômodo o computador vai ficar"))
@@ -94,7 +118,7 @@ class CampaignEditor(QDialog):
         form.addRow(tr("Horários"), self.times)
         self.length = Combo()
         self.length.setAccessibleName(tr("Duração"))
-        for days in LENGTHS:
+        for days in _lengths(campaign):
             text = tr("Até eu parar") if days is None else _days(days)
             self.length.addItem(text, days)
         form.addRow(tr("Duração"), self.length)
@@ -116,7 +140,9 @@ class CampaignEditor(QDialog):
                 "mostra a diferença."
             )
         )
-        self.every_link.setChecked(len(ctx.connected.now or ()) > 1)
+        self.every_link.setChecked(
+            campaign.every_link if campaign else len(ctx.connected.now or ()) > 1
+        )
         form.addRow(tr("Conexões"), self.every_link)
         self.form = form
         layout.addLayout(form)
@@ -130,7 +156,11 @@ class CampaignEditor(QDialog):
         cost.add(self.limit)
         layout.addWidget(cost)
 
-        self.start = button(tr("Começar a campanha"), "primary", on_click=self._accept)
+        self.start = button(
+            tr("Começar a campanha") if campaign is None else tr("Salvar"),
+            "primary",
+            on_click=self._accept,
+        )
         self.start.setDefault(True)
         self.error = label("", "error")
         layout.addLayout(
@@ -145,6 +175,8 @@ class CampaignEditor(QDialog):
         for option in self.templates.buttons():
             if option.property("template") == template_id:
                 option.setChecked(True)
+        if campaign is not None:
+            self._show(campaign)
         self.resize(560, self.sizeHint().height())
         self._grow()
 
@@ -162,7 +194,15 @@ class CampaignEditor(QDialog):
 
     def _fill_rooms(self, *_: object) -> None:
         scenario = self.ctx.db.scenarios.get(str(self.scenario.currentData()))
-        self.room.fill(scenario, self.ctx.room_of(scenario) if scenario else None)
+        room = self.ctx.room_of(scenario) if scenario else None
+        self.room.fill(scenario, self.campaign.room if self.campaign else room)
+
+    def _show(self, campaign: Campaign) -> None:
+        self.length.setCurrentIndex(max(0, self.length.findData(campaign.days)))
+        self.profile.setCurrentIndex(max(0, self.profile.findData(str(campaign.profile))))
+        self.times.setText(plan.times_text(campaign.times))
+        self._fill_speed(len(campaign.times), campaign.speed_tests_per_day)
+        self._describe()
 
     def _template(self) -> plan.Template:
         checked = self.templates.checkedButton()
@@ -174,7 +214,7 @@ class CampaignEditor(QDialog):
         chosen = self._template()
         self.detail.setText(tr(chosen.detail))
         self.times.setText(plan.times_text(chosen.times))
-        self.length.setCurrentIndex(LENGTHS.index(chosen.days))
+        self.length.setCurrentIndex(max(0, self.length.findData(chosen.days)))
         self._fill_speed(len(chosen.times), chosen.speed_tests_per_day)
         self._describe()
 
@@ -227,15 +267,24 @@ class CampaignEditor(QDialog):
             self.cost.setText("")
             self.limit.setVisible(False)
             return
+        self.name.setPlaceholderText(self._usual_title(scenario, times))
         days = self.length.currentData()
         first = plan.moment(service.first_useful_day(times), times[0])
         now = datetime.now().astimezone()
         today = [m for t in times if (m := plan.moment(now.date(), t)) > now]
         first = today[0] if today else first
         count = trn("{n} medição por dia", "{n} medições por dia", len(times)).format(n=len(times))
-        self.summary.setText(
-            tr("{count}, a partir de {when}.").format(count=count, when=textfmt.soon(first))
-        )
+        text = tr("{count}, a partir de {when}.").format(count=count, when=textfmt.soon(first))
+        if self.campaign is not None and days is not None:
+            last = plan.first_day(self.campaign) + timedelta(days=days - 1)
+            if last < first.date():
+                self.start.setEnabled(False)
+                text = tr("Com esta duração ela já teria terminado: começou em {day}.").format(
+                    day=textfmt.day(plan.first_day(self.campaign))
+                )
+            else:
+                text += " " + tr("Termina em {day}.").format(day=textfmt.day(last))
+        self.summary.setText(text)
         wanted, provider = int(self.speed.currentData() or 0), self.ctx.config.provider
         links = 2 if self._measures_all(scenario) else 1
         use = service.estimate(
@@ -253,6 +302,10 @@ class CampaignEditor(QDialog):
         self.limit.setVisible(limit is not None)
         self._grow()
 
+    @staticmethod
+    def _usual_title(scenario: Scenario, times: Sequence[str]) -> str:
+        return f"{scenario.title} · {plan.often_text(times)}"
+
     def _measures_all(self, scenario: Scenario) -> bool:
         return self.every_link.isChecked() and not scenario.only_one_medium
 
@@ -264,25 +317,34 @@ class CampaignEditor(QDialog):
         times = self._chosen_times()
         if scenario is None or not times:
             return
+        chosen: dict[str, Any] = {
+            "title": self.name.text().strip() or self._usual_title(scenario, times),
+            "times": times,
+            "days": self.length.currentData(),
+            "speed_tests_per_day": int(self.speed.currentData() or 0),
+            "profile": Profile(self.profile.currentData()),
+            "every_link": self._measures_all(scenario),
+            "room": self.room.room,
+            "db_path": ctx.db_path,
+        }
         try:
-            self.created = service.create(
-                ctx.db,
-                ctx.scheduler(),
-                scenario,
-                title=f"{scenario.title} · {tr(self._template().title).lower()}",
-                times=times,
-                days=self.length.currentData(),
-                speed_tests_per_day=int(self.speed.currentData() or 0),
-                profile=Profile(self.profile.currentData()),
-                every_link=self._measures_all(scenario),
-                room=self.room.room,
-                db_path=ctx.db_path,
-            )
+            if self.campaign is None:
+                self.created = service.create(ctx.db, ctx.scheduler(), scenario, **chosen)
+            else:
+                service.edit(ctx.db, ctx.scheduler(), self.campaign, **chosen)
         except SchedulerError as exc:
             dialogs.inform(self, tr("O sistema não aceitou o agendamento"), str(exc), error=True)
             return
         ctx.data_changed.emit()
         self.accept()
+
+
+def _lengths(campaign: Campaign | None) -> list[int | None]:
+    """The usual lengths, and the one the campaign has when it is another."""
+    known = {n for n in LENGTHS if n is not None}
+    if campaign is not None and campaign.days is not None:
+        known.add(campaign.days)
+    return [*sorted(known), None]
 
 
 def _days(days: int) -> str:

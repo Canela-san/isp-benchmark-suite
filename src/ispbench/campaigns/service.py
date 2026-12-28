@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import contextlib
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from ispbench import paths, textfmt
 from ispbench.analysis.metrics import run_metrics
-from ispbench.campaigns import plan
+from ispbench.campaigns import courtesy, plan
+from ispbench.campaigns.courtesy import NoSpeed
 from ispbench.campaigns.plan import Coverage, DataUse, Stage
-from ispbench.campaigns.schedule import Scheduler
+from ispbench.campaigns.schedule import Scheduler, SchedulerError
+from ispbench.config import BY_HAND, Config
 from ispbench.domain import (
     Campaign,
     CampaignSkip,
@@ -24,7 +28,7 @@ from ispbench.domain import (
     SkipReason,
     new_id,
 )
-from ispbench.domain.clock import format_utc, utc_now
+from ispbench.domain.clock import format_utc, parse_utc, utc_now
 from ispbench.egress import Link, through
 from ispbench.i18n import N_, tr, trn
 from ispbench.netinfo import NetContext
@@ -37,6 +41,8 @@ NETWORK_WAIT_S = 90.0
 QUEUE_WAIT_S = 30 * 60.0
 """One run at a time on the computer: a scheduled one waits in line for this long."""
 SKIPS_BEFORE_NOTICE = 3
+ASKED = (SkipReason.PAUSED, SkipReason.BATTERY)
+"""Skips the person asked for: no notice about them."""
 
 
 def _now() -> datetime:
@@ -48,6 +54,50 @@ def mlab_tests_today(db: Database, now: datetime | None = None) -> int:
     campaign: its limit is of the computer."""
     midnight = (now or _now()).astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
     return db.campaigns.speed_tests_since(format_utc(midnight), "ndt7")
+
+
+def used_this_month(db: Database, now: datetime | None = None) -> float:
+    """Megabytes the speed tests took from the internet this month, by hand or by a campaign."""
+    return db.runs.speed_bytes_since(format_utc(courtesy.month_start(now or _now()))) / 1e6
+
+
+def usage_text(used_mb: float, limit_gb: float = 0.0) -> str:
+    """What the tests took from the internet this month, and how much of the limit it is."""
+    used = textfmt.megabytes(used_mb)
+    if not limit_gb:
+        return tr("Os testes de velocidade usaram {used} de internet neste mês.").format(used=used)
+    text = tr("Os testes de velocidade usaram {used} de internet neste mês, do limite de {limit}.")
+    if used_mb >= limit_gb * 1000:
+        text += " " + tr("Até o mês virar, as campanhas medem só a latência.")
+    return text.format(used=used, limit=f"{textfmt.number(limit_gb, 0)} GB")
+
+
+def why_no_speed(
+    db: Database,
+    config: Config,
+    campaign: Campaign,
+    scenario: Scenario,
+    now: datetime,
+    *,
+    provider: str,
+    links: int,
+    metered: bool | None,
+    on_battery: bool | None,
+) -> NoSpeed | None:
+    """Why the run about to start leaves the speed out, though it was its turn."""
+    if provider == "ndt7" and mlab_tests_today(db, now) >= plan.MLAB_PER_DAY:
+        return NoSpeed.PROVIDER_LIMIT  # another campaign used what M-Lab allows
+    one = estimate(
+        db, scenario, profile=campaign.profile, speed_tests_per_day=1, days=1, provider=provider
+    )
+    return courtesy.why_no_speed(
+        config,
+        now,
+        used_mb=used_this_month(db, now) if config.monthly_limit_gb else 0.0,
+        test_mb=one.per_day_mb * links if one is not None else None,
+        metered=metered,
+        on_battery=on_battery,
+    )
 
 
 # --- creating, pausing, removing ------------------------------------------------------------------
@@ -109,6 +159,39 @@ def first_useful_day(times: Sequence[str], now: datetime | None = None) -> date:
     return today if later else today + timedelta(days=1)
 
 
+def edit(
+    db: Database,
+    scheduler: Scheduler,
+    campaign: Campaign,
+    *,
+    db_path: Path | None = None,
+    now: datetime | None = None,
+    **changes: Any,
+) -> Campaign:
+    """Change a campaign without losing what it measured. With other times, or another length, the
+    plan counts from now on. When the system refuses, everything stays as it was."""
+    moment = now or _now()
+    stamp = format_utc(moment)
+    changed = replace(campaign, **changes, updated_at=stamp)
+    if (changed.times, changed.days) != (campaign.times, campaign.days):
+        changed = replace(changed, changed_at=stamp)
+    if plan.stage(campaign, moment) is Stage.ENDED:
+        changed = replace(changed, active=True)  # made longer, it goes on
+    wanted = plan.stage(changed, moment) in (Stage.WAITING, Stage.RUNNING)
+    # Taken out first: with other times, the system would think the last one was missed and
+    # measure right away.
+    scheduler.remove(campaign.id)
+    if wanted:
+        try:
+            scheduler.install(changed, run_arguments(changed.id, db_path))
+        except SchedulerError:
+            with contextlib.suppress(SchedulerError):
+                scheduler.install(campaign, run_arguments(campaign.id, db_path))
+            raise
+    db.campaigns.update(changed)
+    return changed
+
+
 def pause(db: Database, scheduler: Scheduler, campaign: Campaign) -> Campaign:
     scheduler.remove(campaign.id)
     return _set_active(db, campaign, active=False)
@@ -118,7 +201,29 @@ def resume(
     db: Database, scheduler: Scheduler, campaign: Campaign, *, db_path: Path | None = None
 ) -> Campaign:
     scheduler.install(campaign, run_arguments(campaign.id, db_path))
+    for skip in _while_paused(campaign, _now()):
+        db.campaigns.add_skip(skip)
     return _set_active(db, campaign, active=True)
+
+
+def _while_paused(campaign: Campaign, now: datetime) -> list[CampaignSkip]:
+    """The moments that passed since the person paused this campaign: they were not missed."""
+    if campaign.active:
+        return []
+    since = parse_utc(campaign.updated_at)
+    day, last = since.astimezone().date(), plan.last_day(campaign)
+    found = []
+    while day <= now.astimezone().date() and (last is None or day <= last):
+        for at in campaign.times:
+            moment = plan.moment(day, at)
+            if since < moment <= now:
+                found.append(
+                    CampaignSkip(
+                        campaign_id=campaign.id, at=format_utc(moment), reason=SkipReason.PAUSED
+                    )
+                )
+        day += timedelta(days=1)
+    return found
 
 
 def _set_active(db: Database, campaign: Campaign, *, active: bool) -> Campaign:
@@ -181,11 +286,24 @@ def info(db: Database, campaign: Campaign, now: datetime | None = None) -> Campa
     scenario = db.scenarios.get(campaign.scenario_id)
     assert scenario is not None  # noqa: S101 - a foreign key guarantees it
     found = plan.coverage(
-        campaign, db.campaigns.runs(campaign.id), db.campaigns.skips(campaign.id), moment
+        campaign,
+        db.campaigns.runs(campaign.id),
+        [*db.campaigns.skips(campaign.id), *_while_paused(campaign, moment)],
+        moment,
     )
     return CampaignInfo(
         campaign, scenario, plan.stage(campaign, moment), found, plan.next_run(campaign, moment)
     )
+
+
+def next_time(campaign: Campaign, config: Config, now: datetime | None = None) -> datetime | None:
+    """The next measurement, counting with the pause of all of them."""
+    moment = now or _now()
+    if courtesy.paused(config, moment):
+        if config.paused_until == BY_HAND:
+            return None
+        moment = parse_utc(config.paused_until).astimezone(moment.astimezone().tzinfo)
+    return plan.next_run(campaign, moment)
 
 
 STAGE_TEXT = {
@@ -335,9 +453,11 @@ def record_skip(db: Database, campaign: Campaign, reason: SkipReason) -> Message
     db.campaigns.add_skip(
         CampaignSkip(campaign_id=campaign.id, at=format_utc(_now()), reason=reason)
     )
+    if reason in ASKED:
+        return None
     runs = db.campaigns.runs(campaign.id)
     last_run = runs[-1][1] if runs else ""
-    row = [s for s in db.campaigns.skips(campaign.id) if s.at > last_run]
+    row = [s for s in db.campaigns.skips(campaign.id) if s.at > last_run and s.reason not in ASKED]
     if len(row) != SKIPS_BEFORE_NOTICE:
         return None
     return Message(

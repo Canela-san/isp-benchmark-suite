@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 
 from ispbench import labels, textfmt
 from ispbench.analysis.verdicts import Verdict
-from ispbench.campaigns import plan, service
+from ispbench.campaigns import courtesy, plan, service
 from ispbench.campaigns.plan import Stage
 from ispbench.domain import Medium, Profile, Scenario
 from ispbench.environment import signal_word
@@ -800,8 +800,11 @@ class HomePage(Page):
         if running:
             item = service.info(self.ctx.db, running[0], now)
             text = service.progress_text(item)
-            if item.next_at is not None:
-                text += " · " + tr("próxima {when}").format(when=textfmt.soon(item.next_at))
+            config = self.ctx.config
+            if (pause := courtesy.pause_text(config, now)) is not None:
+                text += " · " + pause.lower()
+            elif (following := service.next_time(item.campaign, config, now)) is not None:
+                text += " · " + tr("próxima {when}").format(when=textfmt.soon(following))
             card = Card(margins=(20, 14, 20, 16))
             see = link(tr("Ver a campanha"), self.open_campaigns.emit)
             card.add(row(label(tr("Medindo sozinho"), "h3"), None, see))

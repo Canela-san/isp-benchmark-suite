@@ -55,6 +55,10 @@ class SimConfig:
     download_mbps: float = 300.0
     upload_mbps: float = 30.0
     background_mbps: float = 0.0
+    background_until_s: float | None = None
+    """When the other traffic stops, after the network was made; ``None`` for never."""
+    metered: bool = False
+    on_battery: bool = False
     outages: tuple[tuple[float, float], ...] = ()
     """``(start_s, end_s)`` after the first probe, when nothing past the router answers."""
     medium: Medium = Medium.WIFI
@@ -190,6 +194,9 @@ PRESETS: dict[str, Callable[[], SimConfig]] = {
     ),
     "bufferbloat": lambda: SimConfig(bufferbloat_ms=190.0),
     "background": lambda: SimConfig(bufferbloat_ms=3.0, background_mbps=60.0),
+    "phone": lambda: SimConfig(
+        bufferbloat_ms=60.0, download_mbps=42.0, upload_mbps=12.0, metered=True, on_battery=True
+    ),
     "slow-cable": lambda: SimConfig(
         medium=Medium.ETHERNET, link_mbps=100.0, download_mbps=94.0, bufferbloat_ms=3.0
     ),
@@ -218,7 +225,7 @@ class SimNetwork:
         self._loading = 0
         self._counts: dict[tuple[str, str], int] = defaultdict(int)
         self._bytes = 0
-        self._bytes_t = time.perf_counter()
+        self._born = self._bytes_t = time.perf_counter()
 
     @property
     def config(self) -> SimConfig:
@@ -360,7 +367,7 @@ class SimNetwork:
             wifi=config.wifi if config.medium is Medium.WIFI else None,
             adapter=config.adapter,
             dns_servers=config.dns_servers,
-            on_battery=False,
+            on_battery=config.on_battery,
         )
 
     def computer(self) -> tuple[Computer, Moment]:
@@ -389,7 +396,10 @@ class SimNetwork:
         if interface is None:
             return None
         now = time.perf_counter()
-        self._bytes += round(self.config.background_mbps * 1e6 / 8 * (now - self._bytes_t))
+        until = self.config.background_until_s
+        busy_until = now if until is None else min(now, self._born + until)
+        busy_s = max(0.0, busy_until - self._bytes_t)
+        self._bytes += round(self.config.background_mbps * 1e6 / 8 * busy_s)
         self._bytes_t = now
         return self._bytes
 
@@ -416,6 +426,7 @@ class SimNetwork:
             cpu_time=self.cpu_time,
             interface_errors=lambda _: 0,
             wifi_signal=self.wifi_signal,
+            metered=lambda _: self.config.metered,
             links=self.links,
         )
 

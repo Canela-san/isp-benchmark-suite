@@ -30,6 +30,7 @@ __all__ = [
     "interface_bytes",
     "links",
     "look_around",
+    "metered",
     "neighbor_mac",
     "wifi_signal",
 ]
@@ -194,6 +195,25 @@ def wifi_signal(context: NetContext) -> float | None:
         from ispbench.netinfo.linux import signal_linux
 
         return signal_linux(context.interface)
+    else:
+        return None
+
+
+def metered(context: NetContext) -> bool | None:
+    """Whether the connection has a data limit, like the one of a phone: what the system was told,
+    or guesses. ``None`` when it does not say."""
+    if context.iface_kind is Medium.CELLULAR:
+        return True
+    if context.interface is None:
+        return None
+    if sys.platform == "win32":
+        from ispbench.netinfo.windows import metered_windows
+
+        return metered_windows()
+    elif sys.platform == "linux":
+        from ispbench.netinfo.linux import metered_linux
+
+        return metered_linux(context.interface)
     else:
         return None
 

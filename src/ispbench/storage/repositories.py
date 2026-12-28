@@ -690,6 +690,16 @@ class RunRepository:
             if cursor.rowcount != 1:
                 raise KeyError(run_id)
 
+    def speed_bytes_since(self, since: str) -> int:
+        """What the speed tests took from the internet from ``since`` on, thrown away or not.
+        Between two computers of the house nothing leaves it."""
+        row = self._conn.execute(
+            "SELECT coalesce(sum(t.bytes), 0) FROM throughput_test t JOIN run r ON r.id = t.run_id "
+            "WHERE r.started_at >= ? AND t.kind = 'internet'",
+            (since,),
+        ).fetchone()
+        return int(row[0])
+
     def count(self, scenario_id: str | None = None) -> int:
         if scenario_id is None:
             row = self._conn.execute("SELECT count(*) FROM run WHERE deleted_at IS NULL").fetchone()

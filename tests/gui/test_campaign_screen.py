@@ -10,9 +10,17 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QPointF, Qt, QTimer
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QLabel,
+    QPushButton,
+    QToolButton,
+)
 from pytestqt.qtbot import QtBot
 
+from ispbench import config as config_module
 from ispbench.campaigns import plan, service
 from ispbench.campaigns.schedule import MemoryScheduler, SchedulerError
 from ispbench.domain import Campaign, Scenario
@@ -201,3 +209,88 @@ def test_erasing_takes_the_timers_too(
     actions[erase]()
     assert scheduler.tasks == {}
     assert ctx.db.campaigns.list() == []
+
+
+# --- all of them together -------------------------------------------------------------------------
+
+
+def test_pause_everything_for_a_while(
+    window: MainWindow, ctx: AppContext, campaign: Campaign, qtbot: QtBot
+) -> None:
+    window.show_screen("campaigns")
+    [menu] = [
+        b.menu() for b in window.campaigns.findChildren(QToolButton) if b.text() == "Pausar todas"
+    ]
+    assert menu is not None
+    assert [a.text() for a in menu.actions()] == [
+        "Por 1 hora", "Por 3 horas", "Até amanhã", "Até eu voltar",
+    ]  # fmt: skip
+    menu.actions()[-1].trigger()
+    assert config_module.load().paused_until == config_module.BY_HAND  # what the timer reads
+    texts = [w.text() for w in window.campaigns.findChildren(QLabel)]
+    assert "Pausadas até você voltar" in texts
+    assert not any("próxima" in t for t in texts)
+    window.show_screen("home")
+    assert any("pausadas até você voltar" in w.text() for w in window.home.findChildren(QLabel))
+    window.show_screen("campaigns")
+    press(window, "Voltar a medir")
+    assert ctx.config.paused_until == ""
+    assert any("próxima" in w.text() for w in window.campaigns.findChildren(QLabel))
+
+
+def test_change_a_campaign_and_keep_what_it_measured(
+    window: MainWindow, ctx: AppContext, scheduler: MemoryScheduler, campaign: Campaign,
+    qtbot: QtBot,
+) -> None:  # fmt: skip
+    editor = CampaignEditor(ctx, window, campaign=campaign)
+    qtbot.addWidget(editor)
+    assert editor.name.text() == "Semana do cabo"
+    assert editor.times.text() == "09:00, 15:00, 21:00"
+    assert (editor.length.currentData(), editor.speed.currentData()) == (14, 1)
+    assert not editor.scenario.isEnabled() and "Termina em" in editor.summary.text()
+    editor.length.setCurrentIndex(editor.length.findData(3))
+    assert not editor.start.isEnabled() and "já teria terminado" in editor.summary.text()
+    editor.length.setCurrentIndex(editor.length.findData(30))
+    editor.times.setText("a cada hora")
+    editor.name.setText("")
+    assert editor.name.placeholderText() == "Cabo · a cada hora"
+    editor.start.click()
+    changed = ctx.db.campaigns.get(campaign.id)
+    assert changed is not None
+    assert (len(changed.times), changed.days, changed.title) == (24, 30, "Cabo · a cada hora")
+    assert set(scheduler.tasks) == {campaign.id}
+    assert service.info(ctx.db, changed).coverage.done == 5
+
+
+def test_the_rules_are_in_the_settings(
+    window: MainWindow, ctx: AppContext, campaign: Campaign
+) -> None:
+    window.show_screen("campaigns")
+    [rules] = [b for b in window.campaigns.findChildren(QToolButton) if "Regras" in b.text()]
+    rules.click()
+    page = window.settings
+    assert window.pages.currentWidget() is page
+    choices = {c.accessibleName(): c for c in page.findChildren(QComboBox)}
+    quiet, start = choices["Horário sem teste de velocidade"], choices["Desde"]
+    assert start.isHidden() or not start.parentWidget().isVisibleTo(page)
+    quiet.setCurrentIndex(1)
+    assert start.parentWidget().isVisibleTo(page)
+    start.setCurrentIndex(start.findData("08:30"))
+    limit = choices["Limite de internet por mês"]
+    limit.setCurrentIndex(limit.findData(50.0))
+    choices["Na bateria"].setCurrentIndex(2)
+    [busy] = [b for b in page.findChildren(QCheckBox) if "usando a internet" in b.text()]
+    busy.click()
+    saved = config_module.load()
+    assert (saved.quiet_days, saved.quiet_from, saved.monthly_limit_gb) == ("weekdays", "08:30", 50)
+    assert (saved.battery, saved.wait_when_busy) == ("wait", False)
+
+
+def test_the_window_follows_what_the_command_line_chose(
+    window: MainWindow, ctx: AppContext, campaign: Campaign
+) -> None:
+    window.show_screen("campaigns")
+    config_module.save(ctx.config.with_(paused_until=config_module.BY_HAND))
+    ctx._look_outside()
+    assert ctx.config.paused_until == config_module.BY_HAND
+    assert any("Pausadas" in w.text() for w in window.campaigns.findChildren(QLabel))

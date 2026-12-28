@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from ispbench import config as config_module
 from ispbench.campaigns import plan
 from ispbench.campaigns.schedule import MemoryScheduler
 from ispbench.cli import campaigns as commands
@@ -165,7 +166,7 @@ def test_from_the_command_line(
     assert "08:00, 21:30" in out and len(scheduler.tasks) == 1
     assert "--db" in next(iter(scheduler.tasks.values()))
     assert main(["campaign", "list", "--db", path]) == 0
-    assert main(["campaign", "show", "uma semana", "--db", path]) == 0
+    assert main(["campaign", "show", "2 vezes por dia", "--db", path]) == 0
     assert "21:30" in capsys.readouterr().out
     assert main(["campaign", "pause", "casa", "--db", path]) == 0
     assert scheduler.tasks == {}
@@ -177,3 +178,94 @@ def test_from_the_command_line(
     assert "25h" in capsys.readouterr().err
     assert main([*add[:-2], "--every-link", "--db", path]) == 2  # a scenario about the Wi-Fi only
     assert "--medium any" in " ".join(capsys.readouterr().err.split())
+
+
+# --- without getting in the way -------------------------------------------------------------------
+
+
+def last_run(path: Path) -> tuple[int, object]:
+    """How many speed tests the last run made, and why none when none."""
+    with Database.open(path) as db:
+        bundle = db.runs.bundle(db.runs.select()[0].id)
+        assert bundle is not None
+        assert bundle.latency  # the latency is always measured
+        return len(bundle.throughput), bundle.run.context.get("no_speed")
+
+
+def test_a_busy_network_leaves_the_speed_for_another_time(
+    tmp_path: Path, scheduler: MemoryScheduler, told: list[str]
+) -> None:
+    path = tmp_path / "a.db"
+    campaign = prepare(path)
+    assert fire(campaign, path, "--sim-preset", "background") == 0
+    tests, why = last_run(path)
+    assert tests == 0 and isinstance(why, dict)
+    assert why["reason"] == "busy" and why["mbps"] == pytest.approx(60, rel=0.3)
+
+    config_module.save(config_module.Config(wait_when_busy=False))
+    assert fire(campaign, path, "--sim-preset", "background") == 0
+    assert last_run(path) == (2, None)
+
+
+def test_the_phone_as_a_modem_only_measures_the_latency(
+    tmp_path: Path, scheduler: MemoryScheduler, told: list[str]
+) -> None:
+    path = tmp_path / "a.db"
+    campaign = prepare(path)
+    assert fire(campaign, path, "--sim-preset", "phone") == 0
+    assert last_run(path) == (0, {"reason": "metered"})
+    config_module.save(config_module.Config(speed_on_metered=True))
+    assert fire(campaign, path, "--sim-preset", "phone") == 0
+    assert last_run(path) == (2, None)
+
+
+@pytest.mark.parametrize(
+    ("config", "reason"),
+    [
+        (config_module.Config(paused_until=config_module.BY_HAND), SkipReason.PAUSED),
+        (config_module.Config(battery="wait"), SkipReason.BATTERY),
+    ],
+)
+def test_what_the_person_asked_is_noted_and_not_announced(
+    tmp_path: Path, scheduler: MemoryScheduler, told: list[str], config: config_module.Config,
+    reason: SkipReason,
+) -> None:  # fmt: skip
+    path = tmp_path / "a.db"
+    campaign = prepare(path)
+    scheduler.install(campaign, [])
+    config_module.save(config)
+    for _ in range(4):
+        assert fire(campaign, path, "--sim-preset", "phone") == 0
+    with Database.open(path) as db:
+        assert db.runs.count() == 0
+        assert [s.reason for s in db.campaigns.skips(campaign.id)] == [reason] * 4
+    assert told == []
+    assert set(scheduler.tasks) == {campaign.id}  # it goes on by itself
+
+
+def test_pause_edit_and_rules_from_the_command_line(
+    tmp_path: Path, scheduler: MemoryScheduler, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "a.db"
+    campaign = prepare(path)
+    db = ["--db", str(path)]
+    assert main(["campaign", "pause", "--hours", "2", *db]) == 0
+    assert "pausadas até" in capsys.readouterr().out
+    assert config_module.load().paused_until
+    assert main(["campaign", "pause", "Semana", "--hours", "2", *db]) != 0
+    assert main(["campaign", "resume", *db]) == 0
+    assert config_module.load().paused_until == ""
+
+    assert main(["campaign", "edit", "Semana", "--at", "a cada hora", "--title", "Mais", *db]) == 0
+    with Database.open(path) as opened:
+        changed = opened.campaigns.get(campaign.id)
+        assert changed is not None and len(changed.times) == 24 and changed.title == "Mais"
+    assert set(scheduler.tasks) == {campaign.id}
+
+    rules = ["campaign", "rules"]
+    assert main([*rules, "--month-gb", "50", "--quiet", "9-12", "--weekdays"]) == 0
+    out = capsys.readouterr().out
+    assert "Até 50 GB por mês" in out and "das 09:00 às 12:00, nos dias úteis" in out
+    assert main([*rules, "--quiet", "não", "--month-gb", "0", "--no-wait-when-busy"]) == 0
+    assert "as campanhas medem sempre" in capsys.readouterr().out
+    assert main([*rules, "--quiet", "cedo"]) != 0

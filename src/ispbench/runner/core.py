@@ -73,6 +73,8 @@ LOAD_TARGET = "cloudflare"
 GATEWAY_TCP_PORTS = (80, 443, 53)
 BACKGROUND_SHARE = 0.10
 BACKGROUND_IDLE_MBPS = 5.0
+COURTESY_MBPS = 2.0
+"""A video call takes 2 to 4 Mbps; what a computer does by itself, much less."""
 CPU_LIMIT_PCT = 90.0
 OWN_CORE_LIMIT_PCT = 95.0
 """One core is all this program can use: past this, it is the program that cannot go faster."""
@@ -141,6 +143,7 @@ class Runner:
         campaign_id: str | None = None,
         room: str | None = None,
         spot: tuple[float, float] | None = None,
+        no_speed: str | None = None,
         local_tz: str | None = None,
         sink: EventSink | None = None,
     ) -> None:
@@ -174,7 +177,7 @@ class Runner:
         self._new_names: dict[str, Iterator[str]] = {}
         self._web_plans: list[SeriesPlan] = []
         self._route_addresses: list[tuple[str, str]] = []
-        self._context: dict[str, Any] = {}
+        self._context: dict[str, Any] = {"no_speed": {"reason": no_speed}} if no_speed else {}
         self._background_idle: float | None = None
         self._background_load: list[float] = []
         self._computer: Computer | None = None
@@ -339,7 +342,7 @@ class Runner:
                 await self._phase("speed", self._speed())
             idle = Phase.STABILITY if self.spec.speed_at_end else Phase.IDLE
             await self._phase(str(idle), self._idle(idle))
-            if self.spec.speed_s:
+            if self.spec.speed_s and await self._network_is_free():
                 await self._phase("speed", self._speed())
             if self.spec.dns:
                 await self._phase("dns", self._dns_and_web())
@@ -655,6 +658,40 @@ class Runner:
             self._cpu_idle = now.use_since(cpu)
         if before is not None and after is not None and elapsed > 0:
             self._background_idle = round(max(0, after - before) * 8 / elapsed / 1e6, 3)
+
+    async def _traffic(self) -> float | None:
+        """What this computer is moving through the connection now, in Mbps."""
+        interface = self._ctx_start.interface if self._ctx_start else None
+        before, start = self.kit.interface_bytes(interface), time.perf_counter()
+        await asyncio.sleep(self.spec.look_s)
+        after, elapsed = self.kit.interface_bytes(interface), time.perf_counter() - start
+        if before is None or after is None or elapsed <= 0:
+            return None
+        return max(0, after - before) * 8 / elapsed / 1e6
+
+    async def _network_is_free(self) -> bool:
+        """A scheduled speed test waits for a download or a video call to end. It never goes in
+        silence: how long it waited, or that it gave up, stays with the run."""
+        spec, start = self.spec, time.perf_counter()
+        if spec.patience_s <= 0 or self.kit.speed is None:
+            return True
+        while True:
+            mbps = await self._traffic()
+            waited = time.perf_counter() - start
+            if mbps is None or mbps < COURTESY_MBPS:
+                if waited > spec.look_s * 2:
+                    self._context["speed_waited_s"] = round(waited)
+                return True
+            self._emit("waiting", mbps=round(mbps, 1), waited_s=round(waited))
+            if waited + spec.retry_s + spec.look_s > spec.patience_s:
+                self._flags.add(flags.BACKGROUND_TRAFFIC)
+                self._context["no_speed"] = {
+                    "reason": "busy",
+                    "mbps": round(mbps, 1),
+                    "waited_s": round(waited),
+                }
+                return False
+            await asyncio.sleep(spec.retry_s)
 
     async def _speed(self) -> None:
         provider = self.kit.speed

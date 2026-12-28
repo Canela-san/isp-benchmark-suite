@@ -15,7 +15,7 @@ from rich.table import Table
 
 from ispbench import config as config_module
 from ispbench import textfmt
-from ispbench.campaigns import plan, service
+from ispbench.campaigns import courtesy, plan, service
 from ispbench.campaigns.notify import notify
 from ispbench.campaigns.plan import SlotState, Stage
 from ispbench.campaigns.schedule import Scheduler, SchedulerError, system_scheduler
@@ -35,6 +35,12 @@ class TemplateName(StrEnum):
     HALF_HOUR = "half-hour"
     MONTH = "month"
     PEAK = "peak"
+
+
+class BatteryRule(StrEnum):
+    NORMAL = "normal"
+    LATENCY = "latency"
+    WAIT = "wait"
 
 
 class CampaignProfile(StrEnum):
@@ -76,7 +82,7 @@ QueryArg = Annotated[str, typer.Argument(help="Campanha (ID ou título).")]
 @campaign_app.command("add")
 def campaign_add(
     title: Annotated[
-        str | None, typer.Argument(help="Título (padrão: o do cenário e o do modelo).")
+        str | None, typer.Argument(help="Título (padrão: o do cenário e a frequência).")
     ] = None,
     scenario: Annotated[
         str | None, typer.Option("--scenario", "-s", help="Cenário a medir (ID ou título).")
@@ -140,7 +146,7 @@ def campaign_add(
                 db,
                 scheduler,
                 target,
-                title=title or f"{target.title} · {tr(model.title).lower()}",
+                title=title or f"{target.title} · {plan.often_text(times)}",
                 times=times,
                 days=length,
                 speed_tests_per_day=speed,
@@ -179,6 +185,7 @@ def campaign_list(
     """Lista as campanhas e quanto já foi medido."""
     with Database.open(db_path) as db:
         items = [service.info(db, c) for c in db.campaigns.list()]
+        used_mb = service.used_this_month(db)
     if as_json:
         write_json([_as_dict(item) for item in items])
         return
@@ -197,6 +204,10 @@ def campaign_list(
             textfmt.short_id(item.campaign.id),
         )
     console.print(table)
+    settings = config_module.load()
+    if (text := courtesy.pause_text(settings, datetime.now().astimezone())) is not None:
+        console.print(f"{text}. Para voltar: ispbench campaign resume")
+    console.print(service.usage_text(used_mb, settings.monthly_limit_gb))
 
 
 def _as_dict(item: service.CampaignInfo) -> dict[str, object]:
@@ -247,17 +258,169 @@ def campaign_show(query: QueryArg, db_path: DbOption = None) -> None:
     )
 
 
+OptionalQuery = Annotated[
+    str | None, typer.Argument(help="Campanha (ID ou título). Sem dizer qual, todas.")
+]
+
+
 @campaign_app.command("pause")
-def campaign_pause(query: QueryArg, db_path: DbOption = None) -> None:
-    """Para de medir por enquanto."""
+def campaign_pause(
+    query: OptionalQuery = None,
+    hours: Annotated[
+        float | None,
+        typer.Option("--hours", help="Todas voltam sozinhas depois deste tempo.", min=0.1),
+    ] = None,
+    until_tomorrow: Annotated[
+        bool, typer.Option("--until-tomorrow", help="Todas voltam sozinhas amanhã de manhã.")
+    ] = False,
+    db_path: DbOption = None,
+) -> None:
+    """Para de medir por enquanto: uma campanha, ou todas por um tempo."""
+    if query is not None:
+        if hours is not None or until_tomorrow:
+            raise CliError("--hours e --until-tomorrow valem para todas: não diga a campanha")
+        with Database.open(db_path) as db:
+            chosen = service.pause(db, _scheduler(), _find(db, query))
+        console.print(f"Pausada: “{chosen.title}”. Para continuar: ispbench campaign resume")
+        return
+    now = datetime.now().astimezone()
+    until = config_module.BY_HAND
+    if hours is not None:
+        until = courtesy.for_hours(now, hours)
+    elif until_tomorrow:
+        until = courtesy.until_tomorrow(now)
+    settings = config_module.load().with_(paused_until=until)
+    config_module.save(settings)
+    console.print(f"Campanhas: {(courtesy.pause_text(settings, now) or '').lower()}.")
+    console.print("Para voltar antes: ispbench campaign resume")
+
+
+@campaign_app.command("rules")
+def campaign_rules(
+    month_gb: Annotated[
+        float | None,
+        typer.Option("--month-gb", help="Limite de internet por mês, em GB; 0 tira o limite.",
+                     min=0),
+    ] = None,
+    quiet: Annotated[
+        str | None,
+        typer.Option("--quiet", help='Sem teste de velocidade neste horário: "9:00-12:00"; '
+                     '"não" tira a regra.'),
+    ] = None,
+    weekdays: Annotated[
+        bool | None,
+        typer.Option("--weekdays/--every-day", help="O horário vale só nos dias úteis, ou todos."),
+    ] = None,
+    battery: Annotated[
+        BatteryRule | None,
+        typer.Option("--battery", help="Na bateria: normal, latency (só latência) ou wait."),
+    ] = None,
+    wait_when_busy: Annotated[
+        bool | None,
+        typer.Option("--wait-when-busy/--no-wait-when-busy",
+                     help="Esperar a rede ficar livre antes do teste de velocidade."),
+    ] = None,
+    metered: Annotated[
+        bool | None,
+        typer.Option("--metered/--no-metered",
+                     help="Testar a velocidade também na internet do celular."),
+    ] = None,
+) -> None:  # fmt: skip
+    """Mostra ou muda quando as campanhas esperam, para não atrapalhar."""
+    settings = config_module.load()
+    changes: dict[str, object] = {}
+    if month_gb is not None:
+        changes["monthly_limit_gb"] = month_gb
+    if quiet is not None:
+        if quiet.strip().casefold() in ("não", "nao", "no", "none"):
+            changes["quiet_days"] = "none"
+        else:
+            try:
+                start, end = (plan.parse_times(x)[0] for x in quiet.split("-"))
+            except ValueError, IndexError:
+                raise CliError("informe um intervalo, ex.: --quiet 9:00-12:00") from None
+            changes |= {"quiet_from": start, "quiet_to": end}
+            changes["quiet_days"] = "every" if settings.quiet_days == "none" else (
+                settings.quiet_days
+            )  # fmt: skip
+    if weekdays is not None and changes.get("quiet_days", settings.quiet_days) != "none":
+        changes["quiet_days"] = "weekdays" if weekdays else "every"
+    if battery is not None:
+        changes["battery"] = battery.value
+    if wait_when_busy is not None:
+        changes["wait_when_busy"] = wait_when_busy
+    if metered is not None:
+        changes["speed_on_metered"] = metered
+    if changes:
+        settings = settings.with_(**changes)
+        config_module.save(settings)
+    if (text := courtesy.pause_text(settings, datetime.now().astimezone())) is not None:
+        console.print(f"{text}.")
+    for line in courtesy.rules_text(settings) or ["Nenhuma regra: as campanhas medem sempre."]:
+        console.print(f"• {line}")
+
+
+@campaign_app.command("edit")
+def campaign_edit(
+    query: QueryArg,
+    title: Annotated[str | None, typer.Option("--title", help="Outro título.")] = None,
+    days: Annotated[
+        int | None, typer.Option("--days", help="Duração em dias; 0 mede até você parar.", min=0)
+    ] = None,
+    at: Annotated[
+        str | None, typer.Option("--at", help='Ex.: "8:00, 14:00, 21:30" ou "a cada 30 min".')
+    ] = None,
+    speed_tests: Annotated[
+        int | None, typer.Option("--speed-tests", help="Testes de velocidade por dia.", min=0)
+    ] = None,
+    profile: Annotated[
+        CampaignProfile | None, typer.Option("--profile", "-p", help="quick ou standard.")
+    ] = None,
+    room: Annotated[
+        str | None, typer.Option("--room", "-r", help="Em que cômodo o computador fica.")
+    ] = None,
+    db_path: DbOption = None,
+) -> None:
+    """Muda uma campanha sem recriar: o que ela já mediu continua dela."""
     with Database.open(db_path) as db:
-        chosen = service.pause(db, _scheduler(), _find(db, query))
-    console.print(f"Pausada: “{chosen.title}”. Para continuar: ispbench campaign resume")
+        chosen = _find(db, query)
+        try:
+            times = plan.parse_times(at) if at is not None else chosen.times
+        except ValueError as exc:
+            raise CliError(f"“{exc}” não é um horário. Use algo como 08:00 ou 21:30") from exc
+        if not 1 <= len(times) <= plan.MAX_TIMES:
+            raise CliError(f"informe de 1 a {plan.MAX_TIMES} horários por dia")
+        wanted = chosen.speed_tests_per_day if speed_tests is None else speed_tests
+        try:
+            changed = service.edit(
+                db,
+                _scheduler(),
+                chosen,
+                db_path=db_path,
+                title=(title or "").strip() or chosen.title,
+                times=times,
+                days=chosen.days if days is None else (days or None),
+                speed_tests_per_day=min(len(times), wanted),
+                profile=Profile(profile.value) if profile else chosen.profile,
+                room=same_room(db, chosen.scenario_id, room) if room else chosen.room,
+            )
+        except SchedulerError as exc:
+            raise CliError(f"o sistema não aceitou o agendamento: {exc}", code=4) from exc
+        item = service.info(db, changed)
+    console.print(f"Campanha mudada: “{changed.title}” · {plan.times_text(changed.times)}")
+    line = f"{tr(service.STAGE_TEXT[item.stage])} · {service.progress_text(item)}"
+    if item.next_at is not None:
+        line += f" · próxima {textfmt.soon(item.next_at)}"
+    console.print(line)
 
 
 @campaign_app.command("resume")
-def campaign_resume(query: QueryArg, db_path: DbOption = None) -> None:
-    """Volta a medir uma campanha pausada."""
+def campaign_resume(query: OptionalQuery = None, db_path: DbOption = None) -> None:
+    """Volta a medir: uma campanha pausada, ou todas."""
+    if query is None:
+        config_module.save(config_module.load().with_(paused_until=""))
+        console.print("As campanhas voltaram a medir nos horários delas.")
+        return
     with Database.open(db_path) as db:
         chosen = _find(db, query)
         if plan.stage(chosen, datetime.now().astimezone()) is Stage.ENDED:
@@ -324,12 +487,24 @@ def run_scheduled(
             toolkit.context, wait_s=0.0 if simulate else service.NETWORK_WAIT_S
         )
         links, reason = service.links_to_measure(db, campaign, scenario, toolkit, context)
+        reason = reason or courtesy.why_not_now(settings, now, on_battery=context.on_battery)
         if reason is not None:
             _tell(service.record_skip(db, campaign, reason), settings.notify)
             return
         spec = plan.spec_for(campaign, now, provider, len(links))
-        if provider == "ndt7" and service.mlab_tests_today(db, now) >= plan.MLAB_PER_DAY:
-            spec = replace(spec, speed_s=None)  # another campaign used what M-Lab allows
+        no_speed = None
+        if spec.speed_s:
+            no_speed = service.why_no_speed(
+                db, settings, campaign, scenario, now,
+                provider=provider,
+                links=len(links),
+                metered=toolkit.metered(context) if toolkit.metered is not None else None,
+                on_battery=context.on_battery,
+            )  # fmt: skip
+        if no_speed is not None:
+            spec = replace(spec, speed_s=None)
+        elif settings.wait_when_busy:
+            spec = replace(spec, patience_s=courtesy.PATIENCE_S)
         if time_scale is not None:
             spec = spec.scaled(time_scale)
         lock = RunLock(lock_path(db_path), wait_s=service.QUEUE_WAIT_S)
@@ -349,6 +524,7 @@ def run_scheduled(
                 room=campaign.room,
                 simulate=simulate,
                 links=links,
+                no_speed=no_speed,
             )
         finally:
             lock.release()

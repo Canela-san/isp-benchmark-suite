@@ -10,6 +10,7 @@ from __future__ import annotations
 import ctypes
 import socket
 import struct
+import subprocess
 import sys
 import time
 from ctypes import wintypes
@@ -536,6 +537,30 @@ def signal_windows(name: str) -> float | None:
         return None
     wifi = wifi_info(card.description) if card is not None else None
     return wifi.rssi_dbm if wifi is not None else None
+
+
+def metered_windows() -> bool | None:
+    """Windows only tells it to its newer interface (WinRT), which PowerShell reaches."""
+    kind = "Windows.Networking.Connectivity.NetworkInformation"
+    script = (
+        f"[void][{kind},Windows,ContentType=WindowsRuntime];"
+        f"$p=[{kind}]::GetInternetConnectionProfile();"
+        "if($p){[int]$p.GetConnectionCost().NetworkCostType}"
+    )
+    try:
+        done = subprocess.run(  # noqa: S603 - fixed program and script
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],  # noqa: S607
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=20,
+            check=False,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+    except OSError, subprocess.TimeoutExpired:
+        return None
+    # Unknown 0, Unrestricted 1, Fixed 2, Variable 3.
+    return {"1": False, "2": True, "3": True}.get(done.stdout.strip())
 
 
 def collect_windows(os_name: str) -> NetContext:

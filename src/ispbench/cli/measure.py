@@ -441,10 +441,12 @@ def measure(
     control: bool = False,
     against: tuple[str | None, str] | None = None,
     links: Sequence[Link | None] = (None,),
+    no_speed: str | None = None,
 ) -> list[RunBundle]:
     """Run, save and show one measurement, or one for each of ``links``, in order. Interrupted, it
     saves what it has and exits 130. ``against`` is the partner computer of a test of the home
-    network: its address, or ``None`` to look for it, and its code."""
+    network: its address, or ``None`` to look for it, and its code. ``no_speed``: why ``spec`` came
+    without the speed test, to keep with the run."""
     from ispbench.cli.lan import partner_session
     from ispbench.lan.measure import LanRunner
     from ispbench.runner.core import Runner
@@ -484,6 +486,7 @@ def measure(
         "notes": notes,
         "room": room,
         "spot": spot,
+        "no_speed": no_speed,
         "sink": sink,
     }
     saved: list[RunBundle] = []

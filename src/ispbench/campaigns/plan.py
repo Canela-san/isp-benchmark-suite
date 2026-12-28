@@ -15,7 +15,7 @@ from enum import StrEnum
 
 from ispbench.domain import Campaign, CampaignSkip, Profile, RunStatus, SkipReason
 from ispbench.domain.clock import parse_utc
-from ispbench.i18n import N_, tr
+from ispbench.i18n import N_, tr, trn
 from ispbench.runner.profiles import PROFILES, ProfileSpec
 
 RANDOM_DELAY = timedelta(minutes=15)
@@ -150,6 +150,16 @@ def times_text(times: Sequence[str]) -> str:
                 return tr("a cada {n} horas").format(n=minutes // 60)
             return tr("a cada {n} min").format(n=minutes)
     return ", ".join(times)
+
+
+def often_text(times: Sequence[str]) -> str:
+    """How often, for a title: ``a cada 30 min``, ``4 vezes por noite``, ``5 vezes por dia``."""
+    count = len(times)
+    if (regular := times_text(times)) != ", ".join(times):
+        return regular
+    if count > 1 and times[0] >= "18:00":
+        return tr("{n} vezes por noite").format(n=count)
+    return trn("{n} vez por dia", "{n} vezes por dia", count).format(n=count)
 
 
 # --- the calendar ---------------------------------------------------------------------------------
@@ -321,6 +331,8 @@ SKIP_TEXT = {
     SkipReason.OTHER_NETWORK: N_("o computador estava em outra rede Wi-Fi"),
     SkipReason.OTHER_MEDIUM: N_("o computador não estava na conexão deste cenário"),
     SkipReason.BUSY: N_("outra medição ocupou o computador"),
+    SkipReason.PAUSED: N_("você pausou as campanhas"),
+    SkipReason.BATTERY: N_("o computador estava na bateria"),
 }
 _STATE_OF_RUN = {
     RunStatus.OK: SlotState.DONE,
@@ -401,21 +413,25 @@ def coverage(
         if current is None or _BEST_FIRST.index(state) < _BEST_FIRST.index(current.state):
             found[key] = Slot(key[0], key[1], state, run_id, reason)
 
-    total = 0
+    measured = []
     for run_id, started_at, status in runs:
-        total += 1
+        index = bisect_right(moments, parse_utc(started_at).astimezone()) - 1
+        measured.append(moments[index] + EARLY if index >= 0 else moments[0] - EARLY)
         settle(started_at, _STATE_OF_RUN[status], run_id, None)
     for skip in skips:
         settle(skip.at, SlotState.SKIPPED, None, skip.reason)
-    due = 0
-    planned = planned_runs(campaign)
-    created = parse_utc(campaign.created_at).astimezone()
+    # Before the campaign was created, or had its times changed, only what was measured counts: a
+    # time that was not in the plan was not missed.
+    since_plan = parse_utc(campaign.changed_at or campaign.created_at).astimezone()
+    before = sum(at < since_plan for at in measured)
+    due = before
+    planned = None if last is None else before
     for index, key in enumerate(keys):
         at = moments[index] + EARLY
-        if key not in found and at < created:
-            # Earlier on the day the campaign was created: it was never going to be measured.
-            planned = None if planned is None else planned - 1
+        if at < since_plan:
             continue
+        if planned is not None:
+            planned += 1
         if at <= local:
             due += 1
         if key in found:
@@ -429,4 +445,4 @@ def coverage(
         else:
             state = SlotState.MISSED
         found[key] = Slot(key[0], key[1], state)
-    return Coverage(days, campaign.times, found, total, due, planned)
+    return Coverage(days, campaign.times, found, len(measured), due, planned)

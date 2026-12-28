@@ -126,6 +126,7 @@ class MainWindow(QMainWindow):
         self.campaigns = CampaignsPage(self.ctx)
         self.campaigns.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
         self.campaigns.create_scenario.connect(self._create_scenario)
+        self.campaigns.open_rules.connect(self._show_rules)
         self.scenarios = ScenariosPage(self.ctx)
         self.history = HistoryPage(self.ctx)
         self.history.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
@@ -250,6 +251,10 @@ class MainWindow(QMainWindow):
             button.setChecked(True)
         self._show_live(key)
         widget.setFocus()
+
+    def _show_rules(self) -> None:
+        self.show_screen("settings")
+        self.settings.show_campaigns()
 
     def _show_live(self, key: str) -> None:
         """The sidebar's way back to a run that is going, or to a result that just came out."""

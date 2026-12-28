@@ -3,15 +3,17 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from functools import partial
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QProgressBar, QWidget
 
 from ispbench import textfmt
-from ispbench.campaigns import plan, service
+from ispbench.campaigns import courtesy, plan, service
 from ispbench.campaigns.plan import Stage
 from ispbench.campaigns.schedule import SchedulerError
+from ispbench.config import BY_HAND
 from ispbench.gui import charts, dialogs, reports
 from ispbench.gui.context import AppContext
 from ispbench.gui.pages.campaign_editor import CampaignEditor
@@ -26,6 +28,7 @@ SHORT_DAYS = 14
 class CampaignsPage(Page):
     open_run = Signal(str)
     create_scenario = Signal()
+    open_rules = Signal()
 
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
@@ -59,6 +62,8 @@ class CampaignsPage(Page):
         if not items:
             self.add(self._choices())
         current = [i for i in items if i.stage is not Stage.ENDED]
+        if items:
+            self.add(self._together(bool(current)))
         ended = [i for i in items if i.stage is Stage.ENDED]
         for item in current:
             self.add(self._card(item))
@@ -90,6 +95,54 @@ class CampaignsPage(Page):
         holder.setLayout(self.flow(found, most=3, spacing=14))
         return holder
 
+    def _together(self, going: bool) -> Card:
+        """What is about all of them: the pause and what the tests take from the internet."""
+        ctx = self.ctx
+        t, config = ctx.tokens, ctx.config
+        now = datetime.now().astimezone()
+        used = service.used_this_month(ctx.db, now)
+        pause = courtesy.pause_text(config, now) if going else None
+        card = Card(role="quiet", margins=(20, 14, 20, 14))
+        words = column(
+            label(pause, "h3") if pause else None,
+            label(service.usage_text(used, config.monthly_limit_gb), None if pause else "muted"),
+            spacing=2,
+        )
+        if config.monthly_limit_gb:
+            bar = QProgressBar()
+            bar.setRange(0, 1000)
+            bar.setValue(min(1000, round(used / config.monthly_limit_gb)))
+            bar.setAccessibleName(tr("Limite de internet do mês"))
+            bar.setFixedWidth(280)
+            words.addSpacing(4)
+            words.addLayout(row(bar, None))
+        rules = link(tr("Regras para não atrapalhar"), self.open_rules.emit)
+        action: QWidget | None = None
+        if pause:
+            action = button(
+                tr("Voltar a medir"), "primary", icon_name="play", tokens=t,
+                on_click=lambda: self._pause_all(""),
+            )  # fmt: skip
+        elif going:
+            menu = QMenu()
+            for text, until in (
+                (tr("Por 1 hora"), courtesy.for_hours(now, 1)),
+                (tr("Por 3 horas"), courtesy.for_hours(now, 3)),
+                (tr("Até amanhã"), courtesy.until_tomorrow(now)),
+                (tr("Até eu voltar"), BY_HAND),
+            ):
+                menu.addAction(text, partial(self._pause_all, until))
+            action = more(menu, tr("Pausar todas as campanhas"), t)
+            action.setText(tr("Pausar todas"))
+        line = row(rules, action, spacing=16)
+        line.insertLayout(0, words, 1)
+        card.add(self.fold(line, inside=40))
+        return card
+
+    def _pause_all(self, until: str) -> None:
+        self.ctx.save_config(self.ctx.config.with_(paused_until=until))
+        self.ctx.data_changed.emit()
+
     def _card(self, item: service.CampaignInfo) -> Card:
         t = self.ctx.tokens
         c, found = item.campaign, item.coverage
@@ -99,12 +152,15 @@ class CampaignsPage(Page):
         dot.setFixedSize(12, 12)
         color = scenario_color(item.scenario.color, 0)
         dot.setStyleSheet(f"background: {color}; border-radius: 6px;")
-        pill = "pill-accent" if item.stage is Stage.RUNNING else "pill"
+        now = datetime.now().astimezone()
+        held = item.stage is Stage.RUNNING and courtesy.paused(self.ctx.config, now)
+        stage = Stage.PAUSED if held else item.stage
+        pill = "pill-accent" if stage is Stage.RUNNING else "pill"
         top = QHBoxLayout()
         top.setSpacing(10)
         top.addWidget(dot, 0, Qt.AlignmentFlag.AlignVCenter)
         top.addWidget(label(c.title, "h3"), 1)
-        top.addWidget(label(tr(service.STAGE_TEXT[item.stage]), pill, wrap=False))
+        top.addWidget(label(tr(service.STAGE_TEXT[stage]), pill, wrap=False))
         count = trn("{n} medição por dia", "{n} medições por dia", len(c.times)).format(
             n=len(c.times)
         )
@@ -115,8 +171,9 @@ class CampaignsPage(Page):
         card.add(column(top, label(f"{count}, {speed}", "muted"), spacing=4))
 
         progress = service.progress_text(item)
-        if item.next_at is not None:
-            progress += " · " + tr("próxima {when}").format(when=textfmt.soon(item.next_at))
+        following = service.next_time(c, self.ctx.config)
+        if following is not None:
+            progress += " · " + tr("próxima {when}").format(when=textfmt.soon(following))
         lines = [label(progress)]
         if found.planned:
             bar = QProgressBar()
@@ -168,6 +225,7 @@ class CampaignsPage(Page):
                 )
             )
         menu = QMenu()
+        menu.addAction(tr("Editar campanha…"), lambda: self.edit(item))
         menu.addAction(
             tr("Excluir campanha…"),
             lambda: self.delete(item),
@@ -210,6 +268,9 @@ class CampaignsPage(Page):
             if not self.ctx.db.scenarios.list():
                 return
         CampaignEditor(self.ctx, self, template_id).exec()
+
+    def edit(self, item: service.CampaignInfo) -> None:
+        CampaignEditor(self.ctx, self, campaign=item.campaign).exec()
 
     def pause(self, item: service.CampaignInfo) -> None:
         try:

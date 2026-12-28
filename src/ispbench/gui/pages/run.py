@@ -26,6 +26,7 @@ from ispbench import targets, textfmt
 from ispbench.analysis.diagnosis import Culprit, Diagnosis, diagnose
 from ispbench.analysis.dns_advice import dns_advice
 from ispbench.analysis.metrics import REFERENCES, RunMetrics, run_metrics
+from ispbench.campaigns.courtesy import no_speed_text
 from ispbench.domain import (
     Direction,
     Phase,
@@ -173,7 +174,7 @@ class RunPage(Page):
                 verdicts = run_verdicts([Measured.of(bundle)])
                 headline, missing = summary_parts(verdicts)
                 arrived = plan_sentence(metrics, scenario)
-                limit = limit_sentence(metrics, scenario)
+                limit = limit_sentence(metrics, scenario) or no_speed_text(bundle.run.context)
                 texts = [label(headline, "h2")]
                 texts += [label(x, "lead") for x in (arrived, limit, missing) if x]
                 self.add(column(*texts))

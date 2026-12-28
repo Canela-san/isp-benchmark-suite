@@ -205,6 +205,13 @@ def signal_linux(name: str) -> float | None:
     return wifi.rssi_dbm if wifi is not None else None
 
 
+def metered_linux(name: str) -> bool | None:
+    """NetworkManager knows: phones say so when they share their connection."""
+    text = _run("nmcli", "-t", "-f", "GENERAL.METERED", "device", "show", name) or ""
+    answer = text.partition(":")[2].strip()
+    return None if not answer or answer.startswith("unknown") else answer.startswith("yes")
+
+
 def look_around_linux(name: str, wifi: WifiInfo) -> Around | None:
     """Through NetworkManager, which may scan without root. Without it, nothing is known."""
     text = _run(

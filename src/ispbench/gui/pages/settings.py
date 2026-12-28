@@ -5,16 +5,26 @@ from __future__ import annotations
 import json
 import platform
 import shutil
+from collections.abc import Sequence
 from dataclasses import replace
 from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths, Qt, Signal
+from PySide6.QtCore import QStandardPaths, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QButtonGroup, QFileDialog, QLineEdit, QRadioButton, QWidget
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QCheckBox,
+    QFileDialog,
+    QLayout,
+    QLineEdit,
+    QRadioButton,
+    QWidget,
+)
 
 from ispbench import METHOD_VERSION, __version__, paths, textfmt
 from ispbench.analysis.diagnosis import VERSION as DIAGNOSIS_VERSION
+from ispbench.campaigns import service
 from ispbench.doctor import Level, Report, run_checks
 from ispbench.environment import computer_name
 from ispbench.gui import desktop, dialogs
@@ -51,6 +61,7 @@ PROVIDERS = (
         N_("Mede só latência, perda e DNS; gasta poucos dados."),
     ),
 )
+MONTHLY_GB = (0.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0)
 NOTIFY_TEXT = (
     ("problems", N_("Só quedas, falhas e o fim da campanha")),
     ("all", N_("Todas as medições")),
@@ -250,7 +261,124 @@ class SettingsPage(Page):
             lambda index: ctx.save_config(ctx.config.with_(notify=str(combo.itemData(index))))
         )
         card.add(row(label(tr("Avisar"), wrap=False), combo, None))
+        card.add(hline())
+        card.add(
+            column(
+                label(tr("Para não atrapalhar"), "label"),
+                label(
+                    tr(
+                        "O teste de velocidade é o que pesa na internet. Quando uma regra o "
+                        "segura, a latência, a perda e o DNS são medidos do mesmo jeito."
+                    ),
+                    "muted",
+                ),
+                spacing=2,
+            )
+        )
+        for part in self._rules():
+            card.add(part)
+        self._campaigns_card = card
         return card
+
+    def show_campaigns(self) -> None:
+        """Scroll to the rules of the campaigns, for who asked for them in another screen."""
+        QTimer.singleShot(0, lambda: self.ensureWidgetVisible(self._campaigns_card, 0, 24))
+
+    def _choice(
+        self, name: str, options: Sequence[tuple[str, object]], current: object, key: str
+    ) -> Combo:
+        """A list that writes what was chosen in the configuration, under ``key``."""
+        ctx, combo = self.ctx, Combo()
+        combo.setAccessibleName(name)
+        for text, value in options:
+            combo.addItem(text, value)
+        index = next((i for i, (_, value) in enumerate(options) if value == current), 0)
+        combo.setCurrentIndex(index)
+        combo.currentIndexChanged.connect(
+            lambda i: ctx.save_config(ctx.config.with_(**{key: options[i][1]}))
+        )
+        return combo
+
+    def _switch(self, text: str, key: str) -> QCheckBox:
+        ctx, box = self.ctx, QCheckBox(text)
+        box.setChecked(bool(getattr(ctx.config, key)))
+        box.toggled.connect(lambda on: ctx.save_config(ctx.config.with_(**{key: on})))
+        return box
+
+    def _rules(self) -> list[QWidget | QLayout]:
+        config = self.ctx.config
+        clocks = [(f"{n // 2:02d}:{n % 2 * 30:02d}", f"{n // 2:02d}:{n % 2 * 30:02d}")
+                  for n in range(48)]  # fmt: skip
+        clocks += [(c, c) for c in {config.quiet_from, config.quiet_to} if (c, c) not in clocks]
+        clocks.sort()
+        quiet = self._choice(
+            tr("Horário sem teste de velocidade"),
+            [
+                (tr("Nenhum"), "none"),
+                (tr("Nos dias úteis"), "weekdays"),
+                (tr("Todos os dias"), "every"),
+            ],
+            config.quiet_days,
+            "quiet_days",
+        )
+        start = self._choice(tr("Desde"), clocks, config.quiet_from, "quiet_from")
+        end = self._choice(tr("Até"), clocks, config.quiet_to, "quiet_to")
+        hours = QWidget()
+        words = [label(tr("das"), wrap=False), label(tr("às"), wrap=False)]
+        inside = row(words[0], start, words[1], end)
+        inside.setContentsMargins(0, 0, 0, 0)
+        hours.setLayout(inside)
+        hours.setVisible(config.quiet_days != "none")
+        quiet.currentIndexChanged.connect(lambda i: hours.setVisible(i > 0))
+        limits = sorted({*MONTHLY_GB, config.monthly_limit_gb})
+        limit = self._choice(
+            tr("Limite de internet por mês"),
+            [
+                (tr("{n} GB").format(n=textfmt.number(gb, 0)) if gb else tr("Sem limite"), gb)
+                for gb in limits
+            ],
+            config.monthly_limit_gb,
+            "monthly_limit_gb",
+        )
+        battery = self._choice(
+            tr("Na bateria"),
+            [
+                (tr("Medir normalmente"), "normal"),
+                (tr("Medir só a latência"), "latency"),
+                (tr("Esperar a tomada"), "wait"),
+            ],
+            config.battery,
+            "battery",
+        )
+        captions = [
+            label(tr("Sem teste de velocidade"), wrap=False),
+            label(tr("Limite por mês"), wrap=False),
+            label(tr("Na bateria"), wrap=False),
+        ]
+        width = max(c.sizeHint().width() for c in captions) + 12
+        for caption, combo in zip(captions, (quiet, limit, battery), strict=True):
+            caption.setFixedWidth(width)
+            caption.setBuddy(combo)
+        used = service.usage_text(service.used_this_month(self.ctx.db))
+        busy = self._switch(tr("Esperar quando este computador está usando a internet"),
+                            "wait_when_busy")  # fmt: skip
+        busy.setToolTip(
+            tr(
+                "Num download ou numa chamada de vídeo, o teste espera até 5 minutos. Se a rede "
+                "não ficar livre, fica para o próximo horário."
+            )
+        )
+        return [
+            busy,
+            self._switch(
+                tr("Testar a velocidade também na internet do celular ou com limite de dados"),
+                "speed_on_metered",
+            ),
+            self.fold(row(captions[0], quiet, hours, None), inside=CARD_MARGINS),
+            row(captions[1], limit, None),
+            label(used, "small"),
+            row(captions[2], battery, None),
+        ]
 
     def _privacy(self) -> Card:
         card = self._section(tr("Privacidade"))

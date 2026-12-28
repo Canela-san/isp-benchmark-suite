@@ -55,6 +55,8 @@ class Toolkit:
     interface_errors: Callable[[str | None], int | None] | None = None
     wifi_signal: Callable[[NetContext], float | None] | None = None
     """The strength of the Wi-Fi now, in dBm: cheap enough to ask while measuring."""
+    metered: Callable[[NetContext], bool | None] | None = None
+    """Whether the system says this connection is limited, like the one of a phone."""
     links: Callable[[], list[Link]] = list
     """The connections this computer could use now, the preferred one first."""
 
@@ -125,5 +127,6 @@ def system_toolkit(*, provider: str = "cloudflare") -> Toolkit:
         cpu_time=hardware.cpu_time,
         interface_errors=hardware.interface_errors,
         wifi_signal=netinfo.wifi_signal,
+        metered=netinfo.metered,
         links=netinfo.links,
     )

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -20,6 +21,11 @@ THEMES = ("system", "light", "dark")
 PROFILES = ("quick", "standard")
 MEDIA = ("ethernet", "wifi")
 NOTIFY = ("problems", "all", "none")
+QUIET_DAYS = ("none", "weekdays", "every")
+BATTERY = ("normal", "latency", "wait")
+BY_HAND = "manual"
+"""A pause without an end: it lasts until the person resumes."""
+_CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +56,19 @@ class Config:
     notify: str = "problems"
     """When a scheduled measurement ends: ``problems`` (and the end of a campaign), ``all`` or
     ``none``."""
+    paused_until: str = ""
+    """Every campaign waits until this moment (UTC), or until told to go on (``BY_HAND``)."""
+    wait_when_busy: bool = True
+    """The speed test of a campaign waits while this computer is using the internet."""
+    quiet_days: str = "none"
+    """On which days the speed is not tested from ``quiet_from`` to ``quiet_to``."""
+    quiet_from: str = "09:00"
+    quiet_to: str = "12:00"
+    monthly_limit_gb: float = 0.0
+    """How much the speed tests may take in a month; 0 for as much as they want."""
+    speed_on_metered: bool = False
+    battery: str = "normal"
+    """What a campaign does without the charger: ``normal``, only ``latency``, or ``wait``."""
 
     def medium(self, scenario_id: str | None) -> str:
         """``ethernet``, ``wifi``, or nothing for both together."""
@@ -86,12 +105,24 @@ def _from_dict(data: dict[str, Any]) -> Config:
     theme = str(general.get("theme", "system"))
     profile = str(app.get("profile", "quick"))
     active = app.get("active_scenario")
-    notify = str(data.get("campaigns", {}).get("notify", "problems"))
+    campaigns = data.get("campaigns", {})
+    notify = str(campaigns.get("notify", "problems"))
+    quiet = str(campaigns.get("quiet_days", "none"))
+    battery = str(campaigns.get("battery", "normal"))
     only = data.get("only", {})
     try:
         hops = max(0, int(export.get("trim_route_hops", 2)))
     except TypeError, ValueError:
         hops = 2
+    try:
+        limit = max(0.0, float(campaigns.get("monthly_limit_gb", 0)))
+    except TypeError, ValueError:
+        limit = 0.0
+
+    def clock(key: str, usual: str) -> str:
+        value = str(campaigns.get(key, usual))
+        return value if _CLOCK.fullmatch(value) else usual
+
     return Config(
         language=str(general.get("language", "pt_BR")),
         theme=theme if theme in THEMES else "system",
@@ -108,6 +139,14 @@ def _from_dict(data: dict[str, Any]) -> Config:
         dns_notice_off=str(app.get("dns_notice_off", "")),
         scene_notice_off=str(app.get("scene_notice_off", "")),
         notify=notify if notify in NOTIFY else "problems",
+        paused_until=str(campaigns.get("paused_until", "")),
+        wait_when_busy=bool(campaigns.get("wait_when_busy", True)),
+        quiet_days=quiet if quiet in QUIET_DAYS else "none",
+        quiet_from=clock("quiet_from", "09:00"),
+        quiet_to=clock("quiet_to", "12:00"),
+        monthly_limit_gb=limit if math.isfinite(limit) else 0.0,
+        speed_on_metered=bool(campaigns.get("speed_on_metered", False)),
+        battery=battery if battery in BATTERY else "normal",
     )
 
 
@@ -134,7 +173,17 @@ def save(config: Config, path: Path | None = None) -> Path:
             "scene_notice_off": config.scene_notice_off or None,
         },
         "only": {key: medium or None for key, medium in config.only.items()},
-        "campaigns": {"notify": config.notify},
+        "campaigns": {
+            "notify": config.notify,
+            "paused_until": config.paused_until or None,
+            "wait_when_busy": config.wait_when_busy,
+            "quiet_days": config.quiet_days,
+            "quiet_from": config.quiet_from,
+            "quiet_to": config.quiet_to,
+            "monthly_limit_gb": config.monthly_limit_gb,
+            "speed_on_metered": config.speed_on_metered,
+            "battery": config.battery,
+        },
     }
     for name, values in sections.items():
         table = data.setdefault(name, {})

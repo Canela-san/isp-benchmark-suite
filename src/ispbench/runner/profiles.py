@@ -38,6 +38,12 @@ class ProfileSpec:
     route_gap_s: float = 0.5
     around: bool = True
     """Count the other Wi-Fi networks at the end: a scan of some seconds."""
+    patience_s: float = 0.0
+    """How long the speed test waits while this computer uses the internet; 0 does not look."""
+    look_s: float = 5.0
+    """For how long the traffic is watched to say the network is free."""
+    retry_s: float = 25.0
+    """Between two looks."""
     signal_interval_s: float = 2.0
     """How often the strength of the Wi-Fi is read."""
 
@@ -69,6 +75,9 @@ class ProfileSpec:
             dns_interval_s=self.dns_interval_s * factor,
             route_gap_s=self.route_gap_s * factor,
             signal_interval_s=self.signal_interval_s * factor,
+            patience_s=self.patience_s * factor,
+            look_s=self.look_s * factor,
+            retry_s=self.retry_s * factor,
         )
 
     def with_duration(self, minutes: float) -> ProfileSpec:
