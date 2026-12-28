@@ -114,6 +114,8 @@ class RunMetrics:
     outage_s: float = 0.0
     approximate: bool = False
     flags: tuple[str, ...] = ()
+    speed_provider: str | None = None
+    """Who served the internet speed test: M-Lab and Cloudflare do not measure alike."""
 
     def get(self, name: str) -> float | None:
         value = getattr(self, name)
@@ -122,6 +124,7 @@ class RunMetrics:
     @classmethod
     def numeric_fields(cls) -> tuple[str, ...]:
         skip = {"run_id", "scenario_id", "started_at", "local_time", "method_version", "flags"}
+        skip.add("speed_provider")
         return tuple(f.name for f in fields(cls) if f.name not in skip and f.name != "approximate")
 
 
@@ -219,6 +222,14 @@ def run_metrics(bundle: RunBundle) -> RunMetrics:
         started_at=run.started_at,
         local_time=local_time(run.started_at, run.local_tz),
         method_version=run.method_version,
+        speed_provider=next(
+            (
+                t.provider
+                for t in bundle.throughput
+                if t.kind is ThroughputKind.INTERNET and t.status is ResultStatus.OK
+            ),
+            None,
+        ),
         download_mbps=down,
         download_p90_mbps=down90,
         upload_mbps=up,

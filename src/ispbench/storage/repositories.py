@@ -313,6 +313,18 @@ class CampaignRepository:
             cursor = self._conn.execute("DELETE FROM campaign WHERE id = ?", (campaign_id,))
         return cursor.rowcount == 1
 
+    def speed_tests_since(self, since: str, provider: str) -> int:
+        """How many scheduled speed tests a provider served from ``since`` on, thrown away or
+        not: for the provider they all count."""
+        return int(
+            self._conn.execute(
+                "SELECT count(*) FROM throughput_test t JOIN run r ON r.id = t.run_id "
+                "WHERE r.trigger = 'scheduled' AND r.started_at >= ? AND t.provider = ? "
+                "AND t.direction = 'download'",
+                (since, provider),
+            ).fetchone()[0]
+        )
+
     def runs(self, campaign_id: str) -> builtins.list[tuple[str, str, RunStatus]]:
         """``(run id, start, status)`` of what the campaign measured, oldest first. Measured by
         two connections, a moment still counts once, by the first of them."""

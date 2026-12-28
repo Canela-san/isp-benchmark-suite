@@ -16,7 +16,7 @@ from ispbench.gui import charts, dialogs, reports
 from ispbench.gui.context import AppContext
 from ispbench.gui.pages.campaign_editor import CampaignEditor
 from ispbench.gui.theme import scenario_color
-from ispbench.gui.widgets import Card, Page, button, column, grid, header, label, link, more, row
+from ispbench.gui.widgets import Card, Page, button, column, header, label, link, more, row
 from ispbench.i18n import tr, trn
 
 SHORT_DAYS = 14
@@ -73,8 +73,7 @@ class CampaignsPage(Page):
     def _choices(self) -> QWidget:
         """Without campaigns, the screen is the choice of the first one."""
         holder = QWidget()
-        cards = grid(3, 14)
-        holder.setLayout(cards)
+        found = []
         for index, item in enumerate(plan.TEMPLATES):
             card = Card(margins=(20, 18, 20, 18))
             card.add(label(tr(item.title), "h3"))
@@ -87,7 +86,8 @@ class CampaignsPage(Page):
             )
             choose.setAccessibleName(tr("Escolher: {title}").format(title=tr(item.title)))
             card.add(row(choose, None))
-            cards.addWidget(card, 0, index)
+            found.append(card)
+        holder.setLayout(self.flow(found, most=3, spacing=14))
         return holder
 
     def _card(self, item: service.CampaignInfo) -> Card:
@@ -108,7 +108,10 @@ class CampaignsPage(Page):
         count = trn("{n} medição por dia", "{n} medições por dia", len(c.times)).format(
             n=len(c.times)
         )
-        speed = tr("{n} com teste de velocidade").format(n=c.speed_tests_per_day)
+        tests = plan.speed_tests(
+            c.speed_tests_per_day, self.ctx.config.provider, 2 if c.every_link else 1
+        )
+        speed = tr("{n} com teste de velocidade").format(n=tests)
         card.add(column(top, label(f"{count}, {speed}", "muted"), spacing=4))
 
         progress = service.progress_text(item)

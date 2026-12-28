@@ -4,6 +4,16 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Campanhas de hora em hora e a cada 30 minutos,** de madrugada também. O campo de horários aceita "a cada hora" e "a cada 30 min". Na linha de comando: `--template hourly`, `--template half-hour` e `--at "a cada 30 min"`.
+- **Limite do M-Lab respeitado:** as campanhas fazem com ele no máximo 4 testes de velocidade por dia, como ele pede para programas automáticos. As outras medições seguem com latência, perda e DNS. Quando ele recusa um teste por excesso, o app diz o motivo.
+- A comparação avisa quando um lado foi medido com o M-Lab e o outro com a Cloudflare.
+
+### Mudado
+
+- A janela de nova campanha explica melhor o que acontece com o computador desligado: ele mede uma vez quando volta e segue nos próximos horários.
+
 ### Corrigido
 
 - Ao criar uma campanha, "Usa cerca de 3 GB por dia" parecia espaço em disco. Agora o app diz que é tráfego de internet e que nada disso fica no computador.

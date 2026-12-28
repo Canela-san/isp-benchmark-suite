@@ -39,12 +39,14 @@ O perfil Padrão é a unidade das campanhas: é o que dá números comparáveis 
 
 Uma campanha mede um cenário sozinha, em horários marcados, por alguns dias. É ela que mostra como a internet se comporta de verdade.
 
-- **Horários.** Os modelos cobrem madrugada, manhã, tarde e noite, com mais medições no horário de pico (das 19h às 23h). Cada uma começa até 15 minutos depois da hora marcada, por sorteio, para não cair sempre no mesmo minuto.
+- **Horários.** O modelo mais simples mede 5 vezes por dia: madrugada, manhã, tarde e duas no horário de pico (das 19h às 23h). Outros medem de hora em hora ou a cada 30 minutos, o dia inteiro, para ver o desenho completo do dia. O campo de horários aceita uma lista ou "a cada hora" e "a cada 30 min", que é o mínimo. Cada medição começa até 15 minutos depois da hora marcada, por sorteio, para não cair sempre no mesmo minuto.
 - **Todas as conexões.** Com o cabo e o Wi-Fi ligados, cada horário pode medir pelos dois, um depois do outro. Conta como um horário só, e gasta o dobro de dados.
-- **Computador desligado.** O que passou da hora é medido quando ele volta, uma vez só, e vale pelo horário que substitui. O mapa da campanha mostra o que foi medido, perdido e pulado.
+- **Computador desligado ou suspenso.** Quando ele volta, o app mede uma vez só, e essa medição vale pelo último horário que passou. Os outros ficam como perdidos, e a campanha segue nos próximos horários, sem se estender. O mapa da campanha mostra o que foi medido, perdido e pulado.
 - **Medições puladas.** Se o computador está em outra rede Wi-Fi, sem rede ou num meio diferente do cenário (no Wi-Fi, quando o cenário é o cabo), a medição é pulada, com o motivo. Medir a internet do escritório dentro do cenário da casa estragaria a comparação.
 - **Internet fora do ar não é pulada.** Com o computador na rede certa e a internet sem responder, a medição é feita e registrada como falha: é o que uma campanha precisa mostrar.
-- **Velocidade em rodízio.** O teste de velocidade é o que gasta dados. Quando ele não vai em todas as medições, muda de horário a cada dia, então no fim da campanha todos os horários têm medidas.
+- **Velocidade em rodízio.** O teste de velocidade é o que gasta dados. Quando ele não vai em todas as medições, muda de horário a cada dia, então no fim da campanha todos os horários têm medidas. Os modelos de hora em hora e de 30 minutos fazem 8 por dia, o que cobre todos os horários numa semana.
+- **Limite do M-Lab.** A [política de uso](https://www.measurementlab.net/aup/) dele pede que programas automáticos façam no máximo 4 testes por dia, e a partir de 40 num dia ele para de responder. As campanhas respeitam os 4, somando todas as do computador; as outras medições saem sem velocidade. Para medir a velocidade mais vezes, use a Cloudflare.
+- **Isso parece um ataque?** Não. Fora do teste de velocidade, cada destino recebe uma sonda por segundo durante a medição, menos do que uma página aberta. Se um servidor recusar, a medição registra a falha e as outras seguem.
 - **Tráfego de internet.** A estimativa usa a velocidade já medida no cenário ou, sem ela, a do plano. Sem nenhuma das duas, o app diz que não sabe. É o que passa pela internet, não o que fica no computador: o que o teste baixa é descartado, e cada medição guarda cerca de 70 KB de resultados.
 
 ## As fases
@@ -172,7 +174,7 @@ O app diz, para cada uso, se a conexão está **Ótima**, **Boa**, **Regular** o
 
 ## Comparar
 
-Os dois lados podem ser dois cenários, duas conexões do mesmo cenário (cabo e Wi-Fi 6, por exemplo) ou dois cômodos. A conta é a mesma:
+Os dois lados podem ser dois cenários, duas conexões do mesmo cenário (cabo e Wi-Fi 6, por exemplo) ou dois cômodos. Se a velocidade de um lado veio do M-Lab e a do outro da Cloudflare, o app avisa: cada teste tem o seu jeito de medir, e a diferença pode vir daí. A conta é a mesma:
 
 - **A unidade é a medição, não a sonda.** As sondas de uma mesma medição não são independentes: tratar 1.800 pings como 1.800 observações daria uma certeza falsa.
 - Para cada número, o app compara as medianas das medições de A e de B e calcula um intervalo de confiança de 95% para a diferença, reamostrando as medições (bootstrap, 2.000 reamostras, sempre com a mesma semente: os mesmos dados dão sempre o mesmo resultado).

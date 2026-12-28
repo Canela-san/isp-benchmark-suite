@@ -57,6 +57,7 @@ ispbench run --via all                             # cabo e Wi-Fi ligados: mede 
 ispbench run --room Quarto                         # diz em que cômodo o computador está
 ispbench room list                                 # os cômodos, do mais rápido ao mais lento
 ispbench campaign add --template week              # mede sozinho, 5 vezes por dia, por uma semana
+ispbench campaign add --at "a cada 30 min"         # o dia inteiro, de madrugada também
 ispbench history                                   # as medições, da mais nova para a mais antiga
 ispbench history --computer notebook               # só as de um computador (ou --adapter, --network)
 ispbench delete 7f3a91c2                           # vai para a lixeira; ispbench trash restore traz de volta

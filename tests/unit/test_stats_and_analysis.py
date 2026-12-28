@@ -243,6 +243,14 @@ def test_mixed_method_versions_warn() -> None:
     assert compare(old, series(6)).method_warning is not None
 
 
+def test_speeds_of_different_tests_warn() -> None:
+    mlab, cloudflare = (series(6, speed_provider=p) for p in ("ndt7", "cloudflare"))
+    text = compare(mlab, cloudflare).method_warning
+    assert text is not None and "Cloudflare, M-Lab" in text
+    assert compare(mlab, series(6, speed_provider="ndt7")).method_warning is None
+    assert compare(mlab, series(6)).method_warning is None  # one side has no speed at all
+
+
 # --- Anatel-style indicators -------------------------------------------------------------------
 
 

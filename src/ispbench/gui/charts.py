@@ -485,11 +485,14 @@ class CoverageGrid(QWidget):
     def _cell(self) -> tuple[float, float]:
         """Width and height of a cell: narrower for a month, flatter for 24 times a day."""
         wide = (self.width() - self.LEFT - 4) / max(1, len(self.found.days))
-        return min(self.CELL + 8, wide), self.CELL if len(self.found.times) <= 8 else 17.0
+        return min(self.CELL + 8, wide), self._high()
+
+    def _high(self) -> float:
+        times = len(self.found.times)
+        return self.CELL if times <= 8 else 17.0 if times <= 24 else 11.0
 
     def sizeHint(self) -> QSize:  # noqa: N802 - Qt
-        height = self.CELL if len(self.found.times) <= 8 else 17.0
-        return QSize(420, round(self.TOP + height * len(self.found.times) + 4))
+        return QSize(420, round(self.TOP + self._high() * len(self.found.times) + 4))
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt
         return QSize(260, self.sizeHint().height())
@@ -520,8 +523,9 @@ class CoverageGrid(QWidget):
         for row, at in enumerate(self.found.times):
             rect = QRectF(0, self.TOP + row * high, self.LEFT - 10, high)
             align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-            painter.setPen(_color(t.text_muted))
-            painter.drawText(rect, align, at)
+            if high > 12 or row % 2 == 0:  # with 48 a day, only the whole hours fit
+                painter.setPen(_color(t.text_muted))
+                painter.drawText(rect.adjusted(0, -3, 0, 3), align, at)
             for column, day in enumerate(self.found.days):
                 slot = self.found.slots.get((day, at))
                 if slot is not None:

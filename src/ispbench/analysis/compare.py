@@ -27,6 +27,7 @@ from ispbench.analysis.periods import Period, distance, dominant, period_of, sha
 from ispbench.i18n import N_, tr
 
 MIN_RUNS = 5
+PROVIDER_NAMES = {"cloudflare": "Cloudflare", "ndt7": "M-Lab", "ookla": "Ookla"}
 RESAMPLES = 2000
 SEED = 20261218
 PERIOD_GAP = 0.30
@@ -345,18 +346,30 @@ def compare(
                 by_period[period] = tuple(compare_metric(n, in_a, in_b) for n in metrics)
     versions_a = {m.method_version for m in a_runs}
     versions_b = {m.method_version for m in b_runs}
-    method_warning = None
-    if versions_a | versions_b and len(versions_a | versions_b) > 1:
-        method_warning = tr(
-            "Há medições feitas com formas de medir diferentes (versões {versions} da "
-            "metodologia). As da ferramenta antiga (versão 0) usavam a média do ping e o "
-            "speedtest-cli."
-        ).format(versions=", ".join(str(v) for v in sorted(versions_a | versions_b)))
+    different = []
+    if len(versions_a | versions_b) > 1:
+        different.append(
+            tr(
+                "Há medições feitas com formas de medir diferentes (versões {versions} da "
+                "metodologia). As da ferramenta antiga (versão 0) usavam a média do ping e o "
+                "speedtest-cli."
+            ).format(versions=", ".join(str(v) for v in sorted(versions_a | versions_b)))
+        )
+    providers = {
+        m.speed_provider for m in (*a_runs, *b_runs) if m.speed_provider and not m.approximate
+    }
+    if len(providers) > 1:
+        different.append(
+            tr(
+                "A velocidade foi medida com testes diferentes ({names}), e cada um dá números "
+                "próprios. Para comparar velocidades, use o mesmo teste nos dois lados."
+            ).format(names=", ".join(sorted(PROVIDER_NAMES.get(p, p) for p in providers)))
+        )
     return Comparison(
         metrics=results,
         n_a=len(a_runs),
         n_b=len(b_runs),
         period_warning=warning,
-        method_warning=method_warning,
+        method_warning=" ".join(different) or None,
         by_period=by_period,
     )

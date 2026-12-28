@@ -15,11 +15,16 @@ from ispbench.campaigns.plan import SlotState, Stage
 from ispbench.domain import (
     Campaign,
     CampaignSkip,
+    Direction,
     Medium,
     Profile,
+    ResultStatus,
     RunPrivate,
     RunStatus,
     SkipReason,
+    ThroughputKind,
+    ThroughputTest,
+    Trigger,
     new_id,
 )
 from ispbench.domain.clock import format_utc
@@ -86,13 +91,19 @@ def db() -> Iterator[Database]:
         ("8, 13h30 21:00", ("08:00", "13:30", "21:00")),
         ("21:00;08:00, 8h", ("08:00", "21:00")),
         ("", ()),
+        ("a cada 6 horas", ("00:00", "06:00", "12:00", "18:00")),
+        ("A cada 480 min", ("00:00", "08:00", "16:00")),
+        ("a cada hora", plan.TIMES[24]),
+        ("every hour", plan.TIMES[24]),
+        ("a cada 30 minutos", plan.TIMES[48]),
+        ("every 30 min", plan.TIMES[48]),
     ],
 )
 def test_times_are_read_as_people_write_them(text: str, times: tuple[str, ...]) -> None:
     assert plan.parse_times(text) == times
 
 
-@pytest.mark.parametrize("text", ["25:00", "8:61", "noite", "8:0:0"])
+@pytest.mark.parametrize("text", ["25:00", "8:61", "noite", "8:0:0", "a cada 0 min"])
 def test_what_is_not_a_time_is_named(text: str) -> None:
     with pytest.raises(ValueError, match=text[:2]):
         plan.parse_times(text)
@@ -124,6 +135,51 @@ def test_ready_made_times_cover_the_day_and_the_peak() -> None:
             assert min(hours) < 6 and any(19 <= h < 23 for h in hours)
     for item in plan.TEMPLATES:
         assert item.speed_tests_per_day <= len(item.times)
+
+
+def test_regular_times_are_written_in_words() -> None:
+    assert plan.times_text(plan.TIMES[24]) == "a cada hora"
+    assert plan.times_text(plan.TIMES[48]) == "a cada 30 min"
+    assert plan.times_text(plan.TIMES[12]) == "a cada 2 horas"
+    assert plan.times_text(plan.TIMES[5]) == "04:00, 10:00, 15:00, 19:30, 21:30"
+    for times in plan.TIMES.values():
+        assert plan.parse_times(plan.times_text(times)) == times
+
+
+@pytest.mark.parametrize("template_id", ["hourly", "half-hour"])
+def test_a_week_measures_the_speed_at_every_time_of_the_day(template_id: str) -> None:
+    item = plan.template(template_id)
+    assert item.days == 7
+    campaign = make_campaign(
+        times=item.times, speed_tests_per_day=item.speed_tests_per_day, days=item.days
+    )
+    seen = {
+        index
+        for day in range(7)
+        for index in range(len(item.times))
+        if plan.with_speed(campaign, MONDAY + timedelta(days=day), index)
+    }
+    assert seen == set(range(len(item.times)))
+
+
+def test_mlab_gets_no_more_than_it_asks_for() -> None:
+    campaign = make_campaign(times=plan.TIMES[24], speed_tests_per_day=24)
+    for links, most in ((1, 4), (2, 2)):
+        with_it = [
+            t for t in campaign.times if plan.spec_for(campaign, at(1, t), "ndt7", links).speed_s
+        ]
+        assert len(with_it) == most
+    assert all(plan.spec_for(campaign, at(1, t)).speed_s for t in campaign.times)
+    assert service.speed_limit_text(4, "ndt7") is None
+    assert "M-Lab" in (service.speed_limit_text(5, "ndt7") or "")
+    assert service.speed_limit_text(48, "cloudflare") is None
+
+
+def test_every_half_hour_a_missed_time_is_missed_when_the_next_comes() -> None:
+    campaign = make_campaign(times=plan.TIMES[48], days=1)
+    found = plan.coverage(campaign, [], [], at(0, "08:40"))
+    assert found.slots[(MONDAY, "08:00")].state is SlotState.MISSED
+    assert found.slots[(MONDAY, "08:30")].state is SlotState.PENDING
 
 
 @pytest.mark.parametrize("count", [3, 4, 5, 6, 8, 12])
@@ -472,3 +528,28 @@ def test_notifications_carry_the_text_as_data(monkeypatch: pytest.MonkeyPatch) -
     assert command[-1] == "-1" and hostile.replace("<", "&lt;").replace(">", "&gt;") in command
     monkeypatch.setenv("ISPBENCH_NO_NOTIFICATIONS", "1")
     assert notify.notify("a", "b") is False
+
+
+def test_every_campaign_counts_for_the_limit_of_mlab(db: Database) -> None:
+    scenario = make_scenario()
+    db.scenarios.add(scenario)
+    today = datetime.now().astimezone().replace(hour=12, minute=0, second=0, microsecond=0)
+    cases = [("ndt7", "scheduled", 0), ("ndt7", "manual", 0), ("cloudflare", "scheduled", 0),
+             ("ndt7", "scheduled", 1)]  # fmt: skip
+    for provider, trigger, days_ago in cases:
+        run = make_run(
+            scenario.id,
+            trigger=Trigger(trigger),
+            started_at=format_utc(today - timedelta(days=days_ago)),
+        )
+        tests = tuple(
+            ThroughputTest(
+                kind=ThroughputKind.INTERNET,
+                provider=provider,
+                direction=direction,
+                status=ResultStatus.OK,
+            )
+            for direction in Direction
+        )
+        db.runs.add(RunBundle(run=run, throughput=tests))
+    assert service.mlab_tests_today(db, today) == 1

@@ -243,7 +243,9 @@ def run_document(
         "adapter_name": run.adapter_name,
         "router_name": run.router_name,
     }
-    metric_values = _as_dict(metrics, drop=("run_id", "scenario_id", "started_at", "local_time"))
+    # Who served the speed test is in each test of "throughput".
+    known = ("run_id", "scenario_id", "started_at", "local_time", "speed_provider")
+    metric_values = _as_dict(metrics, drop=known)
     metric_values["local_time"] = metrics.local_time.isoformat()
     document = {
         "format_version": JSON_FORMAT_VERSION,

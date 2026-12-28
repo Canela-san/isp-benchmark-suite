@@ -43,6 +43,13 @@ def _now() -> datetime:
     return datetime.now().astimezone()
 
 
+def mlab_tests_today(db: Database, now: datetime | None = None) -> int:
+    """Speed tests the campaigns of this computer already made with M-Lab today, whichever the
+    campaign: its limit is of the computer."""
+    midnight = (now or _now()).astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    return db.campaigns.speed_tests_since(format_utc(midnight), "ndt7")
+
+
 # --- creating, pausing, removing ------------------------------------------------------------------
 
 
@@ -216,12 +223,22 @@ def estimate(
     uploads = [v for m in recent if (v := m.upload_mbps) is not None]
     return plan.data_use(
         profile=profile,
-        speed_tests_per_day=speed_tests_per_day * links,
+        speed_tests_per_day=plan.speed_tests(speed_tests_per_day, provider, links) * links,
         days=days,
         down_mbps=max(downloads, default=scenario.plan_down_mbps),
         up_mbps=max(uploads, default=scenario.plan_up_mbps),
         provider=provider,
     )
+
+
+def speed_limit_text(wanted: int, provider: str, links: int = 1) -> str | None:
+    """Why fewer speed tests than asked, when the provider has a limit."""
+    if plan.speed_tests(wanted, provider, links) == wanted:
+        return None
+    return tr(
+        "O M-Lab pede no máximo {n} testes automáticos por dia, então as outras medições não "
+        "medem a velocidade. Para medir mais vezes, escolha a Cloudflare em Configurações."
+    ).format(n=plan.MLAB_PER_DAY)
 
 
 def data_text(use: DataUse | None) -> str:

@@ -74,7 +74,7 @@ def test_the_first_campaign_is_one_choice_away(
     def accept() -> None:
         editor = QApplication.activeModalWidget()
         assert isinstance(editor, CampaignEditor)
-        assert editor.times.text() == ", ".join(plan.template("peak").times)
+        assert plan.parse_times(editor.times.text()) == plan.template("peak").times
         assert "GB" in editor.cost.text() or "MB" in editor.cost.text()
         editor.start.click()
 
@@ -99,6 +99,33 @@ def test_the_editor_explains_what_it_cannot_accept(
     assert editor.error.text() == "" and editor.start.isEnabled()
     assert editor.speed.count() == 3  # all, one, none
     assert "2 medições por dia" in editor.summary.text()
+
+
+def test_every_half_hour_in_one_click(
+    ctx: AppContext, window: MainWindow, qtbot: QtBot, scheduler: MemoryScheduler,
+    two_scenarios: tuple[Scenario, Scenario],
+) -> None:  # fmt: skip
+    editor = CampaignEditor(ctx, window, "half-hour")
+    qtbot.addWidget(editor)
+    editor.show()
+    assert editor.times.text() == "a cada 30 min"
+    assert "48 medições por dia" in editor.summary.text()
+    assert editor.speed.currentData() == 8 and not editor.limit.isVisible()
+    ctx.save_config(ctx.config.with_(provider="ndt7"))
+    editor._describe()
+    assert editor.limit.isVisible() and "M-Lab" in editor.limit.text()
+    # The note made the window taller, instead of squeezing the fields.
+    assert editor.length.height() >= editor.length.sizeHint().height()
+    assert editor.times.height() >= editor.times.sizeHint().height()
+    editor.times.setText(", ".join([*plan.TIMES[48], "08:10"]))
+    assert "48" in editor.error.text() and not editor.start.isEnabled()
+    editor.times.setText("a cada hora")
+    assert editor.error.text() == ""
+    editor.start.click()
+    assert editor.created is not None and editor.created.times == plan.TIMES[24]
+    window.show_screen("campaigns")
+    grid = window.campaigns.findChildren(charts.CoverageGrid)[0]
+    assert not grid.grab().isNull()
 
 
 def test_a_refused_schedule_is_told(

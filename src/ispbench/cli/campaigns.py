@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
@@ -28,6 +29,8 @@ from ispbench.storage import Database
 
 class TemplateName(StrEnum):
     WEEK = "week"
+    HOURLY = "hourly"
+    HALF_HOUR = "half-hour"
     MONTH = "month"
     PEAK = "peak"
 
@@ -78,13 +81,16 @@ def campaign_add(
     ] = None,
     template: Annotated[
         TemplateName,
-        typer.Option("--template", help="week (5 por dia), month (3 por dia) ou peak (à noite)."),
+        typer.Option(
+            "--template",
+            help="week (5 por dia), hourly (24), half-hour (48), month (3) ou peak (à noite).",
+        ),
     ] = TemplateName.WEEK,
     days: Annotated[
         int | None, typer.Option("--days", help="Duração em dias; 0 mede até você parar.", min=0)
     ] = None,
     at: Annotated[
-        str | None, typer.Option("--at", help='Horários, ex.: "8:00, 14:00, 21:30".')
+        str | None, typer.Option("--at", help='Ex.: "8:00, 14:00, 21:30" ou "a cada 30 min".')
     ] = None,
     speed_tests: Annotated[
         int | None,
@@ -109,14 +115,14 @@ def campaign_add(
     db_path: DbOption = None,
 ) -> None:
     """Agenda medições automáticas de um cenário. O computador precisa estar ligado e com você
-    conectado à sua conta; o que for perdido é medido quando ele voltar."""
+    conectado à sua conta. Se não estiver, mede uma vez quando voltar e segue dali."""
     model = plan.template(template.value)
     try:
         times = plan.parse_times(at) if at is not None else model.times
     except ValueError as exc:
         raise CliError(f"“{exc}” não é um horário. Use algo como 08:00 ou 21:30") from exc
     if not 1 <= len(times) <= plan.MAX_TIMES:
-        raise CliError(f"informe de 1 a {plan.MAX_TIMES} horários")
+        raise CliError(f"informe de 1 a {plan.MAX_TIMES} horários por dia")
     length = model.days if days is None else (days or None)
     speed = min(len(times), model.speed_tests_per_day if speed_tests is None else speed_tests)
     scheduler = _scheduler()
@@ -143,6 +149,7 @@ def campaign_add(
             )
         except SchedulerError as exc:
             raise CliError(f"o sistema não aceitou o agendamento: {exc}", code=4) from exc
+        provider = config_module.load().provider
         use = service.estimate(
             db,
             target,
@@ -150,14 +157,16 @@ def campaign_add(
             speed_tests_per_day=speed,
             days=length,
             links=2 if every_link else 1,
-            provider=config_module.load().provider,
+            provider=provider,
         )
         first = plan.next_run(made, datetime.now().astimezone())
     console.print(f"Campanha criada: “{made.title}” (ID {textfmt.short_id(made.id)})")
-    console.print(f"Horários: {', '.join(made.times)}, até 15 min depois, por sorteio.")
+    console.print(f"Horários: {plan.times_text(made.times)}, até 15 min depois, por sorteio.")
     if first is not None:
         console.print(f"Primeira medição: {textfmt.soon(first)}.")
     console.print(service.data_text(use))
+    if (note := service.speed_limit_text(speed, provider, 2 if every_link else 1)) is not None:
+        console.print(note)
 
 
 @campaign_app.command("list")
@@ -316,7 +325,9 @@ def run_scheduled(
         if reason is not None:
             _tell(service.record_skip(db, campaign, reason), settings.notify)
             return
-        spec = plan.spec_for(campaign, now)
+        spec = plan.spec_for(campaign, now, provider, len(links))
+        if provider == "ndt7" and service.mlab_tests_today(db, now) >= plan.MLAB_PER_DAY:
+            spec = replace(spec, speed_s=None)  # another campaign used what M-Lab allows
         if time_scale is not None:
             spec = spec.scaled(time_scale)
         lock = RunLock(lock_path(db_path), wait_s=service.QUEUE_WAIT_S)

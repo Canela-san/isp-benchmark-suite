@@ -8,13 +8,15 @@ import json
 import time
 from http import HTTPStatus
 
+import pytest
 from websockets.asyncio.server import ServerConnection, serve
+from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
 from websockets.typing import Subprotocol
 
 from ispbench.domain import Direction, ResultStatus, ThroughputTest
-from ispbench.throughput import ServerInfo, speed_test
+from ispbench.throughput import ProviderUnavailableError, ServerInfo, speed_test
 from ispbench.throughput.ndt7 import SUBPROTOCOL, Ndt7Speed
 
 BLOCK = bytes(64 * 1024)
@@ -161,3 +163,19 @@ def test_a_slow_connection_is_measured_without_steps() -> None:
     assert min(steady) > 0, steady  # 1 MiB takes 0.42 s here: every other sample was empty
     assert test.mbps_p50 is not None and test.mbps_mean is not None
     assert abs(test.mbps_p50 - test.mbps_mean) < 0.35 * test.mbps_mean
+
+
+def test_the_daily_limit_of_mlab_is_told() -> None:
+    """Past it, M-Lab answers 204 with nothing inside."""
+
+    async def ask() -> None:
+        def nothing(connection: ServerConnection, request: Request) -> Response:
+            del connection, request
+            return Response(204, "No Content", Headers(), b"")
+
+        async with serve(_handler, "127.0.0.1", 0, process_request=nothing) as server:
+            port = next(iter(server.sockets)).getsockname()[1]
+            await Ndt7Speed(locate_url=f"http://127.0.0.1:{port}/v2/nearest/ndt").prepare()
+
+    with pytest.raises(ProviderUnavailableError, match="limite de testes de hoje"):
+        asyncio.run(ask())

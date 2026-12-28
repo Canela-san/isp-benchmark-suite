@@ -27,7 +27,16 @@ and the run itself."""
 EARLY = timedelta(minutes=1)
 WINDOW_DAYS = 31
 """How many days the coverage map shows of a campaign without an end."""
-MAX_TIMES = 24
+MAX_TIMES = 48
+"""One every half hour. It is also the most triggers a task of Windows takes."""
+SHORTEST = 30
+"""Minutes between two runs: room for the lot, the wait for the network and two connections."""
+
+
+def every(minutes: int) -> tuple[str, ...]:
+    """The times of a whole day, from midnight on, this far apart."""
+    return tuple(f"{at // 60:02d}:{at % 60:02d}" for at in range(0, 24 * 60, minutes))
+
 
 TIMES: dict[int, tuple[str, ...]] = {
     1: ("21:00",),
@@ -37,8 +46,9 @@ TIMES: dict[int, tuple[str, ...]] = {
     5: ("04:00", "10:00", "15:00", "19:30", "21:30"),
     6: ("04:00", "09:00", "13:00", "17:00", "19:30", "21:30"),
     8: ("02:00", "06:00", "10:00", "13:00", "16:00", "19:00", "20:30", "22:00"),
-    12: tuple(f"{hour:02d}:00" for hour in range(0, 24, 2)),
-    24: tuple(f"{hour:02d}:00" for hour in range(24)),
+    12: every(120),
+    24: every(60),
+    48: every(30),
 }
 """Times for each number of runs a day: every period from four on, more of them at the peak
 (19h to 23h), when an overloaded ISP shows."""
@@ -62,6 +72,22 @@ TEMPLATES: tuple[Template, ...] = (
         TIMES[5],
         7,
         5,
+    ),
+    Template(
+        "hourly",
+        N_("De hora em hora"),
+        N_("24 medições por dia, de madrugada também, por uma semana. Mostra cada hora do dia."),
+        TIMES[24],
+        7,
+        8,
+    ),
+    Template(
+        "half-hour",
+        N_("A cada 30 minutos"),
+        N_("48 medições por dia, por uma semana. O retrato mais detalhado do dia."),
+        TIMES[48],
+        7,
+        8,
     ),
     Template(
         "month",
@@ -89,9 +115,18 @@ def template(template_id: str) -> Template:
     raise KeyError(template_id)
 
 
+_EVERY = re.compile(r"(?:a cada|every)\s+(\d{1,4})?\s*(m|min\w*|h|hora?s?|hours?)\.?")
+
+
 def parse_times(text: str) -> tuple[str, ...]:
     """``8, 13h30 21:00`` becomes ``("08:00", "13:30", "21:00")``: sorted, without repetition.
-    Raises ``ValueError`` with the piece that is not a time."""
+    ``a cada 30 min`` and ``a cada hora`` stand for the whole day. Raises ``ValueError`` with the
+    piece that is not a time."""
+    if (regular := _EVERY.fullmatch(text.strip().casefold())) is not None:
+        minutes = int(regular[1] or 1) * (1 if regular[2].startswith("m") else 60)
+        if not 1 <= minutes <= 24 * 60:
+            raise ValueError(text.strip())
+        return every(minutes)
     found = set()
     for piece in re.split(r"[\s,;]+", text.strip()):
         if not piece:
@@ -102,6 +137,19 @@ def parse_times(text: str) -> tuple[str, ...]:
             raise ValueError(piece)
         found.add(f"{hour:02d}:{minute:02d}")
     return tuple(sorted(found))
+
+
+def times_text(times: Sequence[str]) -> str:
+    """The times as someone would write them: ``a cada hora`` instead of 24 of them."""
+    if len(times) >= 12 and 24 * 60 % len(times) == 0:
+        minutes = 24 * 60 // len(times)
+        if tuple(times) == every(minutes):
+            if minutes == 60:
+                return tr("a cada hora")
+            if minutes % 60 == 0:
+                return tr("a cada {n} horas").format(n=minutes // 60)
+            return tr("a cada {n} min").format(n=minutes)
+    return ", ".join(times)
 
 
 # --- the calendar ---------------------------------------------------------------------------------
@@ -162,12 +210,28 @@ def next_run(campaign: Campaign, now: datetime) -> datetime | None:
 # --- the speed test, which spends the data --------------------------------------------------------
 
 
-def with_speed(campaign: Campaign, day: date, index: int) -> bool:
+MLAB_PER_DAY = 4
+"""What M-Lab's acceptable use policy asks of a program that tests by itself
+(https://www.measurementlab.net/aup/). Past 40 in a day it stops answering."""
+
+
+def most_speed_tests(provider: str, links: int = 1) -> int | None:
+    """How many of the day's runs may measure the speed. ``None``: as many as wanted."""
+    return max(1, MLAB_PER_DAY // max(1, links)) if provider == "ndt7" else None
+
+
+def speed_tests(wanted: int, provider: str, links: int = 1) -> int:
+    most = most_speed_tests(provider, links)
+    return wanted if most is None else min(wanted, most)
+
+
+def with_speed(campaign: Campaign, day: date, index: int, wanted: int | None = None) -> bool:
     """Whether the ``index``-th run of ``day`` measures the speed.
 
-    Exactly ``speed_tests_per_day`` a day, spread, and moving one place every day: at the end of
-    the campaign every time of the day had its speed measured."""
-    count, wanted = len(campaign.times), campaign.speed_tests_per_day
+    Exactly ``wanted`` a day (what the campaign asks, when not said), spread, and moving one place
+    every day: at the end of the campaign every time of the day had its speed measured."""
+    count = len(campaign.times)
+    wanted = campaign.speed_tests_per_day if wanted is None else wanted
     shift = (day - first_day(campaign)).days
     return (index + shift) * wanted % count < wanted
 
@@ -184,11 +248,14 @@ def current_index(campaign: Campaign, now: datetime) -> tuple[date, int]:
     return local.date(), 0
 
 
-def spec_for(campaign: Campaign, now: datetime) -> ProfileSpec:
+def spec_for(
+    campaign: Campaign, now: datetime, provider: str = "cloudflare", links: int = 1
+) -> ProfileSpec:
     """The profile of the run that starts now, without the speed test when it is not its turn."""
     spec = PROFILES[campaign.profile]
     day, index = current_index(campaign, now)
-    return spec if with_speed(campaign, day, index) else replace(spec, speed_s=None)
+    wanted = speed_tests(campaign.speed_tests_per_day, provider, links)
+    return spec if with_speed(campaign, day, index, wanted) else replace(spec, speed_s=None)
 
 
 NDT7_S = 10.0
@@ -353,9 +420,11 @@ def coverage(
             due += 1
         if key in found:
             continue
+        following = moments[index + 1] if index + 1 < len(moments) else None
         if at > local:
             state = SlotState.FUTURE
-        elif local < at + GRACE:
+        elif local < at + GRACE and (following is None or local < following):
+            # Once the next time comes, whatever starts stands for that one.
             state = SlotState.PENDING
         else:
             state = SlotState.MISSED

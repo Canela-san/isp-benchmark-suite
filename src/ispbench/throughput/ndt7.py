@@ -63,6 +63,11 @@ class Ndt7Speed:
             async with httpx.AsyncClient(timeout=10.0, headers=headers) as client:
                 response = await client.get(self._locate_url)
                 response.raise_for_status()
+                if response.status_code == httpx.codes.NO_CONTENT:
+                    # "Enough for today": https://www.measurementlab.net/develop/
+                    raise ProviderUnavailableError(
+                        "o M-Lab chegou ao limite de testes de hoje para esta conexão"
+                    )
                 data: Any = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise ProviderUnavailableError(f"M-Lab indisponível: {exc}") from exc

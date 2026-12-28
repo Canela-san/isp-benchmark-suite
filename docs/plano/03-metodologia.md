@@ -180,8 +180,9 @@ O `mdev` do ping, que o README atual chama de jitter, é o desvio padrão da lat
 
 ## 3.11 Desenho de amostragem
 
-- **Campanhas** distribuem as medições em quatro períodos (madrugada, manhã, tarde, noite) com mais peso no horário de pico (19h–23h) e um sorteio de ±15 min, para não medir sempre no mesmo minuto.
-- Se o computador estava desligado na hora marcada, a medição roda quando ele voltar.
+- **Campanhas** distribuem as medições em quatro períodos (madrugada, manhã, tarde, noite) com mais peso no horário de pico (19h–23h), ou o dia inteiro, de hora em hora ou a cada 30 min. Cada uma começa até 15 min depois da hora, por sorteio, para não medir sempre no mesmo minuto.
+- Se o computador estava desligado na hora marcada, uma medição roda quando ele voltar, no lugar da última que passou.
+- Com o M-Lab, no máximo 4 testes de velocidade automáticos por dia, como pede a [política de uso](https://www.measurementlab.net/aup/) dele.
 - **Mínimo para veredicto:** 10 medições, com pelo menos 2 em cada período. No gráfico por hora do dia, horas com menos de 3 medições aparecem apagadas.
 - **Mapa de cobertura** (dia × hora) mostra onde faltam dados.
 - **Uma medição por vez** no computador. Se duas campanhas coincidirem, a segunda espera na fila.

@@ -23,7 +23,7 @@ from ispbench.domain import Campaign, Profile, Scenario
 from ispbench.gui import dialogs
 from ispbench.gui.context import AppContext
 from ispbench.gui.rooms import RoomCombo
-from ispbench.gui.widgets import Card, Combo, NameCombo, button, label, row
+from ispbench.gui.widgets import Card, Combo, NameCombo, button, grid, label, row
 from ispbench.i18n import N_, tr, trn
 
 LENGTHS = (3, 7, 14, 30, 90, None)
@@ -47,23 +47,24 @@ class CampaignEditor(QDialog):
             label(
                 tr(
                     "O computador mede sozinho nos horários escolhidos, mesmo com o app fechado. "
-                    "Ele precisa estar ligado e com você conectado à sua conta; o que for perdido "
-                    "é medido quando ele voltar."
+                    "Ele precisa estar ligado, sem suspender, e com você conectado à sua conta. Se "
+                    "não estiver, mede uma vez quando voltar e segue nos próximos horários."
                 ),
                 "muted",
             )
         )
 
         self.templates = QButtonGroup(self)
+        choices = grid(2, 10)
         for index, item in enumerate(plan.TEMPLATES):
             radio = QRadioButton(tr(item.title))
             radio.setProperty("template", item.id)
             radio.setAccessibleDescription(tr(item.detail))
             self.templates.addButton(radio, index)
-            layout.addWidget(radio)
-            detail = label(tr(item.detail), "small")
-            detail.setContentsMargins(26, 0, 0, 2)
-            layout.addWidget(detail)
+            choices.addWidget(radio, index // 2, index % 2)
+        layout.addLayout(choices)
+        self.detail = label("", "muted")
+        layout.addWidget(self.detail)
 
         form = QFormLayout()
         form.setHorizontalSpacing(16)
@@ -84,7 +85,12 @@ class CampaignEditor(QDialog):
         self._fill_rooms()
         self.times = QLineEdit()
         self.times.setAccessibleName(tr("Horários"))
-        self.times.setToolTip(tr("Separe por vírgula. Cada medição começa até 15 minutos depois."))
+        self.times.setToolTip(
+            tr(
+                "Separe por vírgula, ou escreva “a cada hora” ou “a cada 30 min”. Cada medição "
+                "começa até 15 minutos depois."
+            )
+        )
         form.addRow(tr("Horários"), self.times)
         self.length = Combo()
         self.length.setAccessibleName(tr("Duração"))
@@ -118,8 +124,10 @@ class CampaignEditor(QDialog):
         cost = Card(role="quiet", margins=(16, 12, 16, 12))
         self.summary = label("")
         self.cost = label("", "small")
+        self.limit = label("", "small")
         cost.add(self.summary)
         cost.add(self.cost)
+        cost.add(self.limit)
         layout.addWidget(cost)
 
         self.start = button(tr("Começar a campanha"), "primary", on_click=self._accept)
@@ -138,6 +146,17 @@ class CampaignEditor(QDialog):
             if option.property("template") == template_id:
                 option.setChecked(True)
         self.resize(560, self.sizeHint().height())
+        self._grow()
+
+    def _grow(self) -> None:
+        """As tall as the words need: the fields are the first to be squeezed when they do not
+        fit, and the notes about the cost come and go."""
+        layout = self.layout()
+        if layout is not None:
+            layout.activate()
+            needed = layout.totalHeightForWidth(self.width())
+            if needed > self.height():
+                self.resize(self.width(), needed)
 
     # --- choices --------------------------------------------------------------------------------
 
@@ -153,7 +172,8 @@ class CampaignEditor(QDialog):
         if not checked:
             return
         chosen = self._template()
-        self.times.setText(", ".join(chosen.times))
+        self.detail.setText(tr(chosen.detail))
+        self.times.setText(plan.times_text(chosen.times))
         self.length.setCurrentIndex(LENGTHS.index(chosen.days))
         self._fill_speed(len(chosen.times), chosen.speed_tests_per_day)
         self._describe()
@@ -165,8 +185,15 @@ class CampaignEditor(QDialog):
         except ValueError as exc:
             self.error.setText(tr("“{text}” não é um horário.").format(text=exc))
             return ()
+        if len(found) > plan.MAX_TIMES:
+            self.error.setText(
+                tr("No máximo {n} horários por dia, um a cada {minutes} minutos.").format(
+                    n=plan.MAX_TIMES, minutes=plan.SHORTEST
+                )
+            )
+            return ()
         self.error.setText("")
-        return found if len(found) <= plan.MAX_TIMES else ()
+        return found
 
     def _fill_speed(self, count: int, chosen: int) -> None:
         self.speed.blockSignals(True)
@@ -198,6 +225,7 @@ class CampaignEditor(QDialog):
         if not times or scenario is None:
             self.summary.setText(tr("Escolha pelo menos um horário."))
             self.cost.setText("")
+            self.limit.setVisible(False)
             return
         days = self.length.currentData()
         first = plan.moment(service.first_useful_day(times), times[0])
@@ -208,16 +236,22 @@ class CampaignEditor(QDialog):
         self.summary.setText(
             tr("{count}, a partir de {when}.").format(count=count, when=textfmt.soon(first))
         )
+        wanted, provider = int(self.speed.currentData() or 0), self.ctx.config.provider
+        links = 2 if self._measures_all(scenario) else 1
         use = service.estimate(
             self.ctx.db,
             scenario,
             profile=Profile(self.profile.currentData()),
-            speed_tests_per_day=int(self.speed.currentData() or 0),
+            speed_tests_per_day=wanted,
             days=days,
-            links=2 if self._measures_all(scenario) else 1,
-            provider=self.ctx.config.provider,
+            links=links,
+            provider=provider,
         )
         self.cost.setText(service.data_text(use))
+        limit = service.speed_limit_text(wanted, provider, links)
+        self.limit.setText(limit or "")
+        self.limit.setVisible(limit is not None)
+        self._grow()
 
     def _measures_all(self, scenario: Scenario) -> bool:
         return self.every_link.isChecked() and not scenario.only_one_medium
