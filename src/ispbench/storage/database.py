@@ -68,6 +68,8 @@ class Database:
     def __init__(self, conn: sqlite3.Connection, report: migrations.MigrationReport) -> None:
         self.conn = conn
         self.migration = report
+        self.copies_folder = paths.backup_dir()
+        """Where the copies of this database go (``storage.copies``)."""
         self.scenarios = ScenarioRepository(conn)
         self.plans = FloorPlanRepository(conn)
         self.campaigns = CampaignRepository(conn)
@@ -92,7 +94,15 @@ class Database:
         except BaseException:
             conn.close()
             raise
-        return cls(conn, report)
+        db = cls(conn, report)
+        if folder is not None:
+            db.copies_folder = folder
+        return db
+
+    def forget(self) -> None:
+        """Everything kept in memory: the database is another one now."""
+        self.summaries.clear()
+        self.ready.clear()
 
     @property
     def schema_version(self) -> int:
@@ -101,8 +111,7 @@ class Database:
     def erase_all(self) -> None:
         """Delete every scenario, campaign and run (with what hangs from them), then rewrite the
         file so the deleted rows do not linger in free pages or in the write-ahead log."""
-        self.summaries.clear()
-        self.ready.clear()
+        self.forget()
         with transaction(self.conn):
             self.conn.execute("DELETE FROM run")
             self.conn.execute("DELETE FROM campaign")

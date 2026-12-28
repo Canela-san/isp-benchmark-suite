@@ -149,6 +149,11 @@ def short_id(value: str) -> str:
     return value.replace("-", "")[-8:]
 
 
+def runs(count: int) -> str:
+    """``1 medição``, ``312 medições``."""
+    return trn("{n} medição", "{n} medições", count).format(n=number(count, 0))
+
+
 def runs_and_days(runs: int, days: int) -> str:
     """``48 medições em 6 dias``: a conclusion rests on the days, so both are always said."""
     return tr("{runs} em {days}").format(

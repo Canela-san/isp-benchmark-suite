@@ -25,7 +25,7 @@ from ispbench.gui.theme import Tokens
 from ispbench.measured import tidy, untidy
 from ispbench.netinfo import Adapter, NetContext
 from ispbench.services import empty_old_trash
-from ispbench.storage import Database
+from ispbench.storage import Database, copies
 
 if TYPE_CHECKING:
     from ispbench.simnet import SimNetwork
@@ -85,14 +85,16 @@ class AppContext(QObject):
         self._seen = self._data_version()
 
     def _tidy(self) -> None:
-        """After an update, what versions before kept in a slower way is put in order, out of the
-        way of the screens and with a connection of its own."""
-        if not untidy(self.db):
-            return
+        """Out of the way of the screens, with a connection of its own: the weekly copy and, after
+        an update, putting in order what versions before kept in a slower way."""
 
         def work() -> None:
-            with contextlib.suppress(sqlite3.Error), Database.open(self.db_path) as db:
-                while tidy(db, budget_s=0.2) and not self._closing.wait(0.05):
+            with (
+                contextlib.suppress(sqlite3.Error, OSError),
+                Database.open(self.db_path) as db,
+            ):
+                copies.make_if_due(db, db.copies_folder)
+                while untidy(db) and tidy(db, budget_s=0.2) and not self._closing.wait(0.05):
                     pass
 
         self._tidying = threading.Thread(target=work, name="ispbench-tidy", daemon=True)
@@ -107,6 +109,13 @@ class AppContext(QObject):
             return  # our own run writes at the end, and the window refreshes then
         if self._data_version() != self._seen:
             self.data_changed.emit()
+
+    def go_back_to(self, copy: Path) -> None:
+        """Another database in the place of this one: the campaigns of the system follow it."""
+        copies.restore(self.db, copy, self.db.copies_folder)
+        with contextlib.suppress(SchedulerError):
+            service.sync(self.db, self.scheduler(), db_path=self.db_path)
+        self.data_changed.emit()
 
     def save_config(self, settings: config_module.Config) -> None:
         self.config = settings

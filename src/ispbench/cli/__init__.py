@@ -2,6 +2,7 @@
 
 from ispbench.cli import (  # noqa: F401 - they register commands
     analyze,
+    backup,
     campaigns,
     data,
     lan,

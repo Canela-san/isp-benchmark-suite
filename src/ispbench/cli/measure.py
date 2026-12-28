@@ -41,6 +41,7 @@ from ispbench.i18n import tr
 from ispbench.labels import MEDIUM_LABELS
 from ispbench.lan.protocol import LanError
 from ispbench.measured import summarize, tidy
+from ispbench.runner.awake import awake
 from ispbench.runner.connections import AUTO, NoSuchConnectionError, pick
 from ispbench.runner.lock import RunInProgressError, RunLock
 from ispbench.runner.profiles import PROFILES, ProfileSpec
@@ -532,11 +533,12 @@ def measure(
 
     start = time.monotonic()
     try:
-        if view is not None:
-            with Live(view, console=console, refresh_per_second=4, transient=True):
+        with contextlib.nullcontext() if simulate else awake():
+            if view is not None:
+                with Live(view, console=console, refresh_per_second=4, transient=True):
+                    run_through(work())
+            else:
                 run_through(work())
-        else:
-            run_through(work())
     except KeyboardInterrupt, asyncio.CancelledError:
         if saved and progress is not ProgressMode.JSON:
             console.print(

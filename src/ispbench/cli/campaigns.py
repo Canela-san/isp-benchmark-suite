@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import sqlite3
 from dataclasses import replace
 from datetime import datetime
 from enum import StrEnum
@@ -24,7 +26,7 @@ from ispbench.domain import Campaign, Profile, SkipReason
 from ispbench.i18n import tr, using
 from ispbench.runner.lock import RunInProgressError, RunLock
 from ispbench.services import same_room
-from ispbench.storage import Database
+from ispbench.storage import Database, copies
 
 
 class TemplateName(StrEnum):
@@ -350,6 +352,8 @@ def run_scheduled(
             )
         finally:
             lock.release()
+        with contextlib.suppress(OSError, sqlite3.Error):
+            copies.make_if_due(db, db.copies_folder)
         _tell(
             service.message_after(db, campaign, bundles),
             settings.notify,

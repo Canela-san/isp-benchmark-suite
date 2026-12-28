@@ -93,10 +93,6 @@ def _field_name(text: str) -> QLabel:
     return name
 
 
-def _count(runs: int) -> str:
-    return trn("{n} medição", "{n} medições", runs).format(n=runs)
-
-
 def _median(values: Sequence[float | None]) -> float | None:
     known = [v for v in values if v is not None]
     return statistics.median(known) if known else None
@@ -342,7 +338,7 @@ class HomePage(Page):
         tile = ChoiceTile(
             tr("Casa toda"),
             textfmt.mbps(whole),
-            _count(len(everywhere)),
+            textfmt.runs(len(everywhere)),
             share=(whole or 0.0) / best if best else None,
         )
         tile.setChecked(shown is None)
@@ -354,11 +350,11 @@ class HomePage(Page):
             signal = room.signal_dbm
             detail = (
                 tr("latência de {ms} · {count}").format(
-                    ms=textfmt.ms(room.latency_ms), count=_count(len(room.items))
+                    ms=textfmt.ms(room.latency_ms), count=textfmt.runs(len(room.items))
                 )
                 if signal is None
                 else tr("sinal {word} · {count}").format(
-                    word=signal_word(signal), count=_count(len(room.items))
+                    word=signal_word(signal), count=textfmt.runs(len(room.items))
                 )
             )
             speed = room.download_mbps
@@ -404,7 +400,7 @@ class HomePage(Page):
         tiles = []
         for connection, speed in zip(found, speeds, strict=True):
             latency = _median([m.metrics.latency_ms for m in connection.items])
-            count = _count(len(connection.items))
+            count = textfmt.runs(len(connection.items))
             tile = ChoiceTile(
                 connection.name,
                 textfmt.mbps(speed),

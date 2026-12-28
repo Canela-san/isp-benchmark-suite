@@ -9,6 +9,11 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 - **Campanhas de hora em hora e a cada 30 minutos,** de madrugada também. O campo de horários aceita "a cada hora" e "a cada 30 min". Na linha de comando: `--template hourly`, `--template half-hour` e `--at "a cada 30 min"`.
 - **Limite do M-Lab respeitado:** as campanhas fazem com ele no máximo 4 testes de velocidade por dia, como ele pede para programas automáticos. As outras medições seguem com latência, perda e DNS. Quando ele recusa um teste por excesso, o app diz o motivo.
 - A comparação avisa quando um lado foi medido com o M-Lab e o outro com a Cloudflare.
+- **Tudo, Só cabo ou Só Wi-Fi:** com os dois no mesmo cenário, o Início, o Histórico e a comparação mostram só o que foi medido pelo meio escolhido, e o app lembra a escolha. A comparação avisa quando um lado é de cabo e o outro de Wi-Fi. Na linha de comando: `--connection cabo` e `--connection wifi`.
+- O Histórico ganhou a coluna Conexão.
+- **Quem era o limite:** o resultado diz quando a velocidade parou na porta de rede do computador ou no Wi-Fi, e não na operadora, e quanto do plano contratado chegou.
+- **Cópia de segurança sozinha, uma por semana,** com as quatro últimas guardadas. Em Configurações, "Voltar a uma cópia…" mostra o que cada uma tem e copia o que há agora antes de trocar. Na linha de comando: `ispbench backup`.
+- **O computador não dorme no meio de uma medição.** Fechar a tampa continua funcionando como sempre.
 
 ### Mudado
 
@@ -16,6 +21,8 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 - Em `ispbench compare --json`, `median_a` e `median_b` viraram `value_a` e `value_b` (a média das medianas de cada dia), com `days_a`, `days_b` e `days_needed` ao lado.
 - **Tudo abre mais rápido:** os números de cada medição são calculados uma vez e guardados prontos. Um ano de medições a cada 30 minutos abre em 1 segundo; antes levava 14. As sondas de cada medição ficam compactadas e ocupam cerca de um décimo do espaço. As medições antigas são arrumadas em segundo plano na primeira vez que o app abre.
 - O banco passa para a versão 5, com cópia de segurança antes. Os arquivos `.ispbench` das versões anteriores continuam sendo lidos; os novos precisam desta versão.
+- "Ping" e "latência" eram dois nomes para a mesma coisa. Agora é sempre latência.
+- "Apagar" saiu da frente do resultado, no Início, e foi para o menu de três pontos.
 - A janela de nova campanha explica melhor o que acontece com o computador desligado: ele mede uma vez quando volta e segue nos próximos horários.
 
 ### Corrigido

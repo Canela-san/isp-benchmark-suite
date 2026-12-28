@@ -13,12 +13,13 @@ from PySide6.QtCore import QStandardPaths, Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QButtonGroup, QFileDialog, QLineEdit, QRadioButton, QWidget
 
-from ispbench import METHOD_VERSION, __version__, paths
+from ispbench import METHOD_VERSION, __version__, paths, textfmt
 from ispbench.analysis.diagnosis import VERSION as DIAGNOSIS_VERSION
 from ispbench.doctor import Level, Report, run_checks
 from ispbench.environment import computer_name
 from ispbench.gui import desktop, dialogs
 from ispbench.gui.context import AppContext
+from ispbench.gui.pages.copies_dialog import CopiesDialog
 from ispbench.gui.widgets import (
     CARD_MARGINS,
     Card,
@@ -28,11 +29,13 @@ from ispbench.gui.widgets import (
     button,
     column,
     header,
+    hline,
     label,
     link,
     row,
 )
 from ispbench.i18n import LANGUAGES, N_, tr
+from ispbench.storage import copies
 
 THEMES = (("system", N_("Igual ao sistema")), ("light", N_("Claro")), ("dark", N_("Escuro")))
 PROVIDERS = (
@@ -300,7 +303,46 @@ class SettingsPage(Page):
                 inside=CARD_MARGINS,
             )
         )
+        card.add(hline())
+        found = copies.copies(self.ctx.db.copies_folder)
+        words = column(
+            label(tr("Cópias automáticas"), "label"),
+            label(
+                tr("Uma por semana, sozinha; as quatro últimas ficam guardadas neste computador.")
+                if not found
+                else tr("Uma por semana, sozinha. A última: {when}, com {runs}.").format(
+                    when=textfmt.ago(found[0].made_at.astimezone()),
+                    runs=textfmt.runs(found[0].runs),
+                ),
+                "muted",
+            ),
+            spacing=2,
+        )
+        back = button(tr("Voltar a uma cópia…"), on_click=self._go_back)
+        back.setEnabled(bool(found))
+        line = row(back)
+        line.insertLayout(0, words, 1)
+        card.add(self.fold(line, inside=CARD_MARGINS))
         return card
+
+    def _go_back(self) -> None:
+        if self._busy():
+            return
+        dialog = CopiesDialog(self.ctx, self)
+        if dialog.exec() != CopiesDialog.DialogCode.Accepted or dialog.chosen is None:
+            return
+        try:
+            self.ctx.go_back_to(dialog.chosen.path)
+        except (copies.BadCopyError, OSError) as exc:
+            dialogs.inform(self, tr("Não deu para voltar a esta cópia"), str(exc), error=True)
+            return
+        dialogs.inform(
+            self,
+            tr("Pronto"),
+            tr(
+                "O app voltou a ter {runs}. O que havia antes também ficou guardado como cópia."
+            ).format(runs=textfmt.runs(dialog.chosen.runs)),
+        )
 
     def _about(self) -> Card:
         card = self._section(tr("Sobre"))
