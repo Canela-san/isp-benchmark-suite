@@ -11,7 +11,14 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QToolButton, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QToolButton,
+    QWidget,
+)
 from pytestqt.qtbot import QtBot
 
 from ispbench.detect import Provider
@@ -281,3 +288,81 @@ def test_it_all_fits_the_smallest_window(
             for c in page.widget().findChildren(QWidget)
         )[-3:]
         assert needed <= page.viewport().width(), (type(page).__name__, widest)
+
+
+# --- only the cable, only the Wi-Fi ---------------------------------------------------------------
+
+
+def _texts(widget: QWidget) -> str:
+    return "\n".join(x.text() for x in widget.findChildren(QLabel) if not x.isHidden())
+
+
+def test_only_the_cable_on_every_screen(
+    window: MainWindow, ctx: AppContext, pairs: list[RunBundle]
+) -> None:
+    scenario = make_scenario(title="Casa", medium=Medium.ANY, plan_down_mbps=600.0)
+    fill(ctx, scenario, pairs)
+    window.show_screen("home")
+    home = window.home
+    assert home.medium.buttons[""].isChecked()
+    assert home.medium.buttons["ethernet"].text().strip() == "Só cabo · 3"
+    assert "Por conexão" in _texts(home)
+    home.medium.buttons["ethernet"].click()
+    assert home.medium.value == "ethernet"
+    shown = _texts(home)
+    assert "500 Mbps" in shown and "250 Mbps" not in shown
+    assert "Por conexão" not in shown and "Com base em 3 medições" in shown
+    assert "ethernet" in ctx.config.only[scenario.id]
+    home.medium.buttons["wifi"].click()
+    shown = _texts(home)
+    assert "250 Mbps" in shown and "500 Mbps" not in shown
+
+    window.show_screen("history")
+    history = window.history
+    assert history.model.rowCount() == 6
+    history.medium.buttons["ethernet"].click()
+    assert history.model.rowCount() == 3
+    from ispbench.gui.pages.history import LINK
+
+    assert {history.model.item(r, LINK).text() for r in range(3)} == {"Cabo"}
+    assert not history.table.isColumnHidden(LINK)
+    history.clear_filters()
+    assert history.model.rowCount() == 6
+
+
+def test_nothing_by_the_cable_says_what_to_do(
+    window: MainWindow, ctx: AppContext, pairs: list[RunBundle]
+) -> None:
+    scenario = make_scenario(title="Casa", medium=Medium.ANY)
+    fill(ctx, scenario, [b for b in pairs if b.run.iface_kind is Medium.WIFI])
+    window.show_screen("home")
+    ctx.save_config(ctx.config.with_medium(scenario.id, "ethernet"))
+    window.home.refresh()
+    shown = _texts(window.home)
+    assert "Nenhuma medição por cabo nos últimos 30 dias" in shown and "Há 3 por Wi-Fi" in shown
+    assert "Ainda sem medições por cabo" in shown and "250 Mbps" not in shown
+
+
+def test_comparing_the_cable_with_the_wifi_of_another_home_warns(
+    window: MainWindow, ctx: AppContext, pairs: list[RunBundle]
+) -> None:
+    one = make_scenario(title="Claro", medium=Medium.ANY)
+    other = make_scenario(title="Vivo", medium=Medium.ANY)
+    fill(ctx, one, pairs)
+    copies = [replace(b, run=replace(b.run, id=f"x{b.run.id}"), private=None) for b in pairs]
+    fill(ctx, other, copies)
+    window.show_screen("compare")
+    page = window.compare
+    keys = [str(page.a.itemData(i)) for i in range(page.a.count())]
+    cable = next(k for k in keys if k.startswith(f"{one.id}|ethernet"))
+    wifi = next(k for k in keys if k.startswith(f"{other.id}|wifi"))
+    page.choose(cable, wifi)
+    assert "Um lado foi medido por cabo e o outro por Wi-Fi" in _texts(page)
+    button = next(b for b in page.findChildren(QPushButton) if b.text() == "Usar só cabo")
+    button.click()
+    assert [page.a.itemText(i) for i in range(page.a.count())] == ["Claro", "Vivo"]
+    assert (page.a.currentText(), page.b.currentText()) == ("Claro", "Vivo")
+    assert "Um lado foi medido por cabo" not in _texts(page)
+    # Asked for by its own name, the Wi-Fi comes back whatever the filter.
+    page.choose(cable, wifi)
+    assert ctx.config.medium(None) == "" and page.b.currentData() == wifi

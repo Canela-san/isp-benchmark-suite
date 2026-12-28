@@ -106,7 +106,7 @@ def test_result_page_explains_the_run(
     shown = texts(window.run_page)
     assert "Sua conexão está boa" in shown
     assert "Onde está o gargalo" in shown
-    for name in ("Download", "Upload", "Ping", "Jitter", "Perda", "Bufferbloat"):
+    for name in ("Download", "Upload", "Latência", "Jitter", "Perda", "Bufferbloat"):
         assert name in shown
 
 

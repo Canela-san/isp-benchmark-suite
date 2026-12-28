@@ -711,10 +711,12 @@ class RunRepository:
         since: str | None = None,
         skip: Sequence[Profile] = (),
         ignored: bool = True,
+        medium: Medium | None = None,
     ) -> list[Run]:
         """Runs, newest first; ``since`` is a UTC time in the stored format, ``skip`` the profiles
         to leave out. ``ignored=False`` also leaves out what the person set aside: averages,
-        verdicts and comparisons ask for that. What is in the trash never comes."""
+        verdicts and comparisons ask for that. ``medium``: only by the cable, or by the Wi-Fi. What
+        is in the trash never comes."""
         query = f"SELECT {self._LISTED} FROM run"  # noqa: S608 - fixed column names
         params: list[Any] = []
         where = ["deleted_at IS NULL"]
@@ -726,6 +728,9 @@ class RunRepository:
         if since is not None:
             where.append("started_at >= ?")
             params.append(since)
+        if medium is not None:
+            where.append("iface_kind = ?")
+            params.append(str(medium))
         for profile in skip:
             where.append("profile <> ?")
             params.append(str(profile))

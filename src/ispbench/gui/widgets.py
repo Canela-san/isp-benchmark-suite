@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from functools import partial
+from typing import Any
 
-from PySide6.QtCore import QPoint, QPointF, QSize, Qt, QTimer
+from PySide6.QtCore import QPoint, QPointF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QFocusEvent,
     QFont,
@@ -19,6 +21,7 @@ from PySide6.QtWidgets import (
     QAbstractButton,
     QAbstractSpinBox,
     QBoxLayout,
+    QButtonGroup,
     QComboBox,
     QDoubleSpinBox,
     QFrame,
@@ -42,6 +45,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ispbench import textfmt
 from ispbench.analysis.verdicts import Level
 from ispbench.gui import icons
 from ispbench.gui.theme import LEVEL_SYMBOLS, Tokens, level_color
@@ -61,7 +65,7 @@ HELP: dict[str, tuple[str, str]] = {
         N_("Quanto a sua conexão envia por segundo: pesa em chamadas de vídeo e backups."),
     ),
     "latency": (
-        N_("Ping (latência)"),
+        N_("Latência (ping)"),
         N_("Tempo que um sinal leva para ir e voltar. Quanto menor, melhor."),
     ),
     "jitter": (
@@ -300,6 +304,22 @@ def more(menu: QMenu, name: str, tokens: Tokens) -> QToolButton:
     return widget
 
 
+def dots(menu: QMenu, name: str, tokens: Tokens, *, on_dark: bool = False) -> QToolButton:
+    """Three dots with what is rarely wanted, for a place where "Mais" would call for attention."""
+    widget = QToolButton()
+    color = tokens.sidebar_muted if on_dark else tokens.text_muted
+    widget.setIcon(icons.icon("ellipsis", color, 18))
+    widget.setIconSize(icons.size(18))
+    widget.setAccessibleName(name)
+    widget.setToolTip(name)
+    widget.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+    widget.setCursor(Qt.CursorShape.PointingHandCursor)
+    widget.setProperty("role", "dots")
+    menu.setParent(widget, menu.windowFlags())
+    widget.setMenu(menu)
+    return widget
+
+
 def link(text: str, on_click: Callable[[], object]) -> QToolButton:
     widget = QToolButton()
     widget.setText(text)
@@ -326,6 +346,61 @@ class HeroFrame(QFrame):
         super().resizeEvent(event)
         width = min(self.strip, self.width() // 4)
         self.field.setGeometry(self.width() - width, 0, width, self.height())
+
+
+class MediumPicker(QFrame):
+    """``Tudo | Só cabo | Só Wi-Fi``, with how many runs each has: the same on every screen with
+    numbers, always in sight, because it changes what they say."""
+
+    chosen = Signal(str)
+    """``ethernet``, ``wifi`` or nothing."""
+
+    def __init__(self, tokens: Tokens) -> None:
+        super().__init__()
+        self.setProperty("role", "segments")
+        self.setAccessibleName(tr("Medições por cabo, por Wi-Fi ou todas"))
+        line = QHBoxLayout(self)
+        line.setContentsMargins(3, 3, 3, 3)
+        line.setSpacing(2)
+        self.group = QButtonGroup(self)
+        self.buttons: dict[str, QToolButton] = {}
+        for value, name, icon_name in (
+            ("", N_("Tudo"), None),
+            ("ethernet", N_("Só cabo"), "ethernet-port"),
+            ("wifi", N_("Só Wi-Fi"), "wifi"),
+        ):
+            choice = QToolButton()
+            choice.setProperty("role", "segment")
+            choice.setCheckable(True)
+            choice.setCursor(Qt.CursorShape.PointingHandCursor)
+            if icon_name:
+                choice.setIcon(
+                    icons.icon(icon_name, tokens.text_muted, 15, active=tokens.accent_text)
+                )
+                choice.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            choice.setProperty("name", name)
+            choice.clicked.connect(partial(self.chosen.emit, value))
+            self.group.addButton(choice)
+            self.buttons[value] = choice
+            line.addWidget(choice)
+        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self.show_counts({})
+
+    @property
+    def value(self) -> str:
+        return next((v for v, b in self.buttons.items() if b.isChecked()), "")
+
+    def select(self, value: str) -> None:
+        """Mark one without telling anybody."""
+        self.buttons.get(value, self.buttons[""]).setChecked(True)
+
+    def show_counts(self, counts: Mapping[Any, int]) -> None:
+        for value, choice in self.buttons.items():
+            name = tr(str(choice.property("name")))
+            count = counts.get(value or None)
+            text = name if count is None else f"{name} · {textfmt.number(count, 0)}"
+            choice.setText(f" {text}" if value else text)  # Qt glues the icon to the text
+            choice.setAccessibleName(text)
 
 
 class ChoiceTile(QPushButton):

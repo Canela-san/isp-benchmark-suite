@@ -377,6 +377,24 @@ def stylesheet(t: Tokens) -> str:
         background: {t.accent}; border-color: {t.accent}; color: {t.accent_text};
     }}
     QToolButton[role="tool"]:disabled {{ color: {t.text_muted}; background: transparent; }}
+    QFrame[role="segments"] {{
+        background: {t.surface_alt}; border: 1px solid {t.border}; border-radius: 12px;
+    }}
+    QToolButton[role="segment"] {{
+        background: transparent; border: 2px solid transparent; border-radius: 9px;
+        padding: 5px 12px; font-weight: 600; color: {t.text_muted};
+    }}
+    QToolButton[role="segment"]:hover {{ color: {t.text}; background: {t.surface}; }}
+    QToolButton[role="segment"]:focus {{ border-color: {t.text}; }}
+    QToolButton[role="segment"]:checked {{ background: {t.accent}; color: {t.accent_text}; }}
+    QToolButton[role="dots"] {{
+        background: transparent; border: 2px solid transparent; border-radius: 9px; padding: 3px;
+    }}
+    QToolButton[role="dots"]:hover {{ background: {t.surface_alt}; }}
+    QToolButton[role="dots"]:focus {{ border-color: {t.text}; }}
+    QToolButton[role="dots"]::menu-indicator {{ image: none; }}
+    QFrame[role="hero"] QToolButton[role="dots"]:hover {{ background: {t.sidebar_hover}; }}
+    QFrame[role="hero"] QToolButton[role="dots"]:focus {{ border-color: {t.sidebar_text}; }}
     QToolButton[role="help"] {{
         background: transparent;
         border: none;

@@ -53,7 +53,7 @@ def room_list(
     table = Table(title=chosen.title, title_justify="left")
     table.add_column("Cômodo")
     table.add_column("Conexão")
-    for name in ("Medições", "Download", "Upload", "Ping", "Sinal"):
+    for name in ("Medições", "Download", "Upload", "Latência", "Sinal"):
         table.add_column(name, justify="right")
     for side in found:
         table.add_row(

@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QProgressBar,
     QVBoxLayout,
     QWidget,
@@ -24,7 +25,7 @@ from ispbench import labels, textfmt
 from ispbench.analysis.verdicts import Verdict
 from ispbench.campaigns import plan, service
 from ispbench.campaigns.plan import Stage
-from ispbench.domain import Profile, Scenario
+from ispbench.domain import Medium, Profile, Scenario
 from ispbench.environment import signal_word
 from ispbench.gui import charts, dialogs, library
 from ispbench.gui.context import AppContext
@@ -35,10 +36,12 @@ from ispbench.gui.widgets import (
     ChoiceTile,
     Combo,
     HeroFrame,
+    MediumPicker,
     Page,
     button,
     clear_layout,
     column,
+    dots,
     label,
     level_badge,
     link,
@@ -49,14 +52,17 @@ from ispbench.gui.widgets import (
 from ispbench.i18n import N_, tr, trn
 from ispbench.netinfo import NetContext
 from ispbench.services import (
+    ONLY,
     Connection,
     Measured,
     RoomSide,
+    by_medium,
     connections,
     daily,
     dns_notice,
     listed,
     measured,
+    media_count,
     move_runs,
     new_scene,
     plan_share,
@@ -163,7 +169,11 @@ class HomePage(Page):
         if scenario is None:
             self._welcome()
             return
-        recent = measured(ctx.db, scenario_id=scenario.id, days=VERDICT_DAYS)
+        everything = measured(ctx.db, scenario_id=scenario.id, days=VERDICT_DAYS)
+        only = ctx.config.medium(scenario.id)
+        medium = Medium(only) if only else None
+        counts = media_count(everything)
+        recent = by_medium(everything, medium)
         found = connections(recent)
         shown = self._shown(scenario, found, recent)
         if shown is not None:
@@ -175,11 +185,18 @@ class HomePage(Page):
             recent = list(place.items)
         last_any = recent[0] if recent else None
         if last_any is None:
-            older = measured(ctx.db, scenario_id=scenario.id, limit=1)
+            older = measured(ctx.db, scenario_id=scenario.id, limit=1, medium=medium)
             last_any = older[0] if older else None
         several = shown is not None and len(found) > 1
-        what = [shown.name if shown and several else None, last_any.run.room if last_any else None]
+        named = shown is not None and (several or medium is not None)
+        what = [shown.name if shown and named else None, last_any.run.room if last_any else None]
         self.add(self._hero(scenario, last_any, " · ".join(w for w in what if w) or None))
+        if medium is not None or all(counts[m] for m in ONLY):
+            self.add(self._medium_line(scenario, only, counts))
+        if medium is not None and not recent:
+            self.add(self._none_by(scenario, medium, counts))
+            self.body.addStretch(1)
+            return
         if several:
             self.add(self._by_connection(scenario, found, shown))
         if len(rooms) > 1:
@@ -198,6 +215,49 @@ class HomePage(Page):
         self.body.addStretch(1)
 
     # --- parts ----------------------------------------------------------------------------------
+
+    def _medium_line(
+        self, scenario: Scenario, only: str, counts: dict[Medium | None, int]
+    ) -> QBoxLayout:
+        """Everything below is of the cable, of the Wi-Fi, or of both. The choice is of each
+        scenario, and it stays."""
+        picker = self.medium = MediumPicker(self.ctx.tokens)
+        picker.select(only)
+        picker.show_counts(counts)
+        picker.chosen.connect(partial(self._look_only_at, scenario.id))
+        return self.fold(row(label(tr("Mostrar"), "small", wrap=False), picker, None))
+
+    def _look_only_at(self, scenario_id: str, medium: str) -> None:
+        self.ctx.save_config(self.ctx.config.with_medium(scenario_id, medium))
+        self._refresh_here()
+        self.medium.buttons[medium].setFocus()
+
+    def _none_by(
+        self, scenario: Scenario, medium: Medium, counts: dict[Medium | None, int]
+    ) -> Card:
+        """Nothing by the cable yet: what there is, and what to do to have it."""
+        cable = medium is Medium.ETHERNET
+        other = counts[Medium.WIFI if cable else Medium.ETHERNET]
+        card = Card()
+        card.add(
+            label(
+                tr("Nenhuma medição por cabo nos últimos 30 dias")
+                if cable
+                else tr("Nenhuma medição por Wi-Fi nos últimos 30 dias"),
+                "h3",
+            )
+        )
+        if cable:
+            text = tr(
+                "Há {n} por Wi-Fi. Ligue o cabo e teste de novo: as próximas da campanha também "
+                "já contam."
+            )
+        else:
+            text = tr("Há {n} por cabo. Solte o cabo e teste de novo pelo Wi-Fi.")
+        card.add(label(text.format(n=other), "muted"))
+        show = button(tr("Mostrar tudo"), on_click=partial(self._look_only_at, scenario.id, ""))
+        card.add(row(show, None))
+        return card
 
     def _welcome(self) -> None:
         t = self.ctx.tokens
@@ -293,8 +353,8 @@ class HomePage(Page):
                 continue
             signal = room.signal_dbm
             detail = (
-                tr("ping de {ping} · {count}").format(
-                    ping=textfmt.ms(room.latency_ms), count=_count(len(room.items))
+                tr("latência de {ms} · {count}").format(
+                    ms=textfmt.ms(room.latency_ms), count=_count(len(room.items))
                 )
                 if signal is None
                 else tr("sinal {word} · {count}").format(
@@ -343,12 +403,12 @@ class HomePage(Page):
         best = max((s for s in speeds if s is not None), default=None)
         tiles = []
         for connection, speed in zip(found, speeds, strict=True):
-            ping = _median([m.metrics.latency_ms for m in connection.items])
+            latency = _median([m.metrics.latency_ms for m in connection.items])
             count = _count(len(connection.items))
             tile = ChoiceTile(
                 connection.name,
                 textfmt.mbps(speed),
-                tr("ping de {ping} · {count}").format(ping=textfmt.ms(ping), count=count),
+                tr("latência de {ms} · {count}").format(ms=textfmt.ms(latency), count=count),
                 share=speed / best if speed is not None and best else None,
             )
             tile.setChecked(connection is shown)
@@ -441,17 +501,17 @@ class HomePage(Page):
                     caption = tr("de download, {pct} do plano").format(pct=textfmt.pct(share, 0))
                 pairs = [
                     (tr("Upload"), textfmt.mbps(m.upload_mbps)),
-                    (tr("Ping"), textfmt.ms(m.latency_ms)),
+                    (tr("Latência"), textfmt.ms(m.latency_ms)),
                     (tr("Perda"), textfmt.pct(m.loss_pct)),
                 ]
             else:
                 # No speed this time: lead with what there is, and say why.
                 big = textfmt.ms(m.latency_ms)
-                spoken = tr("Ping: {value}").format(value=big)
+                spoken = tr("Latência: {value}").format(value=big)
                 caption = (
-                    tr("de ping; o teste de velocidade falhou")
+                    tr("de latência; o teste de velocidade falhou")
                     if last.bundle.throughput
-                    else tr("de ping; a velocidade não foi medida")
+                    else tr("de latência; a velocidade não foi medida")
                 )
                 pairs = [
                     (tr("Jitter"), textfmt.ms(m.jitter_ms)),
@@ -471,23 +531,32 @@ class HomePage(Page):
             right.addLayout(facts)
             right.addSpacing(8)
             details = link(tr("Ver o resultado completo"), lambda: self.open_run.emit(m.run_id))
-            remove = link(tr("Apagar"), partial(self._discard, m.run_id))
-            remove.setAccessibleName(tr("Apagar a última medição"))
-            remove.setToolTip(tr("Vai para a lixeira; dá para desfazer."))
-            for each in (details, remove):
-                each.setStyleSheet(f"color: {t.accent}; padding: 0; margin-left: -4px;")
-            right.addLayout(row(details, remove, None, spacing=20))
+            details.setStyleSheet(f"color: {t.accent}; padding: 0; margin-left: -4px;")
+            menu = QMenu()
+            menu.addAction(tr("Apagar esta medição"), partial(self._discard, m.run_id))
+            others = dots(menu, tr("Mais ações para a última medição"), t, on_dark=True)
+            right.addLayout(row(details, others, None, spacing=10))
         else:
-            right.addWidget(label(tr("Ainda sem medições"), "h3"))
+            only = self.ctx.config.medium(scenario.id)
             right.addWidget(
                 label(
-                    tr(
-                        "Faça o primeiro teste: leva cerca de um minuto e não precisa configurar "
-                        "nada."
-                    ),
-                    "muted",
+                    {
+                        "ethernet": tr("Ainda sem medições por cabo"),
+                        "wifi": tr("Ainda sem medições por Wi-Fi"),
+                    }.get(only, tr("Ainda sem medições")),
+                    "h3",
                 )
             )
+            if not only:
+                right.addWidget(
+                    label(
+                        tr(
+                            "Faça o primeiro teste: leva cerca de um minuto e não precisa "
+                            "configurar nada."
+                        ),
+                        "muted",
+                    )
+                )
         right.addStretch(1)
         outer.addLayout(right, 2)
 
@@ -817,6 +886,20 @@ class HomePage(Page):
                     tr("Plano"),
                     [(chart.x_range[0], plan), (chart.x_range[1], plan)],
                     t.chart_second,
+                    dashed=True,
+                    dots=False,
+                    reference=True,
+                )
+            )
+        ceilings = [m.ceiling_mbps for m in week if m.ceiling_mbps is not None]
+        by_cable = week and all(m.run.iface_kind is Medium.ETHERNET for m in recent)
+        port = _median(ceilings) if by_cable and points else None
+        if port is not None and port < 1.25 * max(plan or 0.0, max(y or 0.0 for _, y in points)):
+            series.append(
+                charts.Series(
+                    tr("Teto da porta"),
+                    [(chart.x_range[0], port), (chart.x_range[1], port)],
+                    t.text_muted,
                     dashed=True,
                     dots=False,
                     reference=True,

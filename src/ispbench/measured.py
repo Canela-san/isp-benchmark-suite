@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ispbench.analysis.metrics import FORMULAS, RunMetrics, local_time, run_metrics
-from ispbench.domain import Profile, Run, RunBundle
+from ispbench.domain import Medium, Profile, Run, RunBundle
 from ispbench.domain.clock import format_utc
 from ispbench.environment import signal_of
 from ispbench.storage import Database
@@ -127,16 +127,23 @@ def measured(
     limit: int | None = None,
     lan: bool = False,
     ignored: bool = False,
+    medium: Medium | None = None,
 ) -> list[Measured]:
     """Runs newest first, with their numbers. ``lan`` includes the tests against a partner
     computer, which say nothing about the internet; ``ignored``, the runs the person set aside,
-    which count for nothing but stay in the history."""
+    which count for nothing but stay in the history; ``medium``, only the ones by the cable, or by
+    the Wi-Fi."""
     since = format_utc(datetime.now(UTC) - timedelta(days=days)) if days else None
     skip = () if lan else (Profile.LAN,)
     return with_numbers(
         db,
         db.runs.select(
-            scenario_id=scenario_id, since=since, limit=limit, skip=skip, ignored=ignored
+            scenario_id=scenario_id,
+            since=since,
+            limit=limit,
+            skip=skip,
+            ignored=ignored,
+            medium=medium,
         ),
     )
 

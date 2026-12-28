@@ -74,6 +74,8 @@ from ispbench.i18n import N_, tr
 from ispbench.services import (
     Measured,
     fastest_sentence,
+    limit_sentence,
+    plan_sentence,
     plan_share,
     run_verdicts,
     sides,
@@ -170,9 +172,10 @@ class RunPage(Page):
             else:
                 verdicts = run_verdicts([Measured.of(bundle)])
                 headline, missing = summary_parts(verdicts)
+                arrived = plan_sentence(metrics, scenario)
+                limit = limit_sentence(metrics, scenario)
                 texts = [label(headline, "h2")]
-                if missing:
-                    texts.append(label(missing, "lead"))
+                texts += [label(x, "lead") for x in (arrived, limit, missing) if x]
                 self.add(column(*texts))
             self.add(self._tiles(metrics, scenario, bundle))
             if self.mode != "diagnosis":
@@ -225,7 +228,7 @@ class RunPage(Page):
                 share=(m.download_mbps or 0.0) / best if best else None,
                 facts=(
                     (tr("Upload"), textfmt.mbps(m.upload_mbps)),
-                    (tr("Ping"), textfmt.ms(m.latency_ms)),
+                    (tr("Latência"), textfmt.ms(m.latency_ms)),
                     (tr("Perda"), textfmt.pct(m.loss_pct)),
                     (tr("Bufferbloat"), m.bufferbloat_grade or textfmt.DASH),
                 ),
@@ -305,13 +308,9 @@ class RunPage(Page):
             tr("Voltar a considerar") if run.ignored else tr("Desconsiderar"),
             partial(self._set_ignored, not run.ignored),
         )
-        remove = button("", "danger", icon_name="trash-2", tokens=t, on_click=self._discard)
-        remove.setAccessibleName(tr("Apagar medição"))
-        remove.setToolTip(tr("Apagar medição. Vai para a lixeira; dá para desfazer."))
-        others = more(menu, tr("Mais ações para esta medição"), t)
-        remove.setFixedSize(44, others.sizeHint().height())
-        actions += [remove, others]
-        actions.append(again)
+        menu.addSeparator()
+        menu.addAction(tr("Apagar medição"), self._discard)
+        actions += [more(menu, tr("Mais ações para esta medição"), t), again]
         layout = header(title, subtitle, *actions)
         if run.status in STATUS_PILLS:
             pill = label(tr(STATUS_PILLS[run.status]), "pill-accent", wrap=False)
@@ -456,7 +455,7 @@ class RunPage(Page):
                 help_key="upload",
             ),
             MetricTile(
-                tr("Ping"),
+                tr("Latência"),
                 textfmt.ms(m.latency_ms),
                 tr("p95 de {value}").format(value=textfmt.ms(m.latency_p95_ms))
                 if m.latency_p95_ms is not None

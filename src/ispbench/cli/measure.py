@@ -45,7 +45,7 @@ from ispbench.runner.connections import AUTO, NoSuchConnectionError, pick
 from ispbench.runner.lock import RunInProgressError, RunLock
 from ispbench.runner.profiles import PROFILES, ProfileSpec
 from ispbench.runner.toolkit import Toolkit
-from ispbench.services import same_room
+from ispbench.services import limit_sentence, plan_sentence, same_room
 from ispbench.storage import Database
 
 PHASE_LABELS = {
@@ -147,7 +147,9 @@ class _LiveView:
         return Group(Text(self.title, style="bold"), self.progress, line)
 
 
-def print_summary(bundle: RunBundle, metrics: RunMetrics, elapsed_s: float) -> None:
+def print_summary(
+    bundle: RunBundle, metrics: RunMetrics, elapsed_s: float, scenario: Scenario | None = None
+) -> None:
     run = bundle.run
     status = STATUS_LABELS.get(str(run.status), str(run.status))
     console.print(
@@ -173,6 +175,9 @@ def print_summary(bundle: RunBundle, metrics: RunMetrics, elapsed_s: float) -> N
     for left, left_value, right, right_value in rows:
         table.add_row(f"[dim]{left}[/]", left_value, f"[dim]{right}[/]", right_value)
     console.print(table)
+    for sentence in (plan_sentence(m, scenario), limit_sentence(m, scenario)):
+        if sentence:
+            console.print(sentence, highlight=False)
     if metrics.outages:
         console.print(
             f"[red]Quedas:[/] {metrics.outages} ({textfmt.seconds(metrics.outage_s)} sem resposta)"
@@ -548,7 +553,8 @@ def measure(
             sys.stdout.write(line + "\n")
     elif progress is ProgressMode.TEXT:
         if len(saved) == 1:
-            print_summary(saved[0], run_metrics(saved[0]), time.monotonic() - start)
+            elapsed = time.monotonic() - start
+            print_summary(saved[0], run_metrics(saved[0]), elapsed, scenario)
         else:
             print_side_by_side(saved)
     return saved

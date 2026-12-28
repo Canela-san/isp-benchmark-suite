@@ -13,6 +13,7 @@ from dataclasses import dataclass, fields
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from ispbench.analysis.ceiling import ceiling_mbps, limited_by
 from ispbench.analysis.stats import median
 from ispbench.domain import (
     Direction,
@@ -118,6 +119,10 @@ class RunMetrics:
     flags: tuple[str, ...] = ()
     speed_provider: str | None = None
     """Who served the internet speed test: M-Lab and Cloudflare do not measure alike."""
+    ceiling_mbps: float | None = None
+    """The most the cable's port or the Wi-Fi lets a download show (``analysis.ceiling``)."""
+    limited_by: str | None = None
+    """``port`` or ``wifi`` when the download came close to that."""
 
     def get(self, name: str) -> float | None:
         value = getattr(self, name)
@@ -126,7 +131,7 @@ class RunMetrics:
     @classmethod
     def numeric_fields(cls) -> tuple[str, ...]:
         skip = {"run_id", "scenario_id", "started_at", "local_time", "method_version", "flags"}
-        skip.add("speed_provider")
+        skip |= {"speed_provider", "ceiling_mbps", "limited_by"}
         return tuple(f.name for f in fields(cls) if f.name not in skip and f.name != "approximate")
 
 
@@ -218,6 +223,8 @@ def run_metrics(bundle: RunBundle) -> RunMetrics:
     web_ids = tuple(t.id for t in builtin_catalog().targets if t.category is Category.WEB)
     web = [s for s in series if s.target_id in web_ids and s.probe is ProbeKind.HTTPS]
     dns = {name: [s for s in series if s.target_id == name] for name in _DNS}
+    rates = [r for r in (run.wifi_rx_mbps, run.wifi_tx_mbps) if r is not None]
+    ceiling = ceiling_mbps(run.iface_kind, run.link_mbps, max(rates, default=None), down)
     return RunMetrics(
         run_id=run.id,
         scenario_id=run.scenario_id,
@@ -272,6 +279,8 @@ def run_metrics(bundle: RunBundle) -> RunMetrics:
         outages=len(outages),
         outage_s=round(sum((e.duration_ms or 0) for e in outages) / 1000, 3),
         approximate=approximate,
+        ceiling_mbps=ceiling,
+        limited_by=limited_by(run.iface_kind, down, ceiling),
         flags=run.flags,
     )
 

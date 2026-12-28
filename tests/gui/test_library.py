@@ -12,7 +12,14 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtWidgets import QAbstractButton, QLabel, QLineEdit, QPlainTextEdit, QWidget
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QToolButton,
+    QWidget,
+)
 from pytestqt.qtbot import QtBot
 
 from ispbench.domain import Medium, RunBundle, Scenario
@@ -170,12 +177,12 @@ def test_delete_from_the_home_screen(
 ) -> None:
     window.show_screen("home")
     last = ctx.db.runs.select(scenario_id=two_scenarios[0].id, limit=1)[0]
-    remove = next(
+    others = next(
         b
-        for b in window.home.findChildren(QAbstractButton)
-        if b.accessibleName() == "Apagar a última medição"
+        for b in window.home.findChildren(QToolButton)
+        if b.accessibleName() == "Mais ações para a última medição"
     )
-    remove.click()
+    others.menu().actions()[0].trigger()
     assert [r.id for r, _ in ctx.db.runs.trash()] == [last.id]
     assert window.history.notice.isVisible()
 

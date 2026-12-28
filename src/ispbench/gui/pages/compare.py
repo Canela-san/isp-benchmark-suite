@@ -8,11 +8,11 @@ from dataclasses import dataclass
 from functools import partial
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from ispbench import textfmt
 from ispbench.analysis.compare import LAN_METRICS, MIN_DAYS, Comparison, Outcome, compare
-from ispbench.domain import Scenario
+from ispbench.domain import Medium, Scenario
 from ispbench.environment import Trait
 from ispbench.gui import charts, dialogs, reports
 from ispbench.gui.context import AppContext
@@ -20,6 +20,7 @@ from ispbench.gui.theme import SCENARIO_COLORS, scenario_color
 from ispbench.gui.widgets import (
     Card,
     Combo,
+    MediumPicker,
     NameCombo,
     Page,
     button,
@@ -32,7 +33,16 @@ from ispbench.gui.widgets import (
     row,
 )
 from ispbench.i18n import N_, tr
-from ispbench.services import Measured, connections, measured, run_verdicts, scenes, sides
+from ispbench.services import (
+    ONLY,
+    Measured,
+    by_medium,
+    connections,
+    measured,
+    run_verdicts,
+    scenes,
+    sides,
+)
 
 HELP_OF = {
     "download_mbps": "download",
@@ -113,6 +123,8 @@ class ComparePage(Page):
         self.b = NameCombo()
         self.b.setAccessibleName(tr("Segundo lado"))
         self._sides: dict[str, Side] = {}
+        self.medium = MediumPicker(ctx.tokens)
+        self.medium.chosen.connect(self._look_only_at)
         self.by.currentIndexChanged.connect(lambda _: self.refresh())
         self.within.currentIndexChanged.connect(lambda _: self.refresh())
         self.a.currentIndexChanged.connect(lambda _: self._render())
@@ -126,7 +138,7 @@ class ComparePage(Page):
         return None if value is None else Trait(value)
 
     def refresh(self) -> None:
-        kept = (self.by, self.within, self.a, self.b)
+        kept = (self.by, self.within, self.a, self.b, self.medium)
         for widget in kept:
             widget.setParent(None)
         self.clear()
@@ -154,7 +166,8 @@ class ComparePage(Page):
             choice.addWidget(label(tr("em"), "label", wrap=False))
             choice.addWidget(self.within)
         choice.addStretch(1)
-        self.add(choice)
+        choice.addWidget(self.medium)
+        self.add(self.fold(choice))
         self._sides = {side.key: side for side in self._found_sides()}
         if len(self._sides) < 2:
             self.add(self._too_few())
@@ -166,8 +179,8 @@ class ComparePage(Page):
             combo.clear()
             for side in self._sides.values():
                 combo.addItem(side.name, side.key)
-        self.a.setCurrentIndex(max(0, self.a.findData(chosen_a)))
-        index_b = self.b.findData(chosen_b)
+        self.a.setCurrentIndex(max(0, self._find(self.a, chosen_a)))
+        index_b = self._find(self.b, chosen_b)
         self.b.setCurrentIndex(index_b if index_b >= 0 else 1)
         if self.a.currentIndex() == self.b.currentIndex():
             self.b.setCurrentIndex(0 if self.a.currentIndex() else 1)
@@ -184,6 +197,26 @@ class ComparePage(Page):
         self.body.addStretch(1)
         self._render()
 
+    @staticmethod
+    def _find(combo: NameCombo, wanted: object) -> int:
+        """Where a side is now. Looking only at the cable, a scenario stands for its only
+        connection, and the other way around."""
+        exact = combo.findData(wanted)
+        if exact >= 0 or not isinstance(wanted, str):
+            return exact
+        own = wanted.split("|")[0]
+        keys = [str(combo.itemData(i)).split("|")[0] for i in range(combo.count())]
+        return keys.index(own) if own in keys else -1
+
+    def _look_only_at(self, medium: str) -> None:
+        self.ctx.save_config(self.ctx.config.with_medium(None, medium))
+        self.refresh()
+
+    @property
+    def _only(self) -> Medium | None:
+        only = self.ctx.config.medium(None)
+        return Medium(only) if only else None
+
     def _fill_within(self) -> None:
         chosen = self.within.currentData()
         self.within.blockSignals(True)
@@ -196,9 +229,15 @@ class ComparePage(Page):
 
     def _found_sides(self) -> list[Side]:
         """What there is to compare: the scenarios, or the runs gathered by what they share."""
-        db, trait = self.ctx.db, self.trait
+        db, trait, only = self.ctx.db, self.trait, self._only
+        self.medium.select(self.ctx.config.medium(None))
         if trait is None:
-            every = [side for s in db.scenarios.list() for side in sides(db, s, lan=True)]
+            every = [
+                side
+                for s in db.scenarios.list()
+                for side in sides(db, s, lan=True, medium=only)
+                if side.items or only is None
+            ]
             colors = _colors([side.scenario for side in every])
             return [
                 Side(
@@ -211,7 +250,7 @@ class ComparePage(Page):
                 )
                 for side, color in zip(every, colors, strict=True)
             ]
-        items = measured(db, scenario_id=self.within.currentData(), lan=True)
+        items = measured(db, scenario_id=self.within.currentData(), lan=True, medium=only)
         if trait is Trait.CONNECTION:
             return [
                 Side(c.key, c.name, scenario_color(None, index), list(c.items))
@@ -232,6 +271,16 @@ class ComparePage(Page):
 
     def _too_few(self) -> Card:
         t, trait = self.ctx.tokens, self.trait
+        if self._only is not None:
+            return empty_state(
+                "git-compare-arrows",
+                tr("Não há dois lados medidos por cabo")
+                if self._only is Medium.ETHERNET
+                else tr("Não há dois lados medidos por Wi-Fi"),
+                tr("Mostre tudo para comparar também com as outras conexões."),
+                t,
+                button(tr("Mostrar tudo"), on_click=lambda: self._look_only_at("")),
+            )
         if trait is None:
             return empty_state(
                 "git-compare-arrows",
@@ -268,6 +317,9 @@ class ComparePage(Page):
         )
 
     def choose(self, first: str, second: str) -> None:
+        if self._only is not None:  # what was asked for may be the other connection
+            self.ctx.save_config(self.ctx.config.with_medium(None, ""))
+            self.refresh()
         self.by.setCurrentIndex(0)
         for combo, wanted in ((self.a, first), (self.b, second)):
             keys = [str(combo.itemData(i)) for i in range(combo.count())]
@@ -276,7 +328,8 @@ class ComparePage(Page):
             combo.setCurrentIndex(keys.index(wanted) if wanted in keys else found)
 
     def choose_rooms(self, scenario_id: str, first: str, second: str) -> None:
-        """Two rooms of a scenario, side by side."""
+        """Two rooms of a scenario, side by side, as they were on the home screen."""
+        self.ctx.save_config(self.ctx.config.with_medium(None, self.ctx.config.medium(scenario_id)))
         self.by.setCurrentIndex(self.by.findData(str(Trait.ROOM)))
         self.within.setCurrentIndex(max(0, self.within.findData(scenario_id)))
         for combo, wanted in ((self.a, first), (self.b, second)):
@@ -317,6 +370,9 @@ class ComparePage(Page):
         for warning in (result.period_warning, result.method_warning, self._mixed(a, b)):
             if warning:
                 inner.addWidget(label(warning, "callout"))
+        apart = self._different_media(a, b)
+        if apart is not None:
+            inner.addWidget(apart)
         early = min(result.days_a, result.days_b) < MIN_DAYS
         if early and any(m.metric not in LAN_METRICS for m in result.measured):
             inner.addWidget(
@@ -331,6 +387,46 @@ class ComparePage(Page):
         inner.addWidget(self._table(result, name_a, name_b, a.color, b.color))
         inner.addWidget(self._uses(a.runs, b.runs, name_a, name_b))
         inner.addWidget(self._charts(a.runs, b.runs, name_a, name_b, a.color, b.color))
+
+    def _different_media(self, a: Side, b: Side) -> QFrame | None:
+        """The cable against the Wi-Fi, or both in the same average: the difference may be of the
+        Wi-Fi, and not of what is being compared. When there is enough by one of them, a click
+        leaves only it."""
+        same_home = a.scenario_id is not None and a.scenario_id == b.scenario_id
+        if self.trait is Trait.CONNECTION or same_home or self._only is not None:
+            return None
+        media = [{m.run.iface_kind for m in side.runs} & set(ONLY) for side in (a, b)]
+        if not all(media) or len(media[0] | media[1]) < 2:
+            return None
+        text = (
+            tr(
+                "Um lado foi medido por cabo e o outro por Wi-Fi. A diferença pode vir do Wi-Fi, e "
+                "não do que você quer comparar."
+            )
+            if not media[0] & media[1]
+            else tr(
+                "Estes lados juntam medições por cabo e por Wi-Fi. A diferença pode vir de quantas "
+                "cada um tem."
+            )
+        )
+        bar = QFrame()
+        bar.setProperty("role", "noticeBar")
+        line = row(label(text))
+        line.setContentsMargins(16, 10, 10, 10)
+        line.setStretch(0, 1)
+        everything = [
+            side.runs
+            if self.trait is not None
+            else measured(self.ctx.db, scenario_id=side.scenario_id)
+            for side in (a, b)
+        ]
+        for medium, name in ((Medium.ETHERNET, tr("Usar só cabo")),
+                             (Medium.WIFI, tr("Usar só Wi-Fi"))):  # fmt: skip
+            if all(by_medium(runs, medium) for runs in everything):
+                line.addWidget(button(name, on_click=partial(self._look_only_at, str(medium))))
+                break
+        bar.setLayout(line)
+        return bar
 
     def _mixed(self, a: Side, b: Side) -> str | None:
         """Two computers measured on two different plans say more about the plans; the cable in
@@ -452,7 +548,7 @@ class ComparePage(Page):
         layout.setSpacing(16)
         for metric, unit, title in (
             ("download_mbps", "Mbps", tr("Download")),
-            ("latency_ms", "ms", tr("Ping")),
+            ("latency_ms", "ms", tr("Latência")),
         ):
             strip = charts.DotStrip(t, unit, title=title)
             strip.set_groups(

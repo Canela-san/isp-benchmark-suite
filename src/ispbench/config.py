@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import math
 import tomllib
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +18,7 @@ from ispbench import paths
 PROVIDERS = ("cloudflare", "ndt7", "none")
 THEMES = ("system", "light", "dark")
 PROFILES = ("quick", "standard")
+MEDIA = ("ethernet", "wifi")
 NOTIFY = ("problems", "all", "none")
 
 
@@ -39,6 +40,9 @@ class Config:
     via: str = "all"
     """With more than one connection on, by which the app measures: ``all``, a kind (``ethernet``,
     ``wifi``) or a card."""
+    only: dict[str, str] = field(default_factory=dict)
+    """Of each scenario, whether the screens show only the cable (``ethernet``) or only the Wi-Fi
+    (``wifi``). ``all`` is for the lists with every scenario."""
     dns_notice_off: str = ""
     """Address of the DNS whose notice the person hid from the home screen."""
     scene_notice_off: str = ""
@@ -46,6 +50,13 @@ class Config:
     notify: str = "problems"
     """When a scheduled measurement ends: ``problems`` (and the end of a campaign), ``all`` or
     ``none``."""
+
+    def medium(self, scenario_id: str | None) -> str:
+        """``ethernet``, ``wifi``, or nothing for both together."""
+        return self.only.get(scenario_id or "all", "")
+
+    def with_medium(self, scenario_id: str | None, medium: str) -> Config:
+        return replace(self, only={**self.only, scenario_id or "all": medium})
 
     def with_(self, **changes: Any) -> Config:
         return replace(self, **changes)
@@ -76,6 +87,7 @@ def _from_dict(data: dict[str, Any]) -> Config:
     profile = str(app.get("profile", "quick"))
     active = app.get("active_scenario")
     notify = str(data.get("campaigns", {}).get("notify", "problems"))
+    only = data.get("only", {})
     try:
         hops = max(0, int(export.get("trim_route_hops", 2)))
     except TypeError, ValueError:
@@ -90,6 +102,9 @@ def _from_dict(data: dict[str, Any]) -> Config:
         active_scenario=str(active) if active else None,
         profile=profile if profile in PROFILES else "quick",
         via=str(app.get("via", "all")) or "all",
+        only={str(k): str(v) for k, v in only.items() if v in MEDIA}
+        if isinstance(only, dict)
+        else {},
         dns_notice_off=str(app.get("dns_notice_off", "")),
         scene_notice_off=str(app.get("scene_notice_off", "")),
         notify=notify if notify in NOTIFY else "problems",
@@ -118,6 +133,7 @@ def save(config: Config, path: Path | None = None) -> Path:
             "dns_notice_off": config.dns_notice_off or None,
             "scene_notice_off": config.scene_notice_off or None,
         },
+        "only": {key: medium or None for key, medium in config.only.items()},
         "campaigns": {"notify": config.notify},
     }
     for name, values in sections.items():

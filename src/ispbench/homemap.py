@@ -66,7 +66,7 @@ METRICS = (
     MapMetric("upload", N_("Upload"), lambda m: m.metrics.upload_mbps, textfmt.mbps),
     MapMetric(
         "gateway",
-        N_("Ping até o roteador"),
+        N_("Latência até o roteador"),
         lambda m: m.metrics.gateway_ms,
         textfmt.ms,
         less_is_better=True,

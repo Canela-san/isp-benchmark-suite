@@ -241,7 +241,7 @@ class PingCard(ToolCard):
             x_format=lambda x: textfmt.elapsed(x),
             x_axis=charts.seconds_axis,
             empty_text=tr("O gráfico aparece quando o ping começar."),
-            title=tr("Ping ao vivo"),
+            title=tr("Latência ao vivo"),
             min_height=150,
         )
         self.add(self.chart)
@@ -267,7 +267,7 @@ class PingCard(ToolCard):
         self.points.append((float(len(self.points)), event.get("ms")))
         shown = self.points[-PING_POINTS:]
         color = self.ctx.tokens.chart_main
-        self.chart.set_series([charts.Series(tr("Ping"), shown, color, dots=len(shown) < 40)])
+        self.chart.set_series([charts.Series(tr("Latência"), shown, color, dots=len(shown) < 40)])
         lost = sum(1 for _, ms in self.points if ms is None)
         times = sorted(ms for _, ms in self.points if ms is not None)
         middle = times[len(times) // 2] if times else None

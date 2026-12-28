@@ -30,6 +30,7 @@ from ispbench.environment import (
     Trait,
     computer_name,
     connection_of,
+    medium_named,
     scene,
 )
 from ispbench.labels import describe
@@ -66,6 +67,10 @@ def history(
     room: Annotated[
         str | None, typer.Option("--room", help="Só neste cômodo (parte do nome).")
     ] = None,
+    connection: Annotated[
+        str | None,
+        typer.Option("--connection", "-c", help='Só por esta conexão: "cabo", "wifi", "Wi-Fi 6".'),
+    ] = None,
     limit: Annotated[int, typer.Option("--limit", "-n", help="Quantas mostrar.", min=1)] = 20,
     as_json: Annotated[bool, typer.Option("--json", help="Saída em JSON.")] = False,
     db_path: DbOption = None,
@@ -77,9 +82,12 @@ def history(
         Trait.NETWORK: network,
         Trait.ROOM: room,
     }
+    medium = medium_named(connection) if connection else None
+    if medium is None:
+        wanted[Trait.CONNECTION] = connection
     with Database.open(db_path) as db:
         chosen = resolve_scenario(db, scenario) if scenario else None
-        runs = db.runs.select(scenario_id=chosen.id if chosen else None)
+        runs = db.runs.select(scenario_id=chosen.id if chosen else None, medium=medium)
         if any(wanted.values()):
             where = scenes(db, runs)
             runs = [r for r in runs if _matches(where, r, wanted)]
@@ -207,7 +215,7 @@ def show(
     duration = 0.0
     if run.ended_at:
         duration = (parse_utc(run.ended_at) - parse_utc(run.started_at)).total_seconds()
-    print_summary(bundle, metrics, duration)
+    print_summary(bundle, metrics, duration, scenario)
     if metrics.approximate:
         console.print("[dim]Medição da ferramenta antiga: a latência é a média, não a mediana.[/]")
     table = Table(title="Latência por destino", title_justify="left")

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
 from ispbench import textfmt
+from ispbench.analysis.ceiling import PORT
 from ispbench.analysis.dns_advice import DnsAdvice, dns_advice
 from ispbench.analysis.metrics import RunMetrics
 from ispbench.analysis.stats import percentile
@@ -111,6 +112,26 @@ def connections(items: Sequence[Measured]) -> list[Connection]:
     ]
 
 
+ONLY = (Medium.ETHERNET, Medium.WIFI)
+"""What the screens let people look at alone. The Wi-Fi puts its own limit and its own swings on
+top of what the ISP delivers, so this is the choice that changes a conclusion the most."""
+
+
+def by_medium(items: Iterable[Measured], medium: Medium | None) -> list[Measured]:
+    """Only the runs by the cable, or by the Wi-Fi; ``None`` for all."""
+    return [m for m in items if medium is None or m.run.iface_kind is medium]
+
+
+def media_count(items: Iterable[Measured]) -> dict[Medium | None, int]:
+    """How many runs there are by each medium, and in all (``None``)."""
+    found: dict[Medium | None, int] = {None: 0, **dict.fromkeys(ONLY, 0)}
+    for item in items:
+        found[None] += 1
+        if item.run.iface_kind in found and item.run.iface_kind is not None:
+            found[item.run.iface_kind] += 1
+    return found
+
+
 def fastest_sentence(runs: Sequence[tuple[str, RunMetrics]]) -> str:
     """Of runs made one after the other, each through its own connection, which was faster and by
     how much. Empty without two speeds to compare."""
@@ -144,10 +165,16 @@ class Side:
 
 
 def sides(
-    db: Database, scenario: Scenario, *, lan: bool = False, room: str | None = None
+    db: Database,
+    scenario: Scenario,
+    *,
+    lan: bool = False,
+    room: str | None = None,
+    medium: Medium | None = None,
 ) -> list[Side]:
-    """``room``: only what was measured there; without it, the whole home."""
-    items = measured(db, scenario_id=scenario.id, lan=lan)
+    """``room``: only what was measured there; without it, the whole home. ``medium``: only by the
+    cable, or by the Wi-Fi."""
+    items = measured(db, scenario_id=scenario.id, lan=lan, medium=medium)
     title = scenario.title
     if room is not None:
         items, title = [m for m in items if m.run.room == room], f"{title} · {room}"
@@ -466,6 +493,38 @@ def listed(names: Sequence[str]) -> str:
     return ", ".join(names[:-1]) + tr(" e ") + names[-1] if len(names) > 1 else "".join(names)
 
 
+def plan_sentence(m: RunMetrics, scenario: Scenario | None) -> str:
+    """``Chegaram 480 Mbps, 96% dos 500 Mbps do plano.`` Empty without a plan or a speed."""
+    plan = scenario.plan_down_mbps if scenario else None
+    share = plan_share(m.download_mbps, plan)
+    if share is None:
+        return ""
+    return tr("Chegaram {speed}, {pct} dos {plan} do plano.").format(
+        speed=textfmt.mbps(m.download_mbps), pct=textfmt.pct(share, 0), plan=textfmt.mbps(plan)
+    )
+
+
+NEARLY_ALL = 97.0
+"""From this share of the plan on, nothing is missing that a limit would have to explain."""
+
+
+def limit_sentence(m: RunMetrics, scenario: Scenario | None) -> str:
+    """When the number is of the computer's port or of the Wi-Fi, and not of the ISP."""
+    share = plan_share(m.download_mbps, scenario.plan_down_mbps if scenario else None)
+    if m.limited_by is None or (share is not None and share >= NEARLY_ALL):
+        return ""
+    ceiling = textfmt.mbps(m.ceiling_mbps)
+    if m.limited_by == PORT:
+        return tr(
+            "É o máximo que a porta de rede deixa medir (cerca de {ceiling}): a operadora pode "
+            "estar entregando mais."
+        ).format(ceiling=ceiling)
+    return tr(
+        "É perto do máximo que este Wi-Fi costuma passar (cerca de {ceiling}): a operadora pode "
+        "estar entregando mais. Pelo cabo dá para saber."
+    ).format(ceiling=ceiling)
+
+
 def plan_share(value: float | None, plan: float | None) -> float | None:
     if value is None or not plan:
         return None
@@ -601,6 +660,7 @@ __all__ = [
     "ScenarioInfo",
     "Side",
     "band_text",
+    "by_medium",
     "clean_room",
     "connection_sentence",
     "connections",
@@ -609,11 +669,14 @@ __all__ = [
     "empty_old_trash",
     "fastest_sentence",
     "known_rooms",
+    "limit_sentence",
     "listed",
     "measured",
+    "media_count",
     "move_runs",
     "nat_type",
     "new_scene",
+    "plan_sentence",
     "plan_share",
     "recheck_marks",
     "room_as_place",

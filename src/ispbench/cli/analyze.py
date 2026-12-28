@@ -16,7 +16,9 @@ from ispbench.analysis.verdicts import builtin_thresholds, verdicts
 from ispbench.cli.base import CliError, DbOption, app, console, write_json
 from ispbench.cli.scenarios import resolve_scenario
 from ispbench.domain import Scenario
-from ispbench.environment import connection_of
+from ispbench.environment import connection_of, medium_named
+from ispbench.i18n import tr
+from ispbench.labels import MEDIUM_LABELS
 from ispbench.services import Side, connections, nat_type, same_room, sides
 from ispbench.storage import Database
 
@@ -40,7 +42,11 @@ _SHORT = {
 
 ConnectionOption = Annotated[
     str | None,
-    typer.Option("--connection", "-c", help='Só as medições de uma conexão, ex.: "Wi-Fi 6".'),
+    typer.Option(
+        "--connection",
+        "-c",
+        help='Só as medições de uma conexão: "cabo", "wifi" ou uma exata, como "Wi-Fi 6".',
+    ),
 ]
 
 
@@ -60,6 +66,16 @@ def _sides(
         raise CliError(f"“{scenario.title}” não foi medido em “{wanted_room}”. Cômodos: {rooms}")
     if connection is None:
         return found
+    medium = medium_named(connection)
+    if medium is not None:
+        one = sides(db, scenario, lan=True, room=wanted_room, medium=medium)
+        items = tuple(m for side in one for m in side.items)
+        if items:
+            name = tr(MEDIUM_LABELS[medium]) if len(one) > 1 else connections(items)[0].name
+            items = tuple(sorted(items, key=lambda m: m.run.started_at, reverse=True))
+            title = scenario.title if wanted_room is None else f"{scenario.title} · {wanted_room}"
+            key = f"{scenario.id}|{medium}"
+            return [Side(key, f"{title} · {name}", scenario, name, items)]
     wanted = connection.casefold()
     for side in found:
         name = side.connection or (connections(side.items)[0].name if side.items else "")

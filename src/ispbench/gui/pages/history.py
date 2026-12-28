@@ -47,9 +47,9 @@ from PySide6.QtWidgets import (
 )
 
 from ispbench import textfmt
-from ispbench.domain import RunStatus
+from ispbench.domain import Medium, RunStatus
 from ispbench.domain import flags as run_flags
-from ispbench.environment import Scene, Trait
+from ispbench.environment import Scene, Trait, connection_of
 from ispbench.gui import dialogs, icons, library, reports
 from ispbench.gui.context import AppContext
 from ispbench.gui.pages.run import PROFILE_NAMES
@@ -57,6 +57,7 @@ from ispbench.gui.rooms import ask_room
 from ispbench.gui.theme import Tokens
 from ispbench.gui.widgets import (
     Combo,
+    MediumPicker,
     NameCombo,
     Page,
     button,
@@ -66,7 +67,16 @@ from ispbench.gui.widgets import (
     row,
 )
 from ispbench.i18n import N_, tr, trn
-from ispbench.services import TRASH_DAYS, Measured, known_rooms, measured, scenes, trash
+from ispbench.services import (
+    TRASH_DAYS,
+    Measured,
+    by_medium,
+    known_rooms,
+    measured,
+    media_count,
+    scenes,
+    trash,
+)
 
 PERIODS = ((7, N_("Últimos 7 dias")), (30, N_("Últimos 30 dias")), (90, N_("Últimos 90 dias")),
            (None, N_("Qualquer data")))  # fmt: skip
@@ -94,10 +104,10 @@ UNKNOWN = "?"
 """Runs from before the app looked at the computer, or of a system that did not say."""
 SORT_ROLE = Qt.ItemDataRole.UserRole + 1
 RUN_ROLE = Qt.ItemDataRole.UserRole + 2
-PICK, WHEN, SCENARIO, ROOM, COMPUTER, PROFILE, DOWN, UP, PING, LOSS, STATE = range(11)
-NUMBERS = (DOWN, UP, PING, LOSS)
+PICK, WHEN, SCENARIO, LINK, ROOM, COMPUTER, PROFILE, DOWN, UP, LATENCY, LOSS, STATE = range(12)
+NUMBERS = (DOWN, UP, LATENCY, LOSS)
 """Columns of numbers: aligned to the right, header included."""
-LEAST_WANTED = (PROFILE, LOSS, PING, UP)
+LEAST_WANTED = (PROFILE, LOSS, LATENCY, UP)
 """What leaves the table first when the window is narrow."""
 NAME_WIDTH = 150
 ONE_LINE = 860
@@ -258,6 +268,7 @@ class HistoryPage(Page):
         self.notice = library.NoticeBar(t)
         self.add(self.notice)
         self.add(self.filters)
+        self.add(self.medium)
         self.add(self.panel)
         self.add(self._selection_line())
         self.empty = empty_state(
@@ -310,6 +321,8 @@ class HistoryPage(Page):
         self._filter_grid.setContentsMargins(0, 0, 0, 0)
         self._filter_grid.setSpacing(10)
 
+        self.medium = MediumPicker(t)
+        self.medium.chosen.connect(self._look_only_at)
         self.panel = QWidget()
         self._panel_grid = QGridLayout(self.panel)
         self._panel_grid.setContentsMargins(0, 0, 0, 0)
@@ -453,7 +466,14 @@ class HistoryPage(Page):
         self.search.blockSignals(True)
         self.search.clear()
         self.search.blockSignals(False)
+        if self.ctx.config.medium(None):
+            self.ctx.save_config(self.ctx.config.with_medium(None, ""))
         self.period_filter.setCurrentIndex(self.period_filter.count() - 1)
+        self._fill()
+
+    def _look_only_at(self, medium: str) -> None:
+        ctx, scenario_id = self.ctx, self.scenario_filter.currentData()
+        ctx.save_config(ctx.config.with_medium(scenario_id, medium))
         self._fill()
 
     def _toggle_panel(self) -> None:
@@ -544,6 +564,10 @@ class HistoryPage(Page):
             items = [
                 m for m in items if self._passes(m, where, titles.get(m.run.scenario_id, ""), words)
             ]
+            only = self.ctx.config.medium(self.scenario_filter.currentData())
+            self.medium.select(only)
+            self.medium.show_counts(media_count(items))
+            items = by_medium(items, Medium(only) if only else None)
         self._label_more()
         self._fill_table(items, titles, where, since)
         self._show_mode(len(items))
@@ -564,6 +588,7 @@ class HistoryPage(Page):
         self.leave.setVisible(self.in_trash)
         self.purge_all.setVisible(self.in_trash and thrown > 0)
         self.filters.setVisible(not self.in_trash and anything)
+        self.medium.setVisible(not self.in_trash and anything)
         if self.in_trash or not anything:
             self.panel.hide()
         self.trash_link.setText(tr("Lixeira ({n})").format(n=thrown))
@@ -594,12 +619,13 @@ class HistoryPage(Page):
                 "",
                 tr("Quando"),
                 tr("Cenário"),
+                tr("Conexão"),
                 tr("Cômodo"),
                 tr("Computador"),
                 tr("Perfil"),
                 tr("Download"),
                 tr("Upload"),
-                tr("Ping"),
+                tr("Latência"),
                 tr("Perda"),
                 tr("Apagada") if self.in_trash else tr("Situação"),
             ]
@@ -626,10 +652,12 @@ class HistoryPage(Page):
                 order_of_state = since[run.id].timestamp()
             scenario = titles.get(run.scenario_id, "—")
             computer = where.of(run, Trait.COMPUTER)
+            kind = connection_of(run)
             cells: list[tuple[str, object]] = [
                 ("", m.started_at),
                 (textfmt.when(m.local_time, year=m.local_time.year != this_year), m.started_at),
                 (run.title or scenario, scenario),
+                (kind.short if kind else "—", str(kind.order) if kind else "9"),
                 (run.room or "—", run.room or ""),
                 (computer[1] if computer else "—", computer[1] if computer else ""),
                 (tr(PROFILE_NAMES.get(str(run.profile), str(run.profile))), str(run.profile)),

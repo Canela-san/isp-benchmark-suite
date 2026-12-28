@@ -1260,6 +1260,19 @@
         "local_time": {
           "type": "string",
           "format": "date-time"
+        },
+        "ceiling_mbps": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "limited_by": {
+          "enum": [
+            "port",
+            "wifi",
+            null
+          ]
         }
       },
       "additionalProperties": false

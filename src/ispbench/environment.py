@@ -133,6 +133,19 @@ def connection_of(run: Run) -> ConnectionKind | None:
     return ConnectionKind(run.iface_kind, run.wifi_standard, band_of(run.wifi_freq_mhz))
 
 
+def medium_named(text: str) -> Medium | None:
+    """The cable or the Wi-Fi as people write them, without a standard or a band."""
+    word = "".join(c for c in text.casefold() if c.isalnum())
+    return {
+        "cabo": Medium.ETHERNET,
+        "cable": Medium.ETHERNET,
+        "ethernet": Medium.ETHERNET,
+        "wifi": Medium.WIFI,
+        "celular": Medium.CELLULAR,
+        "cellular": Medium.CELLULAR,
+    }.get(word)
+
+
 def connection_names(runs: Sequence[Run]) -> list[str]:
     """A name for each run of one test. Two of the same kind (two cables) also say the card."""
     names = []
