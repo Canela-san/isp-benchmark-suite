@@ -29,17 +29,7 @@ def inhibit_command(why: str) -> list[str]:
 
 
 @contextmanager
-def awake(why: str = "Medição da internet em andamento") -> Iterator[None]:
-    if sys.platform == "win32":
-        import ctypes
-
-        kernel = ctypes.windll.kernel32
-        kernel.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
-        try:
-            yield
-        finally:
-            kernel.SetThreadExecutionState(ES_CONTINUOUS)
-        return
+def _held_by_systemd(why: str) -> Iterator[None]:
     holder: subprocess.Popen[bytes] | None = None
     if shutil.which("systemd-inhibit"):
         with contextlib.suppress(OSError):
@@ -54,9 +44,26 @@ def awake(why: str = "Medição da internet em andamento") -> Iterator[None]:
         yield
     finally:
         if holder is not None:
-            with contextlib.suppress(OSError):
-                holder.stdin.close()  # type: ignore[union-attr]
+            if holder.stdin is not None:
+                with contextlib.suppress(OSError):
+                    holder.stdin.close()
             try:
                 holder.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 holder.kill()
+
+
+@contextmanager
+def awake(why: str = "Medição da internet em andamento") -> Iterator[None]:
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel = ctypes.windll.kernel32
+        kernel.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
+        try:
+            yield
+        finally:
+            kernel.SetThreadExecutionState(ES_CONTINUOUS)
+    else:
+        with _held_by_systemd(why):
+            yield

@@ -67,7 +67,7 @@ BY = (
     (Trait.CONNECTION, N_("Conexões")),
     (Trait.NETWORK, N_("Redes")),
     (Trait.ROOM, N_("Cômodos")),
-    (EVENT, N_("Antes e depois de um evento")),
+    (EVENT, N_("Antes e depois")),
 )
 ONLY_ONE = {
     Trait.COMPUTER: N_(
@@ -643,7 +643,7 @@ class ComparePage(Page):
         holder = QWidget()
         layout = QHBoxLayout(holder)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(16)
+        cards = []
         for metric, unit, title in (
             ("download_mbps", "Mbps", tr("Download")),
             ("latency_ms", "ms", tr("Latência")),
@@ -676,7 +676,8 @@ class ComparePage(Page):
             )
             card.add(strip)
             card.add(label(tr("Cada ponto é uma medição; o traço é a mediana."), "small"))
-            layout.addWidget(card, 1)
+            cards.append(card)
+        layout.addLayout(self.flow(cards, most=2, spacing=16))
         return holder
 
     def _report(self) -> None:

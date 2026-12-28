@@ -7,6 +7,7 @@ before an update (``storage.migrations``) are in the same folder and work the sa
 
 from __future__ import annotations
 
+import contextlib
 import re
 import sqlite3
 from contextlib import closing
@@ -95,6 +96,9 @@ def make(conn: sqlite3.Connection, folder: Path, kind: Kind, now: datetime | Non
     folder.mkdir(parents=True, exist_ok=True)
     at = (now or datetime.now(UTC)).astimezone(UTC)
     destination = folder / f"ispbench-{kind}-{at.strftime(_STAMP)}.db"
+    while destination.exists():  # two in one second: the other may even be the one being read
+        at += timedelta(seconds=1)
+        destination = folder / f"ispbench-{kind}-{at.strftime(_STAMP)}.db"
     temporary = destination.with_suffix(".tmp")
     temporary.unlink(missing_ok=True)
     try:
@@ -106,7 +110,8 @@ def make(conn: sqlite3.Connection, folder: Path, kind: Kind, now: datetime | Non
     same = [p for p in folder.iterdir() if (named := _named(p)) and named[0] is kind]
     most = KEEP_UNDO if kind is Kind.UNDO else KEEP
     for old in sorted(same, key=lambda p: p.name, reverse=True)[most:]:
-        old.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):  # in use, on Windows: it leaves the next time
+            old.unlink(missing_ok=True)
     return destination
 
 

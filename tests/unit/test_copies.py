@@ -119,3 +119,33 @@ def test_from_the_command_line(filled: Database, tmp_path: Path) -> None:
     assert done.exit_code == 0, done.output
     with Database.open(tmp_path / "x.db") as again:
         assert again.runs.count() == 3
+
+
+def test_two_in_the_same_second_are_two(filled: Database) -> None:
+    """The second one must not take the place of the first: it may be the one being read."""
+    folder = filled.copies_folder
+    first = copies.make(filled.conn, folder, Kind.UNDO, NOW)
+    add_run(filled)
+    second = copies.make(filled.conn, folder, Kind.UNDO, NOW)
+    assert first != second
+    assert [c.runs for c in copies.copies(folder)] == [4, 3]
+
+
+def test_an_old_copy_in_use_only_leaves_later(
+    filled: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows does not delete an open file, and the oldest may be the one being gone back to."""
+    folder = filled.copies_folder
+    for _ in range(copies.KEEP_UNDO):
+        copies.make(filled.conn, folder, Kind.UNDO, NOW)
+
+    def busy(path: Path, missing_ok: bool = False) -> None:
+        if path.suffix == ".db":
+            raise PermissionError(5, "Access is denied")
+
+    with monkeypatch.context() as held:
+        held.setattr(Path, "unlink", busy)
+        copies.make(filled.conn, folder, Kind.UNDO, NOW)
+    assert len(copies.copies(folder)) == copies.KEEP_UNDO + 1
+    copies.make(filled.conn, folder, Kind.UNDO, NOW)
+    assert len(copies.copies(folder)) == copies.KEEP_UNDO

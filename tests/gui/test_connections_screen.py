@@ -37,7 +37,7 @@ from ispbench.netinfo import collect_all
 from ispbench.runner.core import Runner
 from ispbench.simnet import PRESETS, SimNetwork
 from tests.factories import make_scenario
-from tests.gui.conftest import QUICK
+from tests.gui.conftest import QUICK, WIDE
 
 pytestmark = pytest.mark.gui
 
@@ -274,7 +274,7 @@ def test_it_all_fits_the_smallest_window(
 ) -> None:  # fmt: skip
     """The letters of another system may be wider than the ones of this one."""
     request.addfinalizer(lambda: qapp.setStyleSheet(""))
-    qapp.setStyleSheet(theme.stylesheet(LIGHT) + "* { letter-spacing: 1.5px; }")
+    qapp.setStyleSheet(theme.stylesheet(LIGHT) + WIDE)
     window.resize(window.minimumSize())
     window.open_run(home_of_two[1][0], "result")
     window.show_screen("compare")

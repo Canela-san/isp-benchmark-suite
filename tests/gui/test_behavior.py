@@ -31,6 +31,7 @@ from ispbench.gui.main_window import MainWindow
 from ispbench.gui.theme import LIGHT
 from ispbench.gui.widgets import Combo, SpeedBox
 from ispbench.watch.autostart import MemoryAutostart
+from tests.gui.conftest import WIDE
 
 pytestmark = pytest.mark.gui
 
@@ -66,7 +67,7 @@ def test_scrolling_the_page_never_changes_a_value(
     assert after == before
 
 
-@pytest.mark.parametrize("letters", ["", "* { letter-spacing: 1.5px; }"], ids=["usual", "wide"])
+@pytest.mark.parametrize("letters", ["", WIDE], ids=["usual", "wide"])
 def test_every_screen_fits_the_smallest_window(
     qapp: QApplication, window: MainWindow, ctx: AppContext,
     two_scenarios: tuple[Scenario, Scenario], letters: str, request: pytest.FixtureRequest,

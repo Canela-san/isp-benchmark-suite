@@ -36,6 +36,8 @@ from ispbench.simnet import PRESETS, SimConfig, SimNetwork
 from ispbench.storage import Database
 from tests.factories import make_scenario
 
+WIDE = "* { letter-spacing: 1.5px; font-family: 'DejaVu Sans'; }"
+"""The font of a bare Ubuntu, wider than most, with even more room between the letters."""
 QUICK = PROFILES[Profile.QUICK].scaled(0.006)
 
 
