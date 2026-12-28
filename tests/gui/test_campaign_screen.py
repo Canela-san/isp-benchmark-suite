@@ -28,6 +28,7 @@ from ispbench.gui import charts, dialogs
 from ispbench.gui.context import AppContext
 from ispbench.gui.main_window import MainWindow
 from ispbench.gui.pages.campaign_editor import CampaignEditor
+from ispbench.watch.autostart import MemoryAutostart
 
 pytestmark = pytest.mark.gui
 
@@ -206,7 +207,12 @@ def test_erasing_takes_the_timers_too(
         "scenario": lambda: window.scenarios.delete(scenario, 5),
         "everything": window.settings._erase,
     }
+    watch = MemoryAutostart()
+    watch.install(["run"])
+    ctx.autostart = lambda: watch
+    alone = len(ctx.db.scenarios.list()) == 1
     actions[erase]()
+    assert watch.installed() == (erase == "scenario" and not alone)
     assert scheduler.tasks == {}
     assert ctx.db.campaigns.list() == []
 

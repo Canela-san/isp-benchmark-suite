@@ -46,7 +46,7 @@ Uma campanha mede um cenário sozinha, em horários marcados, por alguns dias. �
 - **Internet fora do ar não é pulada.** Com o computador na rede certa e a internet sem responder, a medição é feita e registrada como falha: é o que uma campanha precisa mostrar.
 - **Velocidade em rodízio.** O teste de velocidade é o que gasta dados. Quando ele não vai em todas as medições, muda de horário a cada dia, então no fim da campanha todos os horários têm medidas. Os modelos de hora em hora e de 30 minutos fazem 8 por dia, o que cobre todos os horários numa semana.
 - **Limite do M-Lab.** A [política de uso](https://www.measurementlab.net/aup/) dele pede que programas automáticos façam no máximo 4 testes por dia, e a partir de 40 num dia ele para de responder. As campanhas respeitam os 4, somando todas as do computador; as outras medições saem sem velocidade. Para medir a velocidade mais vezes, use a Cloudflare.
-- **Isso parece um ataque?** Não. Fora do teste de velocidade, cada destino recebe uma sonda por segundo durante a medição, menos do que uma página aberta. Se um servidor recusar, a medição registra a falha e as outras seguem.
+- **Isso parece um ataque?** Não. Fora do teste de velocidade, cada destino recebe uma sonda por segundo durante a medição, menos do que uma página aberta. A busca por [microcortes](#microcortes) manda 25 por segundo por 20 segundos, menos do que uma chamada de voz. Se um servidor recusar, a medição registra a falha e as outras seguem.
 - **Tráfego de internet.** A estimativa usa a velocidade já medida no cenário ou, sem ela, a do plano. Sem nenhuma das duas, o app diz que não sabe. É o que passa pela internet, não o que fica no computador: o que o teste baixa é descartado, e cada medição guarda cerca de 70 KB de resultados.
 
 ## As fases
@@ -56,7 +56,11 @@ Uma campanha mede um cenário sozinha, em horários marcados, por alguns dias. �
 3. **Velocidade.** Download e depois upload. Enquanto isso, cinco sondas por segundo vão para o roteador e para a Cloudflare: é a latência sob carga.
 4. **DNS e sites.** Dez consultas de nomes famosos ao DNS em uso e ao da Cloudflare, mais dez de sites menos visitados aos mesmos dois, e cinco aberturas de página (o tempo até o primeiro byte por HTTPS). Veja [Aviso do DNS](#aviso-do-dns).
 5. **Rota.** O caminho até os destinos de referência, salto a salto.
-6. **Redes em volta.** Só no Wi-Fi: o app conta as outras redes e quantas usam o mesmo canal. A busca ocupa a placa de rede por alguns segundos, então fica para o fim, quando tudo já foi medido.
+6. **Microcortes.** Muitos pacotes por segundo, por 20 segundos (10 no perfil Rápido). Veja [Microcortes](#microcortes).
+7. **Serviços.** Quanto tempo os serviços do dia a dia levam para atender. Veja [Serviços](#serviços).
+8. **Redes em volta.** Só no Wi-Fi: o app conta as outras redes e quantas usam o mesmo canal. A busca ocupa a placa de rede por alguns segundos, então fica para o fim, quando tudo já foi medido.
+
+As fases 6 e 7 são da versão 0.6.0. Elas vêm depois das que já existiam, para os números de antes e de agora continuarem comparáveis.
 
 Se você cancelar no meio, o que foi medido até ali fica guardado, marcado como cancelado.
 
@@ -73,6 +77,7 @@ Se você cancelar no meio, o que foi medido até ali fica guardado, marcado como
 | AWS nos EUA (Virgínia) | Uma referência internacional |
 | DNS em uso e o da Cloudflare | Quanto tempo leva para achar um endereço, de sites famosos e dos menos visitados |
 | Google e Cloudflare por HTTPS | O tempo de abrir uma página |
+| Os [serviços](#serviços) da sua lista | Se o que você usa todo dia atende rápido e de perto |
 
 A lista completa, com os endereços e as sondas de cada destino, fica no catálogo do app (`src/ispbench/data/targets.toml`). Uma mudança no catálogo muda a versão dele, que também vai gravada em cada medição.
 
@@ -92,6 +97,7 @@ A lista completa, com os endereços e as sondas de cada destino, fica no catálo
 | Perda | Sondas sem resposta, em porcentagem de todas as enviadas |
 | Download e upload | Mediana da vazão medida a cada 250 ms, depois de 2 s de aquecimento, em 6 conexões |
 | Bufferbloat | Quanto a latência até a Cloudflare sobe com a rede ocupada, comparada com a rede parada |
+| Microcorte | Um décimo de segundo ou mais sem chegar nada, nos dois destinos ao mesmo tempo |
 | Queda | Todos os destinos de referência sem resposta por 5 segundos ou mais |
 
 A nota de bufferbloat vai de A a F: A abaixo de 5 ms, B abaixo de 30, C abaixo de 60, D abaixo de 200 e F acima.
@@ -100,7 +106,37 @@ O teste de velocidade usa a Cloudflare. O app também sabe usar o NDT7 do M-Lab,
 
 ### Quedas
 
-Uma queda é quando nenhum destino de referência responde por 5 segundos ou mais. Se o computador está na rede e nada além do roteador responde, por meio nenhum, a queda é a medição inteira.
+Uma queda é quando nenhum destino de referência responde por 5 segundos ou mais. Se o computador está na rede e nada além do roteador responde, por meio nenhum, a queda é a medição inteira. Fora das medições, quem vê as quedas é o [vigia](#vigia-de-quedas).
+
+### Microcortes
+
+Uma página nem nota um corte de dois décimos de segundo. Uma chamada perde uma sílaba, e um jogo dá um salto. Uma sonda por segundo não enxerga isso, então no fim da medição o app manda 25 pacotes por segundo para o roteador, para a Cloudflare e para o Google, ao mesmo tempo.
+
+- **O que é um corte:** 0,1 segundo ou mais sem chegar nada. Tanto faz se os pacotes se perderam ou se chegaram todos juntos, atrasados: para uma chamada é a mesma coisa. Um ou dois pacotes perdidos em seguida não chegam a isso; três, sim.
+- **De quem foi:** se o roteador também ficou mudo naquele momento, o corte foi no Wi-Fi, no cabo ou no próprio roteador. Se ele respondeu o tempo todo, foi depois dele.
+- **Só conta o que os dois servidores mostram.** Um corte que só a Cloudflare teve é dela, ou ela está limitando o ping. Num teste curto antes de esta fase existir, os destinos aceitaram os 25 pacotes por segundo sem perder nenhum.
+- **Para comparar,** o número é o de microcortes por minuto. As sondas desta fase não entram na latência, no jitter nem na perda.
+
+### Serviços
+
+O app abre uma conexão com o YouTube, o Netflix, o WhatsApp, o Instagram, a Twitch e a Steam e mede quanto cada um demora para atender (o tempo do TCP, mediana de 5 tentativas, ou de 3 no perfil Rápido). Ele não entra em conta nenhuma nem baixa nada.
+
+- **Perto ou longe.** Os serviços grandes têm servidores espalhados pelo mundo, e o DNS e a operadora decidem qual atende você. "Perto" é até 30 ms a mais que a latência da sua internet; "longe", a partir de 80 ms a mais, o que costuma ser outro país.
+- **A lista é sua.** Em **Configurações > Teste de velocidade > Serviços** dá para trocar os seis por até 12 sites quaisquer, ou desligar.
+
+## Vigia de quedas
+
+Uma campanha mede de meia em meia hora, e uma queda de dois minutos cabe entre duas medições. O vigia é opcional: ligado, ele manda uma sonda por segundo, mesmo com o app fechado, e anota cada queda.
+
+- **O que é uma queda:** quatro sondas seguidas sem resposta. Elas se revezam entre Cloudflare, Google e Quad9 e, quando uma falta, vão para os três ao mesmo tempo. A queda começa na primeira perdida e termina na primeira que volta. Nos testes com quedas provocadas, ele achou todas as de 5 segundos ou mais, com erro de até 1 segundo.
+- **De quem foi:** junto de cada sonda vai uma para o roteador. Se ele responde durante a queda, ela é da operadora; se não, é do Wi-Fi, do cabo ou do roteador.
+- **Quanto do tempo a operadora esteve no ar** conta só as quedas dela, sobre o tempo em que o vigia estava olhando. Computador desligado, suspenso ou em outra rede não conta para nenhum lado.
+- **Só a rede do cenário.** Em outra rede Wi-Fi ou com VPN ele espera, porque a queda do escritório não é da operadora de casa.
+- **O que custa:** cerca de 20 MB de internet por dia, 0,1% de um núcleo do processador e 40 MB de memória.
+
+## Eventos
+
+Trocar o roteador, mudar de plano ou receber o técnico explica um gráfico um mês depois. Um evento é uma anotação com data. Ele aparece nos gráficos e no relatório e, em **Comparar > Antes e depois de um evento**, separa as medições do cenário em dois lados. A conta é a mesma de [qualquer comparação](#comparar): pelo menos 5 dias de cada lado para concluir.
 
 ## Rede local
 
@@ -135,6 +171,7 @@ Cada medição leva observações quando algo pode ter afetado o resultado:
 - o destino limitou o ping;
 - o processador ficou no limite durante o teste de velocidade (90% do computador, ou 95% de um núcleo só com o app): o número pode ser do computador, e não da internet;
 - o teste de velocidade falhou;
+- a porta de rede baixou de velocidade no meio da medição, o que costuma ser cabo ou conector ruim;
 - houve queda.
 
 As observações não apagam nada: aparecem junto dos números para você decidir. Uma medição que não representa a sua conexão pode ser **desconsiderada**: continua no histórico, mas sai das médias, dos veredictos, das comparações e do relatório.
@@ -148,10 +185,11 @@ Cada medição guarda o cenário em que foi feita, para uma pesquisa futura pode
 | **Computador:** fabricante, modelo, tipo, processador, memória, sistema | o próprio sistema (DMI no Linux, Registro no Windows) |
 | **Estado do computador:** tomada ou bateria, modo de energia, memória em uso, uso do processador em repouso e no teste de velocidade | o sistema, durante a medição |
 | **Placa de rede:** modelo, driver, firmware, barramento e, no USB, a velocidade da porta, MTU, pacotes com erro durante a medição | o sistema |
-| **Wi-Fi:** padrão, banda, canal, largura, sinal, velocidade do rádio, antenas em uso, economia de energia, redes em volta | o sistema |
+| **Wi-Fi:** padrão, banda, canal, largura, sinal, velocidade do rádio, em repouso e durante o teste, antenas em uso, economia de energia, redes em volta | o sistema |
+| **Wi-Fi por dentro:** ruído, quanto do tempo o canal estava ocupado por outros (com este computador quieto) e quantos pacotes a placa precisou reenviar | a placa, no Linux; muitas não contam tudo |
 | **Rede:** roteador, operadora, quem responde o DNS, IPv6, endereço próprio ou dividido (CGNAT) | o roteador (UPnP), o teste de velocidade e a rota |
 
-O que o sistema ou o roteador não informam fica sem registro, nunca adivinhado. Muitos roteadores não dizem o modelo; o app então reconhece a troca pelo endereço físico dele, que só fica neste computador.
+O que o sistema ou o roteador não informam fica sem registro, nunca adivinhado. Um contador da placa que nunca saiu do zero depois de mil pacotes é um que ela não usa, e também fica sem registro. Muitos roteadores não dizem o modelo; o app então reconhece a troca pelo endereço físico dele, que só fica neste computador.
 
 - **Filtrar.** O Histórico filtra por computador, placa de rede, tipo de conexão e rede, e a tela Comparar põe lado a lado dois computadores, duas placas ou duas redes.
 - **O que mudou.** O resultado mostra o que está diferente da medição anterior do mesmo cenário.

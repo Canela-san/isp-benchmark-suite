@@ -821,7 +821,7 @@
   "O que já foi medido ficou guardado.": "What was already measured was kept.",
   "O que mudou desde a medição anterior": "What changed since the previous measurement",
   "O que mudou na casa ou na internet, para ler os gráficos depois.": "What changed at home or in the internet, to read the charts later.",
-  "O que nunca é guardado: o seu endereço IP público e a sua localização. Nada é enviado para o projeto. Só o servidor do teste de velocidade fica sabendo que um teste aconteceu.": "What is never kept: your public IP address and your location. Nothing is sent to the project. Only the speed test server learns that a test happened.",
+  "O que nunca é guardado: o seu endereço IP público e a sua localização. Nada é enviado para o projeto. Os servidores que respondem aos testes só ficam sabendo que um teste aconteceu.": "What is never kept: your public IP address and your location. Nothing is sent to the project. The servers that answer the tests only learn that a test took place.",
   "O que o mapa mostra": "What the map shows",
   "O que o teste de velocidade baixa é descartado e não ocupa espaço no disco.": "What the speed test downloads is thrown away and takes no disk space.",
   "O que o teste viu": "What the test saw",

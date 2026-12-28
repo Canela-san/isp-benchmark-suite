@@ -447,8 +447,8 @@ class SettingsPage(Page):
             label(
                 tr(
                     "O que nunca é guardado: o seu endereço IP público e a sua localização. "
-                    "Nada é enviado para o projeto. Só o servidor do teste de velocidade fica "
-                    "sabendo que um teste aconteceu."
+                    "Nada é enviado para o projeto. Os servidores que respondem aos testes só "
+                    "ficam sabendo que um teste aconteceu."
                 ),
                 "muted",
             )

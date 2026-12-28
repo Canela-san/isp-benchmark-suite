@@ -207,12 +207,16 @@ Demais tabelas, no mesmo estilo:
 | `throughput_sample` | vazão a cada 250 ms (`test_id`, `t_ms`, `mbps`), para a curva do teste |
 | `route_trace` | um retrato da rota: alvo, fase (início/fim), se chegou ao destino |
 | `route_hop` | um salto: número, endereço, nome, ASN, enviados, recebidos, melhor/mediana/pior |
-| `run_event` | eventos com tempo: queda, troca de banda, troca de ponto de acesso, interface caiu, avisos |
+| `run_event` | eventos com tempo: queda, microcorte, troca de banda, troca de ponto de acesso, interface caiu, avisos |
+| `run_summary` | os números de cada medição, prontos para as listas e os gráficos. É só um atalho: pode ser apagada e refeita a partir do resto |
+| `watch_span` | por quanto tempo o vigia esteve olhando, por qual conexão |
+| `outage` | cada queda que o vigia viu: começo, fim, de que lado foi |
+| `milestone` | eventos que a pessoa anotou: data, título, nota, de um cenário ou de todos |
 | `campaign` | agendamento: cenário, perfil, horários, dias, testes de velocidade por dia, ativo |
 | `campaign_skip` | horários que chegaram e não foram medidos, com o motivo (outra rede, sem rede, outro meio, computador ocupado) |
 | `target` | catálogo de alvos (embutidos e do usuário), com a versão do catálogo |
 
-**Tamanho estimado:** uma medição Padrão tem cerca de 2.000 linhas de sonda (~60 KB). Uma de Estabilidade com 30 min fica perto de 18.000 (~0,5 MB). Um mês de campanha com 5 medições Padrão por dia dá uns 10 MB. Uma opção de retenção ("apagar sondas individuais com mais de N meses, mantendo os resumos") fica disponível, desligada por padrão.
+**Sondas compactadas.** Desde a versão 5 do banco, as sondas de cada série ficam num bloco só, compactado, em vez de uma linha por sonda. Ocupam cerca de um décimo do que ocupavam. Uma opção de retenção ("apagar sondas individuais com mais de N meses, mantendo os resumos") fica disponível, desligada por padrão.
 
 **Lixeira.** Apagar uma medição preenche `deleted_at`; toda consulta comum deixa de fora o que está na lixeira. Depois de 30 dias, o app apaga de vez ao abrir. Importar um arquivo com uma medição que está na lixeira não a traz de volta.
 

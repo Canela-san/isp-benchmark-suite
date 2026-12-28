@@ -148,7 +148,16 @@ flowchart LR
 
 **Pronto quando:** duas operadoras simuladas idênticas são chamadas de diferentes em no máximo 7% dos casos, com 5 e com 48 medições por dia; o vigia passa uma semana ligado com menos de 1% de processador e acha todas as quedas provocadas de 5 segundos ou mais; um banco com um ano de medições abre em menos de 1 segundo; com **Só cabo** ligado, nenhum número vem do Wi-Fi; e uma semana de medições de verdade traz os dados novos.
 
-**A investigar antes:** o vigia precisa de um programa sempre ligado, o que muda o [ADR 0007](../adr/0007-agendamento-pelo-sistema.md) e pede um ADR próprio; e os destinos da medição precisam aceitar 25 pacotes por segundo sem descartar por limite.
+**Situação: implementada em dezembro de 2026; falta o uso por uma semana.** Os blocos A a J estão no app. Dos critérios de pronto:
+
+- as operadoras idênticas ficaram em no máximo 7% ✔;
+- um ano de medições a cada 30 minutos abre em cerca de 1 segundo ✔;
+- com **Só cabo** ligado, nenhum número vem do Wi-Fi ✔;
+- o vigia usou 0,1% de um núcleo e 39 MB, e achou todas as quedas provocadas de 5 segundos ou mais, com o lado certo, numa rede isolada ✔. A semana inteira ligado ainda não aconteceu;
+- os destinos aceitaram 25 pacotes por segundo sem perder nenhum, então os microcortes ficaram como planejado. Para não culpar a operadora por um servidor que recuse pings, um corte só conta quando aparece em dois servidores de empresas diferentes;
+- "Antes e depois" de um evento, previsto para a 0.7.0, já entrou na tela Comparar.
+
+**O que foi investigado antes:** o vigia precisa de um programa sempre ligado, o que muda o [ADR 0007](../adr/0007-agendamento-pelo-sistema.md) e pede um ADR próprio; e os destinos da medição precisam aceitar 25 pacotes por segundo sem descartar por limite.
 
 ### 0.7.0 — Análise, gráficos e comparações
 
@@ -234,7 +243,7 @@ Dentro de cada versão, sai primeiro o que está mais para o fim desta lista:
 | Microcortes até a internet e até o roteador | 0.6.0 |
 | Serviços de verdade | 0.6.0 |
 | Canal ocupado, ruído, reenvios, saúde do cabo | 0.6.0 |
-| Eventos anotados | 0.6.0, com antes e depois na 0.7.0 |
+| Eventos anotados, com antes e depois | 0.6.0 |
 | Curva por hora, mais gráficos, filtros, personalização, painéis, exportar imagem | 0.7.0 |
 | IPv4 × IPv6, latência por sentido, histórico longo, constância, aproveitamento | 0.7.0 |
 | Igualar condições, explicar a diferença | 0.7.0 |

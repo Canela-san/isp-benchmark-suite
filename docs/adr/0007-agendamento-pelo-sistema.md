@@ -1,6 +1,6 @@
 # 0007. Agendamento pelo sistema operacional, sem processo residente
 
-**Situação:** aceita (dezembro de 2026)
+**Situação:** aceita (dezembro de 2026). O [ADR 0019](0019-vigia-de-quedas.md) abre uma exceção: o vigia de quedas, opcional. As campanhas continuam como está aqui.
 
 ## Contexto
 

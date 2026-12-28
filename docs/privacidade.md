@@ -11,7 +11,8 @@ O ISP Bench mede a sua internet no seu computador, para você. Não há conta, n
 - A placa de rede: modelo, driver e firmware. E o fabricante e o modelo do roteador, quando ele informa.
 - Quantas redes Wi-Fi havia em volta e quantas dividiam o canal. Só a contagem: os nomes delas não são lidos.
 - O nome da operadora, como a internet a identifica, e os endereços dos equipamentos do caminho.
-- O que você escreve: cenários, títulos, notas, campanhas e o cômodo de cada medição.
+- Com o vigia ligado: quando a internet caiu e voltou, de que lado foi e por quanto tempo ele olhou.
+- O que você escreve: cenários, títulos, notas, eventos, campanhas, a lista de serviços e o cômodo de cada medição.
 - A planta da casa, se você desenhar uma, e o ponto dela em que cada medição foi feita.
 - O nome e o endereço da rede Wi-Fi e o endereço físico (MAC) do roteador, numa tabela à parte. Servem para uma campanha saber se o computador está na rede certa e para o app perceber que o roteador foi trocado.
 
@@ -29,6 +30,9 @@ O ISP Bench mede a sua internet no seu computador, para você. Não há conta, n
 | Em cada medição | Cloudflare, Google, Quad9, NIC.br, Amazon e Steam | sondas que só medem o tempo de resposta. Como em qualquer site, eles veem o seu IP |
 | Em cada medição | o DNS que você usa e o da Cloudflare | o nome de alguns sites famosos e de 10 sorteados de uma lista fixa do app. Nunca os sites que você visita |
 | Em cada medição | o seu roteador | uma pergunta sobre a marca e o modelo dele, que não sai da sua casa |
+| No fim de cada medição | o seu roteador, Cloudflare e Google | 25 sondas por segundo durante 20 segundos, para achar microcortes. Cerca de 170 KB de internet |
+| No fim de cada medição, se você não desligar | YouTube, Netflix, WhatsApp, Instagram, Twitch e Steam, ou os sites da sua lista | uma conexão aberta e fechada, sem dados e sem entrar em conta nenhuma. Eles veem o seu IP, e o DNS vê os nomes. Dá para trocar a lista ou desligar em Configurações |
+| Com o vigia de quedas ligado (ele vem desligado) | Cloudflare, Google e Quad9, um de cada vez, e o seu roteador | uma sonda por segundo, cerca de 20 MB de internet por dia |
 | No teste de velocidade | Cloudflare | dados aleatórios |
 | Ao criar um cenário, quando o app preenche a operadora | Cloudflare e o seu roteador | uma pergunta sem dados seus: a resposta diz qual é a operadora e o modelo do roteador. Não acontece se você usa outro teste de velocidade |
 | No teste de velocidade do M-Lab, só se você aceitar antes | M-Lab | dados aleatórios. **O M-Lab publica cada resultado com o IP de quem testou** |
@@ -38,13 +42,13 @@ O ISP Bench mede a sua internet no seu computador, para você. Não há conta, n
 
 ## O que vai numa exportação
 
-Um arquivo `.ispbench`, CSV ou JSON leva os cenários e as medições. Os modelos do computador, da placa e do roteador vão junto. **O nome da rede Wi-Fi e o MAC do roteador nunca vão.** Os endereços dos primeiros equipamentos públicos do caminho, que podem indicar a sua região, são removidos. Você decide se os títulos, as notas, os cômodos, a planta da casa e o nome que deu ao computador vão junto. O que está na lixeira não vai. Nada é enviado a lugar nenhum: o arquivo fica onde você salvar.
+Um arquivo `.ispbench`, CSV ou JSON leva os cenários e as medições. O `.ispbench` leva também as quedas que o vigia viu. Os modelos do computador, da placa e do roteador vão junto. **O nome da rede Wi-Fi e o MAC do roteador nunca vão.** Os endereços dos primeiros equipamentos públicos do caminho, que podem indicar a sua região, são removidos. Você decide se os títulos, as notas, os eventos, os cômodos, a planta da casa e o nome que deu ao computador vão junto. O que está na lixeira não vai. Nada é enviado a lugar nenhum: o arquivo fica onde você salvar.
 
 ## Como apagar
 
 Uma medição: no **Histórico**, marque a caixa e clique em **Apagar**. Ela fica 30 dias na lixeira, de onde dá para restaurar ou apagar de vez, e depois some sozinha.
 
-Tudo: em **Configurações > Privacidade**, "Apagar todos os meus dados" remove cenários, medições, plantas, campanhas e as cópias de segurança do banco, e tira os agendamentos do sistema. Desinstalar o app não apaga as medições.
+Tudo: em **Configurações > Privacidade**, "Apagar todos os meus dados" remove cenários, medições, quedas, eventos, plantas, campanhas e as cópias de segurança do banco, desliga o vigia e tira os agendamentos do sistema. Desinstalar o app não apaga as medições.
 
 ## Dúvidas
 

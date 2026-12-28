@@ -103,7 +103,7 @@ def timeline(
         if not x0 <= moment.timestamp() <= x1:
             continue
         x = px(moment.timestamp())
-        late = x > left + plot_w * 0.75
+        late = x + 6.5 * len(name) > width - right  # no room after it
         parts.append(
             f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{top}" y2="{height - bottom}" '
             f'stroke="#7A869E" stroke-dasharray="3 3"/>'

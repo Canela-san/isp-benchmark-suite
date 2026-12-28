@@ -25,6 +25,9 @@
 - **Em que condições foi medido:** cada medição guarda o computador, a placa de rede, o roteador e o estado do Wi-Fi. Dá para filtrar e comparar por eles, e o app avisa quando a conexão de um cenário mudou.
 - **Histórico que se arruma:** apagar com desfazer e lixeira, desconsiderar uma medição ruim ou passá-la para outro cenário.
 - **Campanhas:** o computador mede sozinho em horários marcados, por uma semana ou um mês, mesmo com o app fechado, e um mapa mostra o que foi medido e o que falta.
+- **Vigia de quedas:** opcional, olha a internet a cada segundo com o app fechado e anota cada queda, quanto durou e se foi a operadora ou a rede de casa. É o que responde "quanto tempo a internet ficou no ar este mês?".
+- **Microcortes e serviços:** acha os cortes de um décimo de segundo que travam chamadas e jogos, e mostra se o YouTube, o WhatsApp e o que você mais usa atendem de perto ou de longe.
+- **Eventos:** anote "Troquei o roteador" e veja nos gráficos, e em números, como a internet era antes e como ficou depois.
 - **Rede local:** mede o Wi-Fi contra outro computador da casa, sem a operadora no meio, e compara Wi-Fi 5, Wi-Fi 6E e cabo em rodadas alternadas.
 - **DNS lento, sem precisar saber o que é DNS:** cada medição confere se ele atrasa a abertura dos sites. Quando atrasa, o app avisa, compara com os públicos e ensina a trocar.
 - **Ferramentas:** qual DNS é mais rápido na sua conexão, se um site está no ar, o caminho até um servidor e o ping ao vivo.
@@ -58,6 +61,8 @@ ispbench run --room Quarto                         # diz em que cômodo o comput
 ispbench room list                                 # os cômodos, do mais rápido ao mais lento
 ispbench campaign add --template week              # mede sozinho, 5 vezes por dia, por uma semana
 ispbench campaign add --at "a cada 30 min"         # o dia inteiro, de madrugada também
+ispbench watch on                                  # vigia as quedas, mesmo com o app fechado
+ispbench event add "Troquei o roteador"            # marca os gráficos, para comparar antes e depois
 ispbench history                                   # as medições, da mais nova para a mais antiga
 ispbench history --computer notebook               # só as de um computador (ou --adapter, --network)
 ispbench delete 7f3a91c2                           # vai para a lixeira; ispbench trash restore traz de volta

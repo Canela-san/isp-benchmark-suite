@@ -212,6 +212,11 @@ class AppContext(QObject):
         if self.db.campaigns.list(scenario_id=scenario_id):
             with contextlib.suppress(SchedulerError):
                 service.unschedule_all(self.db, self.scheduler(), scenario_id)
+        others = [s for s in self.db.scenarios.list() if s.id != scenario_id]
+        if scenario_id is None or not others:  # nothing left to watch
+            with contextlib.suppress(SchedulerError):
+                self.autostart().remove()
+            paths.watch_state_path().unlink(missing_ok=True)
 
     def close(self) -> None:
         self._watch.stop()

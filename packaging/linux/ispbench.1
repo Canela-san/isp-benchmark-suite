@@ -36,6 +36,13 @@ a cada 30 minutos.
 .B \-\-every\-link
 mede por todas as conexões ligadas.
 .TP
+.BR "campaign edit" | rules
+Muda uma campanha sem recriar, e diz quando o teste de velocidade deve esperar.
+.TP
+.BR watch " [" on | off | list ]
+Vigia de quedas: uma sonda por segundo, mesmo com o programa fechado, anota quando a internet cai e se
+foi a operadora ou a rede de casa.
+.TP
 .BR "scenario add" | list | show | edit | archive | remove
 O que está sendo avaliado.
 .SH ANALISAR
@@ -66,10 +73,16 @@ Passa medições para outro cenário.
 .TP
 .BR computer " [" \-\-name " NOME]"
 O que fica guardado sobre este computador, e como chamá\-lo.
+.TP
+.BR "event add" | list | delete
+O que mudou na casa ("Troquei o roteador"), para marcar os gráficos e comparar antes e depois.
 .SH DADOS
 .TP
+.BR "backup list" | make | restore
+As cópias de segurança do banco: uma por semana, sozinhas, e a volta a qualquer uma.
+.TP
 .BR export ", " import ", " import-legacy
-Cópia de segurança, CSV e JSON.
+Levar as medições para outro lugar: arquivo .ispbench, CSV e JSON.
 .SH FERRAMENTAS
 .TP
 .BR "tool dns" | site | port | route | ping | calc
@@ -87,6 +100,9 @@ As escolhas do usuário.
 .TP
 .I ~/.config/systemd/user/ispbench-campaign-*
 Os agendamentos das campanhas, criados e removidos pelo programa.
+.TP
+.I ~/.config/systemd/user/ispbench-watch.service
+O vigia de quedas, enquanto estiver ligado.
 .TP
 .I /usr/lib/sysctl.d/60-ispbench-ping.conf
 Libera o ping para programas comuns.
