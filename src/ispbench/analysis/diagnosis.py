@@ -28,6 +28,9 @@ that answers is told apart from a computer without a network. 4: a DNS that is s
 few people open, or leaves them without an answer, is found too."""
 
 WIFI_WEAK_DBM = -70.0
+CROWDED_PCT = 50.0
+"""The neighbours take the channel half of the time: another one is worth trying."""
+RETRIES_PCT = 10.0
 """Below this the signal is weak for most homes (between -67 and -70 dBm, by the usual guides)."""
 ROUTER_LOSS_PCT = 1.0
 ROUTER_P95_MS = 20.0
@@ -163,6 +166,11 @@ def diagnose(
         evidence = list(router_evidence)
         if rssi is not None:
             evidence.insert(0, _ev(N_("Sinal do Wi-Fi"), f"{textfmt.number(rssi, 0)} dBm"))
+        crowded = m.wifi_busy_pct is not None and m.wifi_busy_pct >= CROWDED_PCT
+        if crowded:
+            evidence.append(_ev(N_("Canal ocupado por outros"), textfmt.pct(m.wifi_busy_pct, 0)))
+        if m.wifi_retry_pct is not None and m.wifi_retry_pct >= RETRIES_PCT:
+            evidence.append(_ev(N_("Reenvios do Wi-Fi"), textfmt.pct(m.wifi_retry_pct, 0)))
         if weak:
             title = tr("O problema está no Wi-Fi deste cômodo.")
             explanation = tr(
@@ -182,6 +190,11 @@ def diagnose(
             (
                 tr("Chegue mais perto do roteador e teste de novo."),
                 tr("Se o roteador tiver, use a rede de 5 GHz ou 6 GHz."),
+                *(
+                    (tr("Troque o canal do Wi-Fi no roteador: o de agora está cheio."),)
+                    if crowded
+                    else ()
+                ),
                 tr(
                     "Para um ponto fixo, passe um cabo de rede ou use um repetidor ou sistema mesh."
                 ),

@@ -9,11 +9,14 @@ the median: for them, latency uses the mean and ``approximate`` says so.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from datetime import datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from ispbench.analysis.ceiling import ceiling_mbps, limited_by
+from ispbench.analysis.microcuts import RATE
 from ispbench.analysis.stats import median
 from ispbench.domain import (
     Direction,
@@ -119,6 +122,23 @@ class RunMetrics:
     flags: tuple[str, ...] = ()
     speed_provider: str | None = None
     """Who served the internet speed test: M-Lab and Cloudflare do not measure alike."""
+    micro_s: float | None = None
+    """For how long micro-cuts were looked for."""
+    micro_cuts: int | None = None
+    """Moments of a tenth of a second or more without anything from the internet."""
+    micro_home_cuts: int | None = None
+    """Of those, how many the router was silent in too."""
+    micro_longest_ms: float | None = None
+    micro_per_min: float | None = None
+    wifi_rate_mbps: float | None = None
+    """What the Wi-Fi agreed to receive at, while downloading."""
+    wifi_busy_pct: float | None = None
+    """How much of the time the channel was taken by others."""
+    wifi_noise_dbm: float | None = None
+    wifi_retry_pct: float | None = None
+    """Packets the card had to send again."""
+    services: tuple[tuple[str, float | None], ...] = ()
+    """How long each service took to pick up, in the order of the person's list."""
     ceiling_mbps: float | None = None
     """The most the cable's port or the Wi-Fi lets a download show (``analysis.ceiling``)."""
     limited_by: str | None = None
@@ -131,7 +151,7 @@ class RunMetrics:
     @classmethod
     def numeric_fields(cls) -> tuple[str, ...]:
         skip = {"run_id", "scenario_id", "started_at", "local_time", "method_version", "flags"}
-        skip |= {"speed_provider", "ceiling_mbps", "limited_by"}
+        skip |= {"speed_provider", "ceiling_mbps", "limited_by", "services", "micro_s"}
         return tuple(f.name for f in fields(cls) if f.name not in skip and f.name != "approximate")
 
 
@@ -184,6 +204,38 @@ def local_time(started_at: str, zone: str) -> datetime:
     return parse_utc(started_at).astimezone(tz)
 
 
+def _block(context: Mapping[str, Any], name: str) -> Mapping[str, Any]:
+    found = context.get(name)
+    return found if isinstance(found, Mapping) else {}
+
+
+def _number(block: Mapping[str, Any], name: str) -> float | None:
+    value = block.get(name)
+    return float(value) if isinstance(value, int | float) else None
+
+
+def _micro(bundle: RunBundle) -> dict[str, Any]:
+    """The micro-cuts, from the events of the run: they are found while it is made."""
+    looked = next(
+        (s for s in bundle.latency if s.phase is Phase.MICRO and s.target_id == LOAD_TARGET), None
+    )
+    if looked is None or not looked.received:
+        return {}  # not looked for, or a server that does not answer a ping
+    seconds = looked.sent / RATE
+    cuts = [
+        e
+        for e in bundle.events
+        if e.kind is EventKind.MICRO_CUT and e.detail.get("target") == LOAD_TARGET
+    ]
+    return {
+        "micro_s": seconds,
+        "micro_cuts": len(cuts),
+        "micro_home_cuts": sum(bool(e.detail.get("home")) for e in cuts),
+        "micro_longest_ms": max((float(e.duration_ms or 0) for e in cuts), default=None),
+        "micro_per_min": round(60 * len(cuts) / seconds, 2),
+    }
+
+
 def run_metrics(bundle: RunBundle) -> RunMetrics:
     run = bundle.run
     series = list(bundle.latency)
@@ -223,7 +275,13 @@ def run_metrics(bundle: RunBundle) -> RunMetrics:
     web_ids = tuple(t.id for t in builtin_catalog().targets if t.category is Category.WEB)
     web = [s for s in series if s.target_id in web_ids and s.probe is ProbeKind.HTTPS]
     dns = {name: [s for s in series if s.target_id == name] for name in _DNS}
-    rates = [r for r in (run.wifi_rx_mbps, run.wifi_tx_mbps) if r is not None]
+    # What was agreed during the download, when the card says; at rest it settles for less.
+    radio = _block(run.context, "radio")
+    in_use = _number(radio, "rx_load_mbps")
+    rates = [r for r in (in_use, run.wifi_rx_mbps, run.wifi_tx_mbps) if r is not None]
+    rates = [in_use] if in_use is not None else rates
+    micro = _micro(bundle)
+    names = _block(run.context, "services")
     ceiling = ceiling_mbps(run.iface_kind, run.link_mbps, max(rates, default=None), down)
     return RunMetrics(
         run_id=run.id,
@@ -279,6 +337,16 @@ def run_metrics(bundle: RunBundle) -> RunMetrics:
         outages=len(outages),
         outage_s=round(sum((e.duration_ms or 0) for e in outages) / 1000, 3),
         approximate=approximate,
+        **micro,
+        wifi_rate_mbps=in_use,
+        wifi_busy_pct=_number(radio, "busy_pct"),
+        wifi_noise_dbm=_number(radio, "noise_dbm"),
+        wifi_retry_pct=_number(radio, "retry_pct"),
+        services=tuple(
+            (str(names.get(s.target_id, s.target_id)), _rtt(s))
+            for s in series
+            if s.phase is Phase.SERVICES
+        ),
         ceiling_mbps=ceiling,
         limited_by=limited_by(run.iface_kind, down, ceiling),
         flags=run.flags,
@@ -295,6 +363,7 @@ LABELS: dict[str, tuple[str, str]] = {
     "gateway_ms": (N_("Até o roteador"), "ms"),
     "isp_edge_ms": (N_("Até a operadora"), "ms"),
     "bufferbloat_ms": (N_("Bufferbloat"), "ms"),
+    "micro_per_min": (N_("Microcortes por minuto"), ""),
     "loaded_download_ms": (N_("Latência baixando"), "ms"),
     "loaded_upload_ms": (N_("Latência enviando"), "ms"),
     "dns_system_ms": (N_("DNS do sistema"), "ms"),

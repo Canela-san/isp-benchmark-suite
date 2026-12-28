@@ -290,6 +290,19 @@ def _adapter_facts(run: Run) -> Iterable[Fact]:
                 down=textfmt.mbps(run.wifi_rx_mbps), up=textfmt.mbps(run.wifi_tx_mbps)
             ),
         )
+    radio = _part(run, "radio")
+    if radio.get("rx_load_mbps") or radio.get("tx_load_mbps"):
+        yield Fact(
+            "rates_load",
+            group,
+            tr("Velocidade do rádio no teste"),
+            tr("recebe a {down}, envia a {up}").format(
+                down=textfmt.mbps(radio.get("rx_load_mbps")),
+                up=textfmt.mbps(radio.get("tx_load_mbps")),
+            ),
+        )
+    if radio.get("retry_pct") is not None:
+        yield Fact("retries", group, tr("Reenvios do Wi-Fi"), textfmt.pct(radio["retry_pct"]))
     if wifi.get("streams"):
         yield Fact("streams", group, tr("Antenas em uso"), str(wifi["streams"]))
     if wifi.get("power_save") is not None:
@@ -329,6 +342,17 @@ def _network_facts(bundle: RunBundle, private: RunPrivate | None) -> Iterable[Fa
     if signal is not None:
         text = f"{textfmt.number(signal, 0)} dBm ({signal_word(signal)})"
         yield Fact("signal", group, tr("Sinal"), text)
+    radio = _part(run, "radio")
+    if radio.get("noise_dbm") is not None:
+        text = f"{textfmt.number(radio['noise_dbm'], 0)} dBm"
+        if signal is not None:
+            text += tr(" ({margin} dB abaixo do sinal)").format(
+                margin=textfmt.number(max(0.0, signal - radio["noise_dbm"]), 0)
+            )
+        yield Fact("noise", group, tr("Ruído"), text)
+    if radio.get("busy_pct") is not None:
+        text = tr("{pct} do tempo").format(pct=textfmt.pct(radio["busy_pct"], 0))
+        yield Fact("busy", group, tr("Canal ocupado por outros"), text)
     around = _part(run, "around")
     if around.get("networks") is not None:
         yield Fact("around", group, tr("Redes em volta"), _around_text(around))

@@ -51,6 +51,7 @@ HELP_OF = {
     "jitter_ms": "jitter",
     "loss_pct": "loss",
     "bufferbloat_ms": "bufferbloat",
+    "micro_per_min": "micro",
     "gateway_ms": "gateway",
     "dns_system_ms": "dns",
     "dns_system_new_ms": "dns",

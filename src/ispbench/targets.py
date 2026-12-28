@@ -7,8 +7,11 @@ ISP's first public hop (``isp-edge``).
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
+import re
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import cache
@@ -104,6 +107,57 @@ class Catalog:
     @property
     def references(self) -> tuple[Target, ...]:
         return tuple(t for t in self.enabled if t.is_reference)
+
+
+@dataclass(frozen=True, slots=True)
+class Service:
+    """Something people open every day, and how to reach it."""
+
+    name: str
+    host: str
+
+    @property
+    def id(self) -> str:
+        """Without the name: what a person adds to the list is theirs."""
+        known = {s.host: s.name for s in DEFAULT_SERVICES}
+        if self.host in known:
+            return f"service:{known[self.host].lower()}"
+        return f"service:{hashlib.sha256(self.host.encode()).hexdigest()[:10]}"
+
+
+DEFAULT_SERVICES = (
+    Service("YouTube", "www.youtube.com"),
+    Service("Netflix", "www.netflix.com"),
+    Service("WhatsApp", "web.whatsapp.com"),
+    Service("Instagram", "www.instagram.com"),
+    Service("Twitch", "www.twitch.tv"),
+    Service("Steam", "store.steampowered.com"),
+)
+MOST_SERVICES = 12
+_HOST = re.compile(r"(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+
+
+def parse_service(line: str) -> Service:
+    """``Nubank: www.nubank.com.br``, an address alone, or one copied from the browser. Raises
+    ``ValueError`` when there is no address in it."""
+    name, separator, address = line.partition(":")
+    if not separator or address.startswith("//"):
+        name, address = "", line
+    host = address.strip().removeprefix("https://").removeprefix("http://")
+    host = re.split(r"[/?#:]", host)[0].lower()
+    if not _HOST.fullmatch(host):
+        raise ValueError(line.strip())
+    return Service(name.strip()[:40] or host.removeprefix("www."), host)
+
+
+def parse_services(lines: Iterable[str]) -> tuple[Service, ...]:
+    """One in each line, without repeating an address."""
+    found: dict[str, Service] = {}
+    for line in lines:
+        if line.strip():
+            service = parse_service(line)
+            found.setdefault(service.host, service)
+    return tuple(found.values())[:MOST_SERVICES]
 
 
 LABELS: dict[str, str] = {

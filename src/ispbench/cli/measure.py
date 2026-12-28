@@ -46,7 +46,14 @@ from ispbench.runner.connections import AUTO, NoSuchConnectionError, pick
 from ispbench.runner.lock import RunInProgressError, RunLock
 from ispbench.runner.profiles import PROFILES, ProfileSpec
 from ispbench.runner.toolkit import Toolkit
-from ispbench.services import limit_sentence, plan_sentence, same_room
+from ispbench.services import (
+    chosen_services,
+    limit_sentence,
+    micro_side,
+    micro_text,
+    plan_sentence,
+    same_room,
+)
 from ispbench.storage import Database
 
 PHASE_LABELS = {
@@ -58,6 +65,8 @@ PHASE_LABELS = {
     "upload": "Upload",
     "dns": "DNS e páginas",
     "route": "Rota",
+    "micro": "Microcortes",
+    "services": "Serviços",
     "surroundings": "Redes em volta",
 }
 PROFILE_LABELS = {
@@ -173,10 +182,12 @@ def print_summary(
         ("Até o roteador", textfmt.ms(m.gateway_ms), "Até a operadora", textfmt.ms(m.isp_edge_ms)),
         ("DNS do sistema", textfmt.ms(m.dns_system_ms), "Jogos em SP", textfmt.ms(m.games_ms)),
     ]
+    if m.micro_cuts is not None:
+        rows.append(("Microcortes", micro_text(m), *_slowest(m)))
     for left, left_value, right, right_value in rows:
         table.add_row(f"[dim]{left}[/]", left_value, f"[dim]{right}[/]", right_value)
     console.print(table)
-    for sentence in (plan_sentence(m, scenario), limit_sentence(m, scenario)):
+    for sentence in (plan_sentence(m, scenario), limit_sentence(m, scenario), micro_side(m)):
         if sentence:
             console.print(sentence, highlight=False)
     if metrics.outages:
@@ -190,6 +201,15 @@ def print_summary(
     if advice is not None:
         console.print(f"[yellow]![/] {advice.title}. {advice.text}")
         console.print("  Para comparar com outros: ispbench tool dns")
+
+
+def _slowest(m: RunMetrics) -> tuple[str, str]:
+    """The service that took longest to pick up."""
+    known = [(ms, name) for name, ms in m.services if ms is not None]
+    if not known:
+        return ("", "")
+    ms, name = max(known)
+    return ("Serviço mais lento", f"{name}, {textfmt.ms(ms)}")
 
 
 def print_side_by_side(bundles: Sequence[RunBundle]) -> None:
@@ -413,7 +433,7 @@ def make_toolkit(provider: str, *, simulate: bool, sim_preset: str | None) -> To
     from ispbench.runner.toolkit import system_toolkit
 
     if not simulate:
-        return system_toolkit(provider=provider)
+        return system_toolkit(provider=provider, services=chosen_services(config_module.load()))
     from ispbench.simnet import PRESETS, SimNetwork
 
     if sim_preset is not None and sim_preset not in PRESETS:

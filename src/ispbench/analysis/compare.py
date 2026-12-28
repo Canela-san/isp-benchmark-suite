@@ -51,8 +51,9 @@ DEFAULT_METRICS = (
     "dns_system_ms",
 )
 
-RECENT_METRICS = ("dns_system_new_ms",)
-"""Measured since 0.3.0: compared when both sides have it, instead of a row that says nothing."""
+RECENT_METRICS = ("dns_system_new_ms", "micro_per_min")
+"""Newer than the others (0.3.0, 0.6.0): compared when both sides have it, instead of a row that
+says nothing."""
 
 LAN_METRICS = ("lan_download_mbps", "lan_upload_mbps", "partner_ms", "partner_jitter_ms")
 """Compared only when both sides were measured against a partner computer."""
@@ -65,6 +66,7 @@ ABSOLUTE_THRESHOLDS = {
     "jitter_ms": 2.0,
     "loss_pct": 0.5,
     "bufferbloat_ms": 10.0,
+    "micro_per_min": 1.0,
     "gateway_ms": 2.0,
     "isp_edge_ms": 5.0,
     "games_ms": 5.0,

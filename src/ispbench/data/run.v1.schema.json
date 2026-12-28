@@ -575,7 +575,9 @@
             "upload",
             "stability",
             "start",
-            "end"
+            "end",
+            "micro",
+            "services"
           ]
         },
         "sent": {
@@ -927,7 +929,9 @@
             "upload",
             "stability",
             "start",
-            "end"
+            "end",
+            "micro",
+            "services"
           ]
         },
         "tool": {
@@ -971,6 +975,7 @@
           "type": "string",
           "enum": [
             "outage",
+            "micro_cut",
             "context_changed",
             "phase_failed",
             "warning"
@@ -1260,6 +1265,80 @@
         "local_time": {
           "type": "string",
           "format": "date-time"
+        },
+        "micro_s": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "micro_cuts": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "micro_home_cuts": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "micro_longest_ms": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "micro_per_min": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wifi_rate_mbps": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wifi_busy_pct": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wifi_noise_dbm": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wifi_retry_pct": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "services": {
+          "type": "array",
+          "description": "Tempo de conexão com cada serviço: nome e milissegundos.",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            ]
+          }
         },
         "ceiling_mbps": {
           "type": [

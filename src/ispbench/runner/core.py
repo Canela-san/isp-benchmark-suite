@@ -1,8 +1,9 @@
 """One run, from preparation to the saved bundle (docs/plano/03-metodologia.md, 3.2).
 
 Phases, in order: preparation (context, router, ISP edge, addresses), idle latency, download and
-upload with latency under load, DNS and web, route, and closing (context again, background
-traffic, flags). Every probe is kept. Nothing that failed becomes a zero: a lost probe is ``None``,
+upload with latency under load, DNS and web, route, micro-cuts, services, and closing (context
+again, background traffic, flags). A new phase goes after the others, so it does not move their
+numbers. Every probe is kept. Nothing that failed becomes a zero: a lost probe is ``None``,
 a failed speed test is a failed test with its reason.
 """
 
@@ -18,6 +19,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from ispbench import METHOD_VERSION, __version__
+from ispbench.analysis.microcuts import RATE, Cut, find_cuts
 from ispbench.analysis.stats import summarize_rtts
 from ispbench.domain import (
     Computer,
@@ -44,6 +46,8 @@ from ispbench.domain.clock import utc_now
 from ispbench.localtz import local_zone_name
 from ispbench.netinfo import Around, NetContext
 from ispbench.netinfo.hardware import CpuTime, Moment
+from ispbench.netinfo.radio import Radio
+from ispbench.netinfo.radio import summary as radio_summary
 from ispbench.netinfo.router import Router
 from ispbench.probes import ProbeResult, ReplyKind
 from ispbench.probes.names import less_visited
@@ -70,6 +74,10 @@ EventSink = Callable[[dict[str, Any]], None]
 PATH_PROBE_ADDRESS = "1.1.1.1"
 ROUTE_TARGETS = ("cloudflare", "google", "aws-sa")
 LOAD_TARGET = "cloudflare"
+SECOND_TARGET = "google"
+"""Another company's server: a micro-cut only counts when both were silent."""
+SHOWN_EACH = 8
+"""Of the many packets of that phase, how often one goes to who is watching."""
 GATEWAY_TCP_PORTS = (80, 443, 53)
 BACKGROUND_SHARE = 0.10
 BACKGROUND_IDLE_MBPS = 5.0
@@ -93,6 +101,8 @@ class SeriesPlan:
     path: str = "/"
     flags: tuple[str, ...] = ()
     reference: bool = False
+    keep_address: bool = True
+    """``False`` where it could tell the region: a service answers from a server nearby."""
 
 
 @dataclass(slots=True)
@@ -109,7 +119,7 @@ class _Series:
         plan = self.plan
         return LatencySeries(
             target_id=plan.target_id,
-            address=plan.address or None,
+            address=plan.address or None if plan.keep_address else None,
             probe=plan.probe,
             ip_version=plan.ip_version,
             phase=self.phase,
@@ -172,6 +182,7 @@ class Runner:
         self._server_at = 0.0
         self._idle_plans: list[SeriesPlan] = []
         self._load_plans: list[SeriesPlan] = []
+        self._micro_plans: list[SeriesPlan] = []
         self._dns_plans: list[SeriesPlan] = []
         self._new_name_plans: list[SeriesPlan] = []
         self._new_names: dict[str, Iterator[str]] = {}
@@ -186,6 +197,9 @@ class Runner:
         self._router_task: asyncio.Task[None] | None = None
         self._around: Around | None = None
         self._signal: list[float] = []
+        self._radio: list[tuple[str, Radio]] = []
+        self._now = "prepare"
+        """The phase going on."""
         self._cpu_idle: tuple[float, float] | None = None
         self._cpu_load: list[tuple[float, float]] = []
         self._errors_at_start: int | None = None
@@ -252,14 +266,15 @@ class Runner:
             result = await self._probe(series.plan)
             rtt = result.rtt_us if result.answered else None
             series.samples.append((t_ms, rtt))
-            self._emit(
-                "latency",
-                target=series.plan.target_id,
-                probe=str(series.plan.probe),
-                ip_version=series.plan.ip_version,
-                phase=str(series.phase),
-                rtt_ms=None if rtt is None else rtt / 1000,
-            )
+            if series.phase is not Phase.MICRO or len(series.samples) % SHOWN_EACH == 1:
+                self._emit(
+                    "latency",
+                    target=series.plan.target_id,
+                    probe=str(series.plan.probe),
+                    ip_version=series.plan.ip_version,
+                    phase=str(series.phase),
+                    rtt_ms=None if rtt is None else rtt / 1000,
+                )
 
         while True:
             if count is not None and index >= count:
@@ -348,9 +363,14 @@ class Runner:
                 await self._phase("dns", self._dns_and_web())
             if self.spec.route:
                 await self._phase("route", self._trace_routes(Phase.END))
+            if self.spec.micro_s and self.kit.icmp is not None:
+                await self._phase("micro", self._micro())
+            if self.spec.services and self.kit.services:
+                await self._phase("services", self._services())
             watch.cancel()
             if self.spec.around and self._can_look_around():
                 await self._phase("surroundings", self._look_around())
+                await self._read_radio()
         except asyncio.CancelledError:
             cancelled = True
             for task in list(self._tasks):
@@ -365,6 +385,9 @@ class Runner:
 
     async def _phase(self, name: str, work: Coroutine[Any, Any, None]) -> None:
         self._emit("phase_started", phase=name)
+        self._now = name
+        if self.kit.on_phase is not None:
+            self.kit.on_phase(name)
         try:
             await work
         except asyncio.CancelledError:
@@ -396,20 +419,25 @@ class Runner:
             self._router = await asyncio.to_thread(ask, gateway)
 
     async def _watch_signal(self) -> None:
-        """One reading says little: the strength of the Wi-Fi moves by itself, and with whoever
-        walks past."""
-        context, read = self._ctx_start, self.kit.wifi_signal
-        if read is None or context is None or context.wifi is None:
-            return
-        while True:
-            try:
-                dbm = await asyncio.to_thread(read, context)
-            except Exception:  # nothing is measured with it: never worth a warning
-                return
-            if dbm is not None:
-                self._signal.append(dbm)
-                self._emit("signal", dbm=dbm)
+        """One reading says little: the Wi-Fi changes by itself, and with whoever walks past."""
+        while await self._read_radio():
             await asyncio.sleep(self.spec.signal_interval_s)
+
+    async def _read_radio(self) -> bool:
+        context, read = self._ctx_start, self.kit.radio
+        if read is None or context is None or context.wifi is None:
+            return False
+        phase = self._now
+        try:
+            radio = await asyncio.to_thread(read, context)
+        except Exception:  # nothing is measured with it: never worth a warning
+            return False
+        if radio is not None:
+            self._radio.append((phase, radio))
+            if radio.signal_dbm is not None:
+                self._signal.append(radio.signal_dbm)
+                self._emit("signal", dbm=radio.signal_dbm)
+        return True
 
     def _can_look_around(self) -> bool:
         context = self._ctx_start
@@ -610,6 +638,13 @@ class Runner:
                     idle.extend(self._target_plans(target, v6[0], 6, icmp)[:1])
         self._idle_plans = idle
         self._load_plans = load
+        self._micro_plans = [
+            p
+            for p in idle
+            if p.probe is ProbeKind.ICMP
+            and p.ip_version == 4
+            and p.target_id in (GATEWAY, LOAD_TARGET, SECOND_TARGET)
+        ]
         system_dns = self._ctx_start.dns_in_use if self._ctx_start else None
         asked = [(DNS_PUBLIC, DNS_PUBLIC_NEW, PUBLIC_DNS)]
         if system_dns is not None:
@@ -717,6 +752,7 @@ class Runner:
             self._emit("phase_finished", phase=str(direction))
 
     async def _speed_direction(self, direction: Direction) -> None:
+        self._now = str(direction)
         assert self.kit.speed is not None and self._server is not None  # noqa: S101
         assert self.spec.speed_s is not None  # noqa: S101
         interface = self._ctx_start.interface if self._ctx_start else None
@@ -820,6 +856,65 @@ class Runner:
         traces = await asyncio.gather(*(one(t, a) for t, a in self._route_addresses))
         self._routes.extend(traces)
 
+    async def _micro(self) -> None:
+        """Twenty-five packets a second to the router and to two servers of the internet at once:
+        where a cut of a tenth of a second was, and on which side. One that only one of the servers
+        had is of that server, or it is refusing so many pings."""
+        spec = self.spec
+        series = await self._run_series(
+            self._micro_plans,
+            Phase.MICRO,
+            interval_s=spec.micro_interval_s,
+            duration_s=spec.micro_s,
+        )
+
+        def cuts(target: str) -> list[Cut] | None:
+            found = next((s for s in series if s.plan.target_id == target), None)
+            if found is None or all(rtt is None for _, rtt in found.samples):
+                return None
+            samples: list[tuple[float, int | None]] = [
+                *sorted(found.samples, key=lambda sample: sample[0])
+            ]
+            if spec.scale != 1:  # the clock runs fast and the packets do not: as if they had gone
+                start = samples[0][0]
+                samples = [(start + n * 1000 / RATE, rtt) for n, (_, rtt) in enumerate(samples)]
+            return find_cuts(samples)
+
+        home = cuts(GATEWAY) or []
+        other = cuts(SECOND_TARGET)
+        for cut in cuts(LOAD_TARGET) or []:
+            if other is not None and not any(cut.meets(c) for c in other):
+                continue
+            inside = any(cut.meets(c) for c in home)
+            self._note_cut(cut, LOAD_TARGET, home=inside)
+        for cut in home:
+            self._note_cut(cut, GATEWAY, home=True)
+
+    def _note_cut(self, cut: Cut, target: str, *, home: bool) -> None:
+        self._events.append(
+            RunEvent(
+                t_ms=cut.at_ms,
+                kind=EventKind.MICRO_CUT,
+                duration_ms=cut.ms,
+                detail={"target": target, "home": home},
+            )
+        )
+
+    async def _services(self) -> None:
+        """How long each service takes to pick up, found the way a browser finds it: by the DNS in
+        use, which may send people to a server near or far."""
+        services = self.kit.services
+        addresses = await asyncio.gather(*(self.kit.resolve(s.host, 4) for s in services))
+        plans = [
+            SeriesPlan(service.id, found[0], ProbeKind.TCP, port=443, keep_address=False)
+            for service, found in zip(services, addresses, strict=True)
+            if found
+        ]
+        self._context["services"] = {s.id: s.name for s in services}
+        await self._run_series(
+            plans, Phase.SERVICES, interval_s=self.spec.service_gap_s, count=self.spec.services
+        )
+
     # --- closing --------------------------------------------------------------------------------
 
     def _finish(self, *, cancelled: bool) -> RunBundle:
@@ -852,6 +947,11 @@ class Runner:
             self._flags |= flags.mismatches(self.scenario, ctx.iface_kind, band)
             if ctx.vpn:
                 self._flags.add(flags.VPN)
+        if ctx_start is not None and ctx_end is not None:
+            port, now = ctx_start.link_mbps, ctx_end.link_mbps
+            if port and now and now < port and ctx_end.interface == ctx_start.interface:
+                self._flags.add(flags.PORT_SLOWED)
+                self._context["port_end_mbps"] = now
         if self._background_idle is not None and self._background_idle > BACKGROUND_IDLE_MBPS:
             self._flags.add(flags.BACKGROUND_TRAFFIC)
         if any(t.status is ResultStatus.FAILED for t in self._tests):
@@ -904,6 +1004,8 @@ class Runner:
             context["router"] = asdict(self._router)
         if self._around is not None:
             context["around"] = asdict(self._around)
+        if radio := radio_summary(self._radio):
+            context["radio"] = radio
         if self._signal:
             context["signal"] = {
                 "median_dbm": round(statistics.median(self._signal), 1),

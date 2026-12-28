@@ -13,9 +13,10 @@ from ispbench.domain import Computer
 from ispbench.egress import Link
 from ispbench.netinfo import Around, NetContext
 from ispbench.netinfo.hardware import CpuTime, Moment
+from ispbench.netinfo.radio import Radio
 from ispbench.netinfo.router import Router
 from ispbench.probes import IcmpBackend, IcmpUnavailableError, ProbeResult, system_icmp
-from ispbench.targets import PUBLIC_DNS, Catalog, builtin_catalog
+from ispbench.targets import PUBLIC_DNS, Catalog, Service, builtin_catalog
 from ispbench.throughput import ThroughputProvider
 
 TcpProbe = Callable[[str, int, float], Awaitable[ProbeResult]]
@@ -53,8 +54,12 @@ class Toolkit:
     """How crowded the Wi-Fi is. It scans, so it is only asked when nothing is being measured."""
     cpu_time: Callable[[], CpuTime] | None = None
     interface_errors: Callable[[str | None], int | None] | None = None
-    wifi_signal: Callable[[NetContext], float | None] | None = None
-    """The strength of the Wi-Fi now, in dBm: cheap enough to ask while measuring."""
+    radio: Callable[[NetContext], Radio | None] | None = None
+    """What the Wi-Fi card says of its work now: cheap enough to ask while measuring."""
+    services: tuple[Service, ...] = ()
+    """Whose connection time to measure."""
+    on_phase: Callable[[str], None] | None = None
+    """Told of each phase as it starts: the simulation has troubles that belong to one of them."""
     metered: Callable[[NetContext], bool | None] | None = None
     """Whether the system says this connection is limited, like the one of a phone."""
     links: Callable[[], list[Link]] = list
@@ -75,7 +80,7 @@ def speed_provider(name: str) -> ThroughputProvider | None:
     raise ValueError(f"provedor desconhecido: {name}")
 
 
-def system_toolkit(*, provider: str = "cloudflare") -> Toolkit:
+def system_toolkit(*, provider: str = "cloudflare", services: tuple[Service, ...] = ()) -> Toolkit:
     from ispbench import netinfo
     from ispbench.netinfo import hardware
     from ispbench.netinfo.router import find_router
@@ -126,7 +131,8 @@ def system_toolkit(*, provider: str = "cloudflare") -> Toolkit:
         around=netinfo.look_around,
         cpu_time=hardware.cpu_time,
         interface_errors=hardware.interface_errors,
-        wifi_signal=netinfo.wifi_signal,
+        radio=netinfo.radio,
+        services=services,
         metered=netinfo.metered,
         links=netinfo.links,
     )

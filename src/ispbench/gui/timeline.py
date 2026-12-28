@@ -190,4 +190,102 @@ class OutageDays(QWidget):
             QToolTip.hideText()
 
 
-__all__ = ["OutageDays", "fall_text", "falls_text", "place_color"]
+class CutStrip(QWidget):
+    """The seconds spent looking for micro-cuts, one line for each path. A cut in both lines began
+    at home."""
+
+    TOP = 4.0
+    ROW = 26.0
+    BAR = 14.0
+    THIN = 3.0
+
+    def __init__(
+        self,
+        tokens: Tokens,
+        seconds: float,
+        cuts: Sequence[tuple[float, float, bool, bool]],
+        *,
+        title: str = "",
+    ) -> None:
+        """``cuts``: when (s), how long (s), whether of the router's line, and whether at home."""
+        super().__init__()
+        self.tokens = tokens
+        self.seconds = max(1.0, seconds)
+        self.cuts = list(cuts)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setMouseTracking(True)
+        self.setAccessibleName(title)
+        self.setAccessibleDescription(". ".join(self._text(c) for c in self.cuts if not c[2]))
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt
+        return QSize(420, round(self.TOP + 2 * self.ROW + 20))
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt
+        return QSize(240, self.sizeHint().height())
+
+    @property
+    def _left(self) -> float:
+        names = (tr("Internet"), tr("Roteador"))
+        return 14.0 + max(self.fontMetrics().horizontalAdvance(n) for n in names)
+
+    def _x(self, second: float) -> float:
+        width = self.width() - self._left - 10
+        return self._left + width * min(1.0, max(0.0, second / self.seconds))
+
+    def _mark(self, cut: tuple[float, float, bool, bool]) -> QRectF:
+        start, length, router, _ = cut
+        x = self._x(start)
+        width = max(self.THIN, self._x(start + length) - x)
+        return QRectF(x, self.TOP + self.ROW * router, width, self.BAR)
+
+    @staticmethod
+    def _text(cut: tuple[float, float, bool, bool]) -> str:
+        start, length, _, home = cut
+        return tr("Aos {at} s: {time} sem resposta · {place}").format(
+            at=textfmt.number(start), time=textfmt.ms(length * 1000),
+            place=tr(PLACE_NAME[Place.HOME if home else Place.ISP]),
+        )  # fmt: skip
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 - Qt
+        del event
+        t = self.tokens
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setFont(_small_font(self))
+        quiet = _color(t.ok, 0.30 if t.dark else 0.20)
+        for index, name in enumerate((tr("Internet"), tr("Roteador"))):
+            y = self.TOP + self.ROW * index
+            painter.setPen(_color(t.text_muted))
+            painter.drawText(
+                QRectF(0, y - 2, self._left - 12, self.BAR + 4),
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                name,
+            )
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(quiet)
+            end = self._x(self.seconds)
+            painter.drawRoundedRect(QRectF(self._left, y, end - self._left, self.BAR), 3, 3)
+        for cut in self.cuts:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(_color(t.warning if cut[3] else t.error))
+            painter.drawRect(self._mark(cut))
+        bottom = self.TOP + 2 * self.ROW
+        painter.setPen(_color(t.text_muted))
+        step = 5 if self.seconds > 12 else 2
+        for second in range(0, round(self.seconds) + 1, step):
+            painter.drawText(
+                QRectF(self._x(second) - 20, bottom - 4, 40, 16),
+                Qt.AlignmentFlag.AlignHCenter,
+                f"{second} s",
+            )
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt
+        place = event.position()
+        near = [c for c in self.cuts if self._mark(c).adjusted(-4, -6, 4, 6).contains(place)]
+        if near:
+            QToolTip.showText(event.globalPosition().toPoint(), self._text(near[0]), self)
+        else:
+            QToolTip.hideText()
+
+
+__all__ = ["CutStrip", "OutageDays", "fall_text", "falls_text", "place_color"]

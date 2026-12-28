@@ -257,7 +257,8 @@ def test_set_aside_move_and_filter(tmp_path: Path, capsys: pytest.CaptureFixture
     assert listed(db, capsys, "--adapter", "ax211", "--network", "rede sim") == 2
     assert listed(db, capsys, "--computer", "outro") == 0
     code, out = run_cli(capsys, "show", new, "--db", db)
-    assert "Intel Wi-Fi 6E AX211" in out and "Simulada AX3000" in out
+    text = " ".join(out.split())  # wherever the lines broke
+    assert "Intel Wi-Fi 6E AX211" in text and "Simulada AX3000" in text
     assert "02:00:00" not in out
 
 

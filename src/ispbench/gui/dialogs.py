@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from functools import partial
 
 from PySide6.QtCore import Qt
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QPlainTextEdit,
     QTableView,
     QVBoxLayout,
     QWidget,
@@ -72,6 +73,57 @@ def show_rows(
     parent: QWidget, title: str, head: Sequence[str], rows: Sequence[Sequence[str]]
 ) -> None:
     TableDialog(title, head, rows, parent).exec()
+
+
+def edit_lines(
+    parent: QWidget,
+    title: str,
+    text: str,
+    lines: Sequence[str],
+    usual: Sequence[str],
+    problem: Callable[[list[str]], str],
+) -> list[str] | None:
+    """A short list to write by hand, one in each line. ``problem`` says what is wrong with it, or
+    nothing; ``usual`` is what a button brings back."""
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(title)
+    layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(24, 22, 24, 18)
+    layout.setSpacing(12)
+    layout.addWidget(label(title, "h3"))
+    layout.addWidget(label(text, "muted"))
+    editor = QPlainTextEdit("\n".join(lines))
+    editor.setAccessibleName(title)
+    editor.setAccessibleDescription(text)
+    editor.setTabChangesFocus(True)
+    editor.setMinimumSize(420, 190)
+    layout.addWidget(editor, 1)
+    wrong = label("", "error")
+    layout.addWidget(wrong)
+    save = button(tr("Guardar"), "primary", on_click=dialog.accept)
+    save.setDefault(True)
+
+    def written() -> list[str]:
+        return [line.strip() for line in editor.toPlainText().splitlines() if line.strip()]
+
+    def check() -> None:
+        found = problem(written())
+        wrong.setText(found)
+        wrong.setVisible(bool(found))
+        save.setEnabled(not found)
+
+    editor.textChanged.connect(check)
+    check()
+    back = button(
+        tr("Voltar à lista de sempre"),
+        "ghost",
+        on_click=lambda: editor.setPlainText("\n".join(usual)),
+    )
+    layout.addLayout(row(back, None, button(tr("Cancelar"), on_click=dialog.reject), save))
+    accepted = dialog.exec() == QDialog.DialogCode.Accepted
+    found = written()
+    dialog.deleteLater()
+    return found if accepted else None
 
 
 def ask(

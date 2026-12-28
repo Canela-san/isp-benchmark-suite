@@ -84,6 +84,13 @@ HELP: dict[str, tuple[str, str]] = {
             "enviando algo. A nota vai de A (quase nada) a F (trava tudo)."
         ),
     ),
+    "micro": (
+        N_("Microcortes"),
+        N_(
+            "Momentos de um décimo de segundo ou mais em que nada chega. Uma página nem nota; uma "
+            "chamada perde uma sílaba e um jogo dá um salto."
+        ),
+    ),
     "availability": (
         N_("Operadora no ar"),
         N_(

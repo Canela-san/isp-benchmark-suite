@@ -20,6 +20,7 @@ import psutil
 from ispbench.domain import Medium
 from ispbench.egress import Link, current
 from ispbench.netinfo import NetContext, is_vpn_name
+from ispbench.netinfo.radio import Radio
 from ispbench.netinfo.wifi import (
     Around,
     WifiInfo,
@@ -530,13 +531,16 @@ def links_windows() -> list[Link]:
     ]
 
 
-def signal_windows(name: str) -> float | None:
+def radio_windows(name: str) -> Radio | None:
+    """The strength and the rates. Windows does not say the rest."""
     try:
         card = next((a for a in _adapters() if a.name == name), None)
     except OSError:
         return None
     wifi = wifi_info(card.description) if card is not None else None
-    return wifi.rssi_dbm if wifi is not None else None
+    if wifi is None:
+        return None
+    return Radio(signal_dbm=wifi.rssi_dbm, rx_mbps=wifi.rx_mbps, tx_mbps=wifi.tx_mbps)
 
 
 def metered_windows() -> bool | None:

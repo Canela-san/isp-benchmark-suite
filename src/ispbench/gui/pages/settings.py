@@ -45,7 +45,9 @@ from ispbench.gui.widgets import (
     row,
 )
 from ispbench.i18n import LANGUAGES, N_, tr
+from ispbench.services import chosen_services
 from ispbench.storage import copies
+from ispbench.targets import DEFAULT_SERVICES, MOST_SERVICES, parse_service
 
 THEMES = (("system", N_("Igual ao sistema")), ("light", N_("Claro")), ("dark", N_("Escuro")))
 PROVIDERS = (
@@ -74,6 +76,18 @@ LICENSES = (
     ("Qt / PySide6", "LGPL 3"),
     ("Python", "PSF"),
 )
+
+
+def _wrong_service(lines: list[str]) -> str:
+    """The first line that is not an address of a site."""
+    for line in lines:
+        try:
+            parse_service(line)
+        except ValueError:
+            return tr("Não achei o endereço de um site em “{line}”.").format(line=line)
+    if len(lines) > MOST_SERVICES:
+        return tr("São {n} no máximo.").format(n=MOST_SERVICES)
+    return "" if lines else tr("Escreva pelo menos um, ou desligue a medição dos serviços.")
 
 
 class SettingsPage(Page):
@@ -244,7 +258,44 @@ class SettingsPage(Page):
             ctx.save_config(ctx.config.with_(provider=code, ndt7_consent=consent))
 
         group.buttonToggled.connect(chosen)
+        card.add(hline())
+        card.add(label(tr("Serviços"), "label"))
+        measured = self._switch(
+            tr("Medir quanto os serviços do dia a dia demoram para atender"), "services_on"
+        )
+        card.add(measured)
+        self.services_line = label("", "small")
+        self.services_line.setContentsMargins(26, 0, 0, 0)
+        card.add(self.services_line)
+        edit = button(tr("Escolher os serviços"), on_click=self._choose_services)
+        edit.setEnabled(ctx.config.services_on)
+        measured.toggled.connect(edit.setEnabled)
+        card.add(row(edit, None))
+        self._name_services()
         return card
+
+    def _name_services(self) -> None:
+        names = ", ".join(s.name for s in chosen_services(self.ctx.config))
+        text = tr("{names}. O app só abre a conexão com cada um: não entra em conta nenhuma.")
+        self.services_line.setText(text.format(names=names) if names else "")
+
+    def _choose_services(self) -> None:
+        ctx = self.ctx
+        usual = [f"{s.name}: {s.host}" for s in DEFAULT_SERVICES]
+        found = dialogs.edit_lines(
+            self,
+            tr("Escolher os serviços"),
+            tr("Um em cada linha, com o nome e o endereço do site. Até {n}.").format(
+                n=MOST_SERVICES
+            ),
+            list(ctx.config.services) or usual,
+            usual,
+            _wrong_service,
+        )
+        if found is None:
+            return
+        ctx.save_config(ctx.config.with_(services=() if found == usual else tuple(found)))
+        self._name_services()
 
     def _campaigns(self) -> Card:
         ctx = self.ctx

@@ -15,6 +15,7 @@ from pathlib import Path
 from ispbench.domain import Medium
 from ispbench.egress import Link, current
 from ispbench.netinfo import NetContext, is_vpn_name
+from ispbench.netinfo.radio import Radio, parse_station, with_survey
 from ispbench.netinfo.wifi import (
     Around,
     WifiInfo,
@@ -199,10 +200,11 @@ def wifi_info(name: str) -> WifiInfo | None:
     return wifi
 
 
-def signal_linux(name: str) -> float | None:
-    link = _run("iw", "dev", name, "link")
-    wifi = parse_iw_link(link) if link else None
-    return wifi.rssi_dbm if wifi is not None else None
+def radio_linux(name: str) -> Radio | None:
+    station = _run("iw", "dev", name, "station", "dump")
+    if not station:
+        return None
+    return with_survey(parse_station(station), _run("iw", "dev", name, "survey", "dump") or "")
 
 
 def metered_linux(name: str) -> bool | None:

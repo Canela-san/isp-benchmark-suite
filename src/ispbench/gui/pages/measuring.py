@@ -25,6 +25,8 @@ STEPS = {
     "upload": N_("Upload"),
     "dns": N_("DNS"),
     "route": N_("Rota"),
+    "micro": N_("Microcortes"),
+    "services": N_("Serviços"),
     "surroundings": N_("Redes em volta"),
 }
 PHASE_TO_STEP = {**{step: step for step in STEPS}, "stability": "idle"}
@@ -230,6 +232,9 @@ class MeasuringPage(Page):
         steps = ["prepare", "idle", "download", "upload", "dns"]
         if getattr(self, "profile", Profile.QUICK) is not Profile.QUICK:
             steps.append("route")
+        steps.append("micro")
+        if self.ctx.config.services_on:
+            steps.append("services")
         if self._on_wifi:
             steps.append("surroundings")
         return steps
@@ -239,7 +244,7 @@ class MeasuringPage(Page):
         parts = []
         current = PHASE_TO_STEP.get(self._phase)
         for step in self._steps_for_profile():
-            name = tr(STEPS[step])
+            name = tr(STEPS[step]).replace(" ", "&nbsp;")
             if step in self._done_steps:
                 parts.append(f"<span style='color:{t.sidebar_muted}'>✓&nbsp;{name}</span>")
             elif step == current:
@@ -284,7 +289,7 @@ class MeasuringPage(Page):
             if target == "cloudflare" and event.get("ip_version") == 4:
                 probe = str(event.get("probe") or "icmp")
                 self._probes.setdefault(probe, []).append((seconds, rtt))
-                if self._phase in ("idle", "stability", "prepare", "route") and probe == (
+                if self._phase in ("idle", "stability", "prepare", "route", "micro") and probe == (
                     "icmp" if "icmp" in self._probes else probe
                 ):
                     self._show_latency(rtt)
@@ -321,14 +326,16 @@ class MeasuringPage(Page):
             "upload": tr("Upload agora"),
             "dns": tr("Tempo de resposta do DNS agora"),
             "route": tr("Traçando o caminho até a internet…"),
+            "micro": tr("Procurando cortes curtos, que travam chamadas e jogos"),
+            "services": tr("Vendo se os serviços do dia a dia atendem de perto…"),
             "surroundings": tr("Contando as redes Wi-Fi em volta…"),
         }
         self.caption.setText(captions.get(phase, ""))
-        if phase in ("download", "upload", "dns", "route", "surroundings"):
+        if phase in ("download", "upload", "dns", "route", "services", "surroundings"):
             self.value.setText("—")
         if phase in ("download", "upload"):
             self._chart_speed(phase)
-        elif phase in ("idle", "stability"):
+        elif phase in ("idle", "stability", "micro"):
             self.chart.unit = "ms"
             self.chart_title.setText(tr("Latência até a internet"))
             self.chart.set_series(

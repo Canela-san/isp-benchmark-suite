@@ -99,6 +99,9 @@ Known = tuple[dict[str, Any], Seen]
 def _load(texts: dict[str, str]) -> dict[str, Known]:
     """All of them in one reading of JSON: a year of runs has seventeen thousand."""
     rows = json.loads(f"[{','.join(texts.values())}]")
+    place = KEPT.index("services")
+    for numbers, _ in rows:
+        numbers[place] = tuple((name, ms) for name, ms in numbers[place])
     return {
         run_id: (dict(zip(KEPT, numbers, strict=True)), Seen(*seen))
         for run_id, (numbers, seen) in zip(texts, rows, strict=True)

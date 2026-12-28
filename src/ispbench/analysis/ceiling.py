@@ -37,7 +37,8 @@ def ceiling_mbps(
     if medium is Medium.ETHERNET and port_mbps:
         return round(PORT_SHARE * port_mbps, 1)
     if medium is Medium.WIFI and wifi_mbps and wifi_mbps > (speed_mbps or 0.0):
-        return round(WIFI_SHARE * wifi_mbps, 1)
+        # An estimate: a test that got more than it moves it up.
+        return round(max(WIFI_SHARE * wifi_mbps, speed_mbps or 0.0), 1)
     return None
 
 

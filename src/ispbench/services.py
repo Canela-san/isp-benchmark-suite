@@ -6,6 +6,7 @@ command line and the report show, and they can be tested without a window.
 
 from __future__ import annotations
 
+import contextlib
 import statistics
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
@@ -18,6 +19,7 @@ from ispbench.analysis.dns_advice import DnsAdvice, dns_advice
 from ispbench.analysis.metrics import RunMetrics
 from ispbench.analysis.stats import percentile
 from ispbench.analysis.verdicts import Level, Verdict, builtin_thresholds, verdicts
+from ispbench.config import Config
 from ispbench.domain import Medium, Run, RunPrivate, Scenario, WifiStandard
 from ispbench.domain import flags as run_flags
 from ispbench.domain.clock import format_utc, parse_utc
@@ -32,12 +34,13 @@ from ispbench.environment import (
     scene,
     signal_word,
 )
-from ispbench.i18n import tr
+from ispbench.i18n import tr, trn
 from ispbench.labels import STANDARD_LABELS
 from ispbench.measured import Measured, measured, with_numbers
 from ispbench.netinfo import NetContext
 from ispbench.netinfo.wifi import band_of
 from ispbench.storage import Database
+from ispbench.targets import DEFAULT_SERVICES, Service, parse_service, parse_services
 
 
 @dataclass(frozen=True, slots=True)
@@ -506,6 +509,62 @@ def plan_sentence(m: RunMetrics, scenario: Scenario | None) -> str:
 
 NEARLY_ALL = 97.0
 """From this share of the plan on, nothing is missing that a limit would have to explain."""
+
+
+def micro_text(m: RunMetrics) -> str:
+    """``3 em 20 s, o maior de 0,36 s``."""
+    if m.micro_cuts is None:
+        return textfmt.DASH
+    time = textfmt.seconds(m.micro_s)
+    if not m.micro_cuts:
+        return tr("nenhum em {time}").format(time=time)
+    return tr("{n} em {time}, o maior de {longest}").format(
+        n=m.micro_cuts, time=time, longest=textfmt.ms(m.micro_longest_ms)
+    )
+
+
+def micro_side(m: RunMetrics) -> str:
+    """Whose they were; empty with none."""
+    total, home = m.micro_cuts or 0, m.micro_home_cuts or 0
+    if not total:
+        return ""
+    if home == total:
+        return trn(
+            "Foi no Wi-Fi ou no roteador, não na operadora.",
+            "Todos foram no Wi-Fi ou no roteador, não na operadora.",
+            total,
+        )
+    if not home:
+        return tr("O roteador respondeu o tempo todo: veio de depois dele.")
+    return tr("{home} no Wi-Fi ou no roteador, {rest} depois dele.").format(
+        home=home, rest=total - home
+    )
+
+
+SERVICE_NEAR_MS = 30.0
+SERVICE_FAR_MS = 80.0
+
+
+def chosen_services(settings: Config) -> tuple[Service, ...]:
+    """The person's list, or the usual one. A line that is not an address is left out."""
+    if not settings.services_on:
+        return ()
+    found: list[str] = []
+    for line in settings.services:
+        with contextlib.suppress(ValueError):
+            parse_service(line)
+            found.append(line)
+    return parse_services(found) if settings.services else DEFAULT_SERVICES
+
+
+def service_distance(ms: float | None, internet_ms: float | None) -> str:
+    """Whether a service answers from around here: how much longer it takes than the nearest
+    servers of the internet do. In between, nothing is said."""
+    if ms is None or internet_ms is None:
+        return ""
+    if ms - internet_ms < SERVICE_NEAR_MS:
+        return tr("perto")
+    return tr("longe") if ms - internet_ms >= SERVICE_FAR_MS else ""
 
 
 def limit_sentence(m: RunMetrics, scenario: Scenario | None) -> str:

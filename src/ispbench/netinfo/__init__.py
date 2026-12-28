@@ -17,6 +17,7 @@ import psutil
 from ispbench.domain import Medium
 from ispbench.egress import Link, through
 from ispbench.netinfo.hardware import Adapter
+from ispbench.netinfo.radio import Radio
 from ispbench.netinfo.wifi import Around, WifiInfo
 
 __all__ = [
@@ -32,7 +33,7 @@ __all__ = [
     "look_around",
     "metered",
     "neighbor_mac",
-    "wifi_signal",
+    "radio",
 ]
 
 VPN_NAME_PREFIXES = (
@@ -183,18 +184,19 @@ def look_around(context: NetContext) -> Around | None:
         return None
 
 
-def wifi_signal(context: NetContext) -> float | None:
-    """How strong the Wi-Fi of ``context`` is right now, in dBm. Quick, and it disturbs nothing."""
+def radio(context: NetContext) -> Radio | None:
+    """What the Wi-Fi card of ``context`` says of its work right now. Quick, and it disturbs
+    nothing."""
     if context.interface is None or context.wifi is None:
         return None
     if sys.platform == "win32":
-        from ispbench.netinfo.windows import signal_windows
+        from ispbench.netinfo.windows import radio_windows
 
-        return signal_windows(context.interface)
+        return radio_windows(context.interface)
     elif sys.platform == "linux":
-        from ispbench.netinfo.linux import signal_linux
+        from ispbench.netinfo.linux import radio_linux
 
-        return signal_linux(context.interface)
+        return radio_linux(context.interface)
     else:
         return None
 

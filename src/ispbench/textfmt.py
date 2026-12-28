@@ -155,6 +155,11 @@ def unit(value: float | None, unit_name: str) -> str:
     return number(value)
 
 
+def sentence(text: str) -> str:
+    """With a capital letter and a period, for a phrase that also goes in the middle of others."""
+    return f"{text[:1].upper()}{text[1:]}."
+
+
 def short_id(value: str) -> str:
     """The last 8 characters of a UUIDv7: the random part, so short ids rarely collide."""
     return value.replace("-", "")[-8:]

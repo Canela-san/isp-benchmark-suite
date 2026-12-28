@@ -22,6 +22,7 @@ ICMP_UNAVAILABLE: Final = "icmp_unavailable"
 OUTAGE: Final = "outage"
 VPN: Final = "vpn"
 CPU_BUSY: Final = "cpu_busy"
+PORT_SLOWED: Final = "port_slowed"
 SPEED_TEST_FAILED: Final = "speedtest_failed"
 NO_NETWORK: Final = "no_network"
 LEGACY_IMPORT: Final = "legacy_import"
@@ -53,6 +54,9 @@ DESCRIPTIONS: Final[dict[str, str]] = {
     CPU_BUSY: N_(
         "O processador ficou no limite durante o teste de velocidade: a internet pode ser mais "
         "rápida do que o número mostra."
+    ),
+    PORT_SLOWED: N_(
+        "A porta de rede baixou de velocidade durante a medição: confira o cabo e os conectores."
     ),
     SPEED_TEST_FAILED: N_("O teste de velocidade falhou."),
     NO_NETWORK: N_("Não havia conexão com a rede."),

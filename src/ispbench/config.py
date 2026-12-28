@@ -54,6 +54,10 @@ class Config:
     """Address of the DNS whose notice the person hid from the home screen."""
     scene_notice_off: str = ""
     """Id of the first run after a change of the connection that the person said is fine."""
+    services_on: bool = True
+    """Measure how long it takes to connect to the services of the list."""
+    services: tuple[str, ...] = ()
+    """``name: address`` of each; empty for the usual ones (``targets.DEFAULT_SERVICES``)."""
     notify: str = "problems"
     """When a scheduled measurement ends: ``problems`` (and the end of a campaign), ``all`` or
     ``none``."""
@@ -112,6 +116,8 @@ def _from_dict(data: dict[str, Any]) -> Config:
     active = app.get("active_scenario")
     campaigns = data.get("campaigns", {})
     notify = str(campaigns.get("notify", "problems"))
+    services = data.get("services", {})
+    listed = services.get("list", ())
     watch = data.get("watch", {})
     watched, watch_notify = watch.get("scenario"), str(watch.get("notify", "each"))
     quiet = str(campaigns.get("quiet_days", "none"))
@@ -145,6 +151,8 @@ def _from_dict(data: dict[str, Any]) -> Config:
         else {},
         dns_notice_off=str(app.get("dns_notice_off", "")),
         scene_notice_off=str(app.get("scene_notice_off", "")),
+        services_on=bool(services.get("enabled", True)),
+        services=tuple(str(x) for x in listed) if isinstance(listed, list) else (),
         notify=notify if notify in NOTIFY else "problems",
         watch_scenario=str(watched) if watched else None,
         watch_notify=watch_notify if watch_notify in WATCH_NOTIFY else "each",
@@ -182,6 +190,10 @@ def save(config: Config, path: Path | None = None) -> Path:
             "scene_notice_off": config.scene_notice_off or None,
         },
         "only": {key: medium or None for key, medium in config.only.items()},
+        "services": {
+            "enabled": config.services_on,
+            "list": list(config.services) or None,
+        },
         "watch": {"scenario": config.watch_scenario, "notify": config.watch_notify},
         "campaigns": {
             "notify": config.notify,

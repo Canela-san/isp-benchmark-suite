@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from ispbench.analysis.microcuts import RATE
 from ispbench.domain import Profile
 from ispbench.i18n import N_
 
@@ -47,6 +48,15 @@ class ProfileSpec:
     signal_interval_s: float = 2.0
     """How often the strength of the Wi-Fi is read."""
 
+    micro_s: float = 20.0
+    """How long to look for micro-cuts; 0 does not."""
+    micro_interval_s: float = 1 / RATE
+    services: int = 5
+    """Connections to each service; 0 leaves them out."""
+    service_gap_s: float = 0.25
+    scale: float = 1.0
+    """Of the clock, in tests and demos."""
+
     @property
     def dns_new_interval_s(self) -> float:
         return self.dns_queries * self.dns_interval_s / max(1, self.dns_new_names)
@@ -58,7 +68,8 @@ class ProfileSpec:
         dns = self.dns_queries * self.dns_interval_s if self.dns else 0
         route = (2 if self.route_at_start else 1) * 4 if self.route else 0
         around = 5 if self.around else 0  # only on Wi-Fi, but the profile does not know that
-        return 6 + self.idle_s + speed + dns + route + around
+        services = 1 + self.services * self.service_gap_s if self.services else 0
+        return 6 + self.idle_s + speed + dns + route + self.micro_s + services + around
 
     def scaled(self, factor: float) -> ProfileSpec:
         """The same profile with every duration multiplied by ``factor`` (tests and demos)."""
@@ -78,6 +89,10 @@ class ProfileSpec:
             patience_s=self.patience_s * factor,
             look_s=self.look_s * factor,
             retry_s=self.retry_s * factor,
+            micro_s=self.micro_s * factor,
+            micro_interval_s=self.micro_interval_s * factor,
+            service_gap_s=self.service_gap_s * factor,
+            scale=self.scale * factor,
         )
 
     def with_duration(self, minutes: float) -> ProfileSpec:
@@ -94,6 +109,8 @@ PROFILES: dict[Profile, ProfileSpec] = {
         route=False,
         dns_queries=5,
         https_requests=3,
+        micro_s=10,
+        services=3,
     ),
     Profile.STANDARD: ProfileSpec(Profile.STANDARD, idle_s=180, speed_s=15, dns=True, route=True),
     Profile.STABILITY: ProfileSpec(
@@ -115,6 +132,8 @@ PROFILES[Profile.LAN] = ProfileSpec(
     route=False,
     probe_interval_s=0.25,  # our own two computers: nobody to bother
     streams=4,
+    micro_s=0,
+    services=0,
 )
 
 PROFILES[Profile.SWEEP] = ProfileSpec(
@@ -127,6 +146,8 @@ PROFILES[Profile.SWEEP] = ProfileSpec(
     warmup_s=1.0,
     around=False,
     signal_interval_s=0.5,
+    micro_s=0,
+    services=0,
 )
 
 DESCRIPTIONS: dict[Profile, str] = {

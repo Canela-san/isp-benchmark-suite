@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMenu,
     QPlainTextEdit,
+    QProgressBar,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -29,6 +30,7 @@ from ispbench.analysis.metrics import REFERENCES, RunMetrics, run_metrics
 from ispbench.campaigns.courtesy import no_speed_text
 from ispbench.domain import (
     Direction,
+    EventKind,
     Phase,
     ProbeKind,
     Profile,
@@ -52,10 +54,12 @@ from ispbench.gui.context import AppContext
 from ispbench.gui.dns_help import notice_card
 from ispbench.gui.pages.lan import lan_sentence
 from ispbench.gui.rooms import RoomCombo
+from ispbench.gui.timeline import CutStrip
 from ispbench.gui.widgets import (
     CARD_MARGINS,
     Card,
     ChoiceTile,
+    HelpButton,
     MetricTile,
     Page,
     button,
@@ -69,6 +73,7 @@ from ispbench.gui.widgets import (
     link,
     more,
     row,
+    tabular,
     titled,
 )
 from ispbench.i18n import N_, tr
@@ -76,9 +81,12 @@ from ispbench.services import (
     Measured,
     fastest_sentence,
     limit_sentence,
+    micro_side,
+    micro_text,
     plan_sentence,
     plan_share,
     run_verdicts,
+    service_distance,
     sides,
     summary_parts,
 )
@@ -108,6 +116,9 @@ SEGMENT_OF = {
     Culprit.ISP: 1,
     Culprit.NO_INTERNET: 1,
 }
+
+SERVICE_SCALE_MS = 60.0
+"""The bars of the services never fill before this: 8 ms against 6 ms is no difference."""
 
 
 FIRST_THINGS = {
@@ -189,6 +200,11 @@ class RunPage(Page):
         warnings = self._warnings(bundle)
         if warnings is not None:
             self.add(warnings)
+        inside = [
+            c for c in (self._micro(metrics, bundle), self._services(metrics)) if c is not None
+        ]
+        if inside:
+            self.add(self.flow(inside, most=2, spacing=16))
         self.add(self._charts(bundle))
         route = self._route(bundle)
         if route is not None:
@@ -618,6 +634,71 @@ class RunPage(Page):
             )
         return card
 
+    def _micro(self, m: RunMetrics, bundle: RunBundle) -> Card | None:
+        """What a call and a game would feel, second by second."""
+        if m.micro_cuts is None or m.micro_s is None:
+            return None
+        t = self.ctx.tokens
+        card = Card()
+        card.add(row(label(tr("Microcortes"), "h3", wrap=False), HelpButton("micro", t), None))
+        card.add(label(textfmt.sentence(micro_text(m)), "lead"))
+        start = next(
+            (s.samples[0][0] for s in bundle.latency if s.phase is Phase.MICRO and s.samples), 0
+        )
+        cuts = [
+            (
+                (e.t_ms - start) / 1000,
+                (e.duration_ms or 0) / 1000,
+                e.detail.get("target") == targets.GATEWAY,
+                bool(e.detail.get("home")),
+            )
+            for e in bundle.events
+            if e.kind is EventKind.MICRO_CUT
+        ]
+        card.add(CutStrip(t, m.micro_s, cuts, title=tr("Microcortes ao longo do teste")))
+        side = micro_side(m) or tr("Chamadas e jogos passaram este tempo sem um tropeço.")
+        card.add(label(side, "muted"))
+        card.body.addStretch(1)
+        return card
+
+    def _services(self, m: RunMetrics) -> Card | None:
+        """How long each service took to pick up."""
+        if not m.services:
+            return None
+        card = Card()
+        card.add(label(tr("Serviços"), "h3"))
+        worst = max((ms for _, ms in m.services if ms is not None), default=0.0)
+        table = QGridLayout()
+        table.setHorizontalSpacing(14)
+        table.setVerticalSpacing(9)
+        table.setColumnStretch(1, 1)
+        for index, (name, ms) in enumerate(m.services):
+            bar = QProgressBar()
+            bar.setRange(0, 1000)
+            bar.setValue(round(1000 * (ms or 0.0) / max(worst, SERVICE_SCALE_MS)))
+            bar.setTextVisible(False)
+            value = textfmt.ms(ms) if ms is not None else tr("sem resposta")
+            where = service_distance(ms, m.latency_ms)
+            bar.setAccessibleName(f"{name}: {value}. {where}".strip())
+            table.addWidget(label(name, wrap=False), index, 0)
+            table.addWidget(bar, index, 1, Qt.AlignmentFlag.AlignVCenter)
+            number = tabular(label(value, "strong", wrap=False))
+            number.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            table.addWidget(number, index, 2)
+            table.addWidget(label(where, "small", wrap=False), index, 3)
+        card.add(table)
+        card.add(
+            label(
+                tr(
+                    "Tempo para o servidor de cada um atender. Quem está longe é atendido em "
+                    "outro país, e isso depende da operadora e do DNS."
+                ),
+                "small",
+            )
+        )
+        card.body.addStretch(1)
+        return card
+
     def _charts(self, bundle: RunBundle) -> QLayout:
         t = self.ctx.tokens
         latency = charts.LineChart(
@@ -644,6 +725,8 @@ class RunPage(Page):
             # ICMP and TCP probe side by side; one kind keeps the line honest.
             kind = ProbeKind.ICMP if ProbeKind.ICMP in kinds else next(iter(sorted(kinds)), None)
             for s in bundle.latency:
+                if s.phase is Phase.MICRO:
+                    continue  # it has its own card
                 if s.target_id == target_id and s.ip_version == 4 and s.probe == kind:
                     points += [
                         (ms / 1000, None if rtt is None else rtt / 1000) for ms, rtt in s.samples
@@ -701,12 +784,8 @@ class RunPage(Page):
             return None
         trace = next((r for r in traces if r.phase in (Phase.END, Phase.IDLE)), traces[0])
         card = Card()
-        card.add(
-            row(
-                label(tr("Caminho até {name}").format(name=targets.label(trace.target_id)), "h3"),
-                None,
-            )
-        )
+        name = targets.label(trace.target_id)
+        card.add(label(tr("Caminho até {name}").format(name=name), "h3"))
         table = QTableWidget(len(trace.hops), 5)
         table.setHorizontalHeaderLabels(
             [tr("Salto"), tr("Endereço"), tr("Perda"), tr("Média"), tr("Pior")]

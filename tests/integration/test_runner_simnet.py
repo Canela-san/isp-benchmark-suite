@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -23,11 +24,19 @@ from ispbench.domain import (
     Scenario,
 )
 from ispbench.domain import flags as run_flags
+from ispbench.probes import ProbeResult, ReplyKind
 from ispbench.runner.core import Runner
 from ispbench.runner.profiles import PROFILES, ProfileSpec
 from ispbench.simnet import PRESETS, SimConfig, SimNetwork, SimSpeed
 from ispbench.storage import Database
-from ispbench.targets import DNS_PUBLIC_NEW, DNS_SYSTEM_NEW, GATEWAY, ISP_EDGE
+from ispbench.targets import (
+    DEFAULT_SERVICES,
+    DNS_PUBLIC_NEW,
+    DNS_SYSTEM_NEW,
+    GATEWAY,
+    ISP_EDGE,
+    Service,
+)
 from ispbench.throughput import ProviderUnavailableError, ServerInfo
 from tests.factories import make_scenario
 
@@ -314,3 +323,75 @@ def test_a_scene_that_cannot_be_read_never_costs_the_run() -> None:
     assert bundle.run.status is RunStatus.OK
     assert bundle.computer is None and bundle.run.computer_id is None
     assert bundle.run.router_name is None
+
+
+# --- micro-cuts, services and the radio -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(("preset", "home"), [("weak-wifi", True), ("isp", False)])
+def test_micro_cuts_say_on_which_side_they_were(preset: str, home: bool) -> None:
+    m = run_metrics(measure(PRESETS[preset]()))
+    assert m.micro_s == pytest.approx(10, abs=0.1)
+    assert m.micro_cuts == 2 and m.micro_home_cuts == (2 if home else 0)
+    assert m.micro_longest_ms is not None and m.micro_longest_ms > 300
+    assert m.micro_per_min == pytest.approx(12, abs=0.2)
+
+
+def test_a_steady_line_has_no_micro_cuts() -> None:
+    short = QUICK.scaled(0.3)
+    bundle = measure(spec=short)
+    m = run_metrics(bundle)
+    assert m.micro_cuts == 0 and m.micro_longest_ms is None and m.micro_per_min == 0
+    # The other numbers do not see these packets: they would weigh more than all the rest.
+    assert {s.phase for s in bundle.latency if s.target_id == "google"} >= {Phase.MICRO, Phase.IDLE}
+    assert m.loss_pct == run_metrics(measure(spec=replace(short, micro_s=0))).loss_pct
+
+
+def test_a_server_that_refuses_many_pings_is_not_the_isp() -> None:
+    """Only one of the two servers went silent: nothing of the connection fell."""
+    network = SimNetwork(SimConfig(cuts=((50, 20, False),)))
+    toolkit = network.toolkit()
+    spared = toolkit.catalog.get("google").hosts[0]
+    echo = toolkit.icmp.echo  # type: ignore[union-attr]
+
+    class Limited:
+        name = "limited"
+
+        async def echo(self, address: str, **more: Any) -> Any:
+            if address == spared:
+                return ProbeResult(ReplyKind.REPLY, 9000, responder=address)
+            return await echo(address, **more)
+
+    toolkit.icmp = Limited()  # type: ignore[assignment]
+    runner = Runner(toolkit, QUICK, make_scenario(medium=Medium.WIFI), local_tz="UTC")
+    assert run_metrics(asyncio.run(runner.run())).micro_cuts == 0
+
+
+def test_the_services_are_timed_without_keeping_who_answered() -> None:
+    mine = (*DEFAULT_SERVICES[:2], Service("Trabalho", "exemplo.com.br"))
+    bundle = measure(services=mine)
+    m = run_metrics(bundle)
+    assert [name for name, _ in m.services] == ["YouTube", "Netflix", "Trabalho"]
+    assert all(ms is not None and ms > 1 for _, ms in m.services)
+    asked = [s for s in bundle.latency if s.phase is Phase.SERVICES]
+    assert all(s.address is None and s.sent == QUICK.services for s in asked)
+    assert "exemplo.com.br" not in repr(bundle)
+    assert run_metrics(measure(services=())).services == ()
+
+
+def test_what_the_radio_says_during_the_run() -> None:
+    m = run_metrics(measure(PRESETS["weak-wifi"]()))
+    assert m.wifi_busy_pct == pytest.approx(61, abs=1)
+    assert m.wifi_noise_dbm == -88 and m.wifi_retry_pct == pytest.approx(17, abs=1)
+    cable = run_metrics(measure(PRESETS["slow-cable"]()))
+    assert cable.wifi_busy_pct is None and cable.wifi_retry_pct is None
+
+
+def test_the_port_that_slows_down_is_noticed() -> None:
+    network = SimNetwork(SimConfig(medium=Medium.ETHERNET, link_mbps=1000))
+    toolkit = network.toolkit()
+    read, times = toolkit.context, iter((1000.0, *[100.0] * 9))
+    toolkit.context = lambda: replace(read(), link_mbps=next(times))
+    runner = Runner(toolkit, QUICK, make_scenario(medium=Medium.ETHERNET), local_tz="UTC")
+    run = asyncio.run(runner.run()).run
+    assert run_flags.PORT_SLOWED in run.flags and run.context["port_end_mbps"] == 100

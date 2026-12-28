@@ -101,6 +101,10 @@ class Phase(StrEnum):
     """The long idle phase of the Stability profile."""
     START = "start"
     """Route snapshot taken at the start of a run (Stability profile)."""
+    MICRO = "micro"
+    """Many packets a second for some seconds, looking for very short cuts."""
+    SERVICES = "services"
+    """Connecting to the services people use."""
     END = "end"
     """Route snapshot taken near the end of a run."""
 
@@ -135,6 +139,9 @@ class EventKind(StrEnum):
 
     OUTAGE = "outage"
     """Every reference target silent for 5 s or more."""
+    MICRO_CUT = "micro_cut"
+    """A tenth of a second or more without anything arriving; ``target`` says on which path, and
+    ``home`` whether the router was silent too."""
     CONTEXT_CHANGED = "context_changed"
     """Interface, access point, band or VPN changed during the run."""
     PHASE_FAILED = "phase_failed"

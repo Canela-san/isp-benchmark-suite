@@ -22,11 +22,12 @@ from ispbench.domain.clock import utc_now
 from ispbench.egress import Link, current
 from ispbench.netinfo import Adapter, Around, NetContext, WifiInfo
 from ispbench.netinfo.hardware import CpuTime, Moment, digest
+from ispbench.netinfo.radio import Radio
 from ispbench.netinfo.router import Router
 from ispbench.probes import TIMED_OUT, ProbeResult, ReplyKind
 from ispbench.probes.names import LESS_VISITED
 from ispbench.runner.toolkit import Toolkit
-from ispbench.targets import Catalog, builtin_catalog
+from ispbench.targets import DEFAULT_SERVICES, Catalog, builtin_catalog
 from ispbench.throughput import ByteCounter, ProviderUnavailableError, ServerInfo
 
 GATEWAY = "192.168.0.1"
@@ -102,6 +103,12 @@ class SimConfig:
     dns_servers: tuple[str, ...] = (GATEWAY,)
     around: Around | None = field(default_factory=lambda: Around(9, 1, 3, -71.0))
     cpu_pct: float = 12.0
+    noise_dbm: float = -95.0
+    busy_pct: float = 18.0
+    """How much of the time the neighbours take the channel."""
+    retry_pct: float = 3.0
+    cuts: tuple[tuple[int, int, bool], ...] = ()
+    """Micro-cuts: from which packet, how many, and whether the router is silent too."""
     link_mbps: float = 1000.0
     """Negotiated speed of the cable, when the medium is Ethernet."""
     interface: str = "sim0"
@@ -117,6 +124,10 @@ def _weak_wifi() -> SimConfig:
         default=SimLink(34.0, 14.0, loss=0.04),
         download_mbps=38.0,
         upload_mbps=9.0,
+        noise_dbm=-88.0,
+        busy_pct=61.0,
+        retry_pct=17.0,
+        cuts=((60, 6, True), (150, 9, True), (330, 4, True)),
         wifi=WifiInfo(
             standard=WifiStandard.WIFI5,
             freq_mhz=2437,
@@ -178,6 +189,7 @@ PRESETS: dict[str, Callable[[], SimConfig]] = {
         isp_edge=SimLink(42.0, 16.0, loss=0.03),
         default=SimLink(58.0, 16.0, loss=0.03),
         download_mbps=120.0,
+        cuts=((90, 5, False), (200, 14, False)),
     ),
     "dns": lambda: SimConfig(
         bufferbloat_ms=3.0,
@@ -223,6 +235,9 @@ class SimNetwork:
         self._config = config or SimConfig()
         self._t0: float | None = None
         self._loading = 0
+        self._looks = 0
+        self._phase = ""
+        self._sent: dict[str, int] = defaultdict(int)
         self._counts: dict[tuple[str, str], int] = defaultdict(int)
         self._bytes = 0
         self._born = self._bytes_t = time.perf_counter()
@@ -285,12 +300,26 @@ class SimNetwork:
             rtt += config.bufferbloat_ms * (0.1 if local else 1.0)
         return ProbeResult(ReplyKind.REPLY, round(rtt * 1000), responder=address)
 
+    def on_phase(self, name: str) -> None:
+        self._phase = name
+        self._sent.clear()
+
+    def _cut(self, address: str) -> bool:
+        number = self._sent[address]
+        self._sent[address] += 1
+        return any(
+            first <= number < first + count and (home or address != GATEWAY)
+            for first, count, home in self.config.cuts
+        )
+
     # --- probes ---------------------------------------------------------------------------------
 
     async def echo(
         self, address: str, *, timeout: float = 2.0, ttl: int | None = None
     ) -> ProbeResult:
         await asyncio.sleep(0)
+        if self._phase == "micro" and self._cut(address):
+            return TIMED_OUT
         distance = 1 if address == GATEWAY else 3 if address == ISP_EDGE else TARGET_HOPS
         if ttl is not None and ttl < distance:
             if not self.config.online:
@@ -386,11 +415,24 @@ class SimNetwork:
         now = time.perf_counter()
         return CpuTime(now * self.config.cpu_pct / 100, now, now * 0.05, now)
 
-    def wifi_signal(self, _: NetContext) -> float | None:
-        wifi = self.config.wifi
-        if self.config.medium is not Medium.WIFI or wifi is None or wifi.rssi_dbm is None:
+    def radio(self, _: NetContext) -> Radio | None:
+        config, wifi = self.config, self.config.wifi
+        if config.medium is not Medium.WIFI or wifi is None or wifi.rssi_dbm is None:
             return None
-        return wifi.rssi_dbm + self._rng("signal", "wifi").randint(-2, 2)
+        self._looks += 1
+        rng = self._rng("signal", "wifi")
+        slower = 0.8 if self._loading else 1.0  # a busy radio settles for less
+        return Radio(
+            signal_dbm=wifi.rssi_dbm + rng.randint(-2, 2),
+            rx_mbps=None if wifi.rx_mbps is None else wifi.rx_mbps * slower,
+            tx_mbps=None if wifi.tx_mbps is None else wifi.tx_mbps * slower,
+            tx_packets=5000 + self._looks * 1000,
+            tx_retries=200
+            + round(self._looks * 1000 * config.retry_pct / (100 - config.retry_pct)),
+            noise_dbm=config.noise_dbm,
+            active_ms=self._looks * 1000,
+            busy_ms=round(self._looks * 10 * config.busy_pct),
+        )
 
     def interface_bytes(self, interface: str | None) -> int | None:
         if interface is None:
@@ -425,7 +467,9 @@ class SimNetwork:
             around=lambda _: self.config.around,
             cpu_time=self.cpu_time,
             interface_errors=lambda _: 0,
-            wifi_signal=self.wifi_signal,
+            radio=self.radio,
+            services=DEFAULT_SERVICES,
+            on_phase=self.on_phase,
             metered=lambda _: self.config.metered,
             links=self.links,
         )
