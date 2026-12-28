@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import random
-import statistics
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -10,7 +8,6 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from ispbench.analysis import anatel, emodel, stats
-from ispbench.analysis import compare as compare_module
 from ispbench.analysis.compare import Outcome, compare, compare_metric
 from ispbench.analysis.metrics import RunMetrics
 from ispbench.analysis.periods import Period, distance, period_of, shares
@@ -129,6 +126,11 @@ def series(n: int, **values: Any) -> list[RunMetrics]:
     return [metrics(i, **values) for i in range(n)]
 
 
+def daily(n: int, **values: Any) -> list[RunMetrics]:
+    """One run on each of ``n`` days: the comparison counts days."""
+    return [metrics(4 * i, **values) for i in range(n)]
+
+
 # --- verdicts ----------------------------------------------------------------------------------
 
 
@@ -196,42 +198,42 @@ def test_unknown_metric_in_thresholds_is_refused() -> None:
 
 
 def test_clear_difference_names_the_better_side() -> None:
-    a = series(10, download_mbps=300.0)
-    b = [replace(m, download_mbps=150.0 + i) for i, m in enumerate(series(10))]
+    a = daily(10, download_mbps=300.0)
+    b = [replace(m, download_mbps=150.0 + i) for i, m in enumerate(daily(10))]
     result = compare_metric("download_mbps", a, b)
     assert result.outcome is Outcome.A_BETTER
     assert result.ci_low is not None and result.ci_high is not None
     assert result.ci_high < 0
-    latency = compare_metric("latency_ms", series(10, latency_ms=30.0), series(10, latency_ms=10.0))
+    latency = compare_metric("latency_ms", daily(10, latency_ms=30.0), daily(10, latency_ms=10.0))
     assert latency.outcome is Outcome.B_BETTER
 
 
 def test_small_difference_is_not_relevant() -> None:
-    a = [replace(m, latency_ms=12.0 + 0.1 * i) for i, m in enumerate(series(10))]
-    b = [replace(m, latency_ms=12.5 + 0.1 * i) for i, m in enumerate(series(10))]
+    a = [replace(m, latency_ms=12.0 + 0.1 * i) for i, m in enumerate(daily(10))]
+    b = [replace(m, latency_ms=12.5 + 0.1 * i) for i, m in enumerate(daily(10))]
     assert compare_metric("latency_ms", a, b).outcome is Outcome.SAME
 
 
-def test_few_runs_say_few_data() -> None:
-    result = compare(series(4), series(20))
+def test_few_days_say_few_data() -> None:
+    result = compare(daily(4), daily(20))
     assert all(m.outcome is Outcome.FEW_DATA for m in result.measured)
-    assert result.summary().startswith("Poucos dados")
+    assert result.summary().startswith("Ainda é cedo para concluir")
 
 
 def test_metric_missing_on_one_side_is_not_measured() -> None:
-    result = compare_metric("jitter_ms", series(10, jitter_ms=None), series(10))
+    result = compare_metric("jitter_ms", daily(10, jitter_ms=None), daily(10))
     assert result.outcome is Outcome.NO_DATA
 
 
-def test_bootstrap_is_reproducible() -> None:
-    a = [replace(m, download_mbps=200.0 + 7 * (i % 4)) for i, m in enumerate(series(12))]
-    b = [replace(m, download_mbps=210.0 + 5 * (i % 3)) for i, m in enumerate(series(12))]
+def test_the_same_data_gives_the_same_answer() -> None:
+    a = [replace(m, download_mbps=200.0 + 7 * (i % 4)) for i, m in enumerate(daily(12))]
+    b = [replace(m, download_mbps=210.0 + 5 * (i % 3)) for i, m in enumerate(daily(12))]
     assert compare_metric("download_mbps", a, b) == compare_metric("download_mbps", a, b)
 
 
 def test_different_hours_warn_and_compare_by_period() -> None:
-    night = [metrics(i, hour=21) for i in range(8)]
-    day = [metrics(i, hour=14) for i in range(8)] + [metrics(20 + i, hour=21) for i in range(3)]
+    night = [metrics(4 * i, hour=21) for i in range(8)]
+    day = [metrics(4 * i, hour=14) for i in range(8)] + [metrics(80 + i, hour=21) for i in range(3)]
     result = compare(night, day, name_a="Casa", name_b="Trabalho")
     assert result.period_warning is not None
     assert "Casa" in result.period_warning
@@ -239,16 +241,16 @@ def test_different_hours_warn_and_compare_by_period() -> None:
 
 
 def test_mixed_method_versions_warn() -> None:
-    old = [replace(m, method_version=0) for m in series(6)]
-    assert compare(old, series(6)).method_warning is not None
+    old = [replace(m, method_version=0) for m in daily(6)]
+    assert compare(old, daily(6)).method_warning is not None
 
 
 def test_speeds_of_different_tests_warn() -> None:
-    mlab, cloudflare = (series(6, speed_provider=p) for p in ("ndt7", "cloudflare"))
+    mlab, cloudflare = (daily(6, speed_provider=p) for p in ("ndt7", "cloudflare"))
     text = compare(mlab, cloudflare).method_warning
     assert text is not None and "Cloudflare, M-Lab" in text
-    assert compare(mlab, series(6, speed_provider="ndt7")).method_warning is None
-    assert compare(mlab, series(6)).method_warning is None  # one side has no speed at all
+    assert compare(mlab, daily(6, speed_provider="ndt7")).method_warning is None
+    assert compare(mlab, daily(6)).method_warning is None  # one side has no speed at all
 
 
 # --- Anatel-style indicators -------------------------------------------------------------------
@@ -270,17 +272,3 @@ def test_anatel_with_few_runs_does_not_judge() -> None:
     (month,) = anatel.monthly([metrics(i, hour=15) for i in range(3)], 300)
     assert month.instant_met is None
     assert not month.enough_data
-
-
-@pytest.mark.parametrize("count", [5, 6, 11, 40])
-def test_medians_drawn_directly_match_resampling(count: int) -> None:
-    """The shortcut of ``_resampled_medians`` against the plain bootstrap it replaces: the same
-    quantiles, within what two different draws of the plain one also differ."""
-    rng = random.Random(count)  # noqa: S311 - statistics
-    values = [rng.gauss(100, 15) for _ in range(count)]
-    direct = sorted(m for _ in range(4) for m in compare_module._resampled_medians(values, rng))
-    plain = sorted(statistics.median(rng.choices(values, k=count)) for _ in direct)
-    spread = max(values) - min(values)
-    for q in (0.025, 0.25, 0.5, 0.75, 0.975):
-        index = int(q * (len(direct) - 1))
-        assert abs(direct[index] - plain[index]) < 0.06 * spread, q

@@ -102,7 +102,7 @@ def test_compare_with_few_runs(tmp_path: Path, capsys: pytest.CaptureFixture[str
     code, out = run_cli(capsys, "compare", "5G", "Exemplo Cabo Coaxial", "--json", "--db", db)
     assert code == 0, out
     result = json.loads(out)
-    assert result["summary"].startswith("Poucos dados")
+    assert result["summary"].startswith("Ainda é cedo para concluir")
     assert {m["outcome"] for m in result["metrics"]} <= {"few_data", "no_data"}
 
 
@@ -136,7 +136,7 @@ def test_two_connections_in_one_test(tmp_path: Path, capsys: pytest.CaptureFixtu
     page = tmp_path / "r.html"
     assert run_cli(capsys, "report", str(page), "--db", db)[0] == 0
     html = page.read_text(encoding="utf-8")
-    assert "A: Casa · Cabo (1 medições) · B: Casa · Wi-Fi 6 (5 GHz)" in html
+    assert "A: Casa · Cabo (1 medição em 1 dia) · B: Casa · Wi-Fi 6 (5 GHz)" in html
     assert main(["run", *fast, "--via", "celular", "--db", db]) == 2
     assert "Ligadas: sim0, sim1" in capsys.readouterr().err
 

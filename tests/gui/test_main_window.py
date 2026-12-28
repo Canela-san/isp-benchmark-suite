@@ -151,7 +151,7 @@ def test_compare_concludes_and_warns(
     window.show_screen("compare")
     shown = texts(window.compare)
     assert "Cabo" in shown and "Wi-Fi da sala" in shown
-    assert "é melhor" in shown or "diferença" in shown
+    assert "Ainda é cedo para concluir" in shown  # both were measured on fewer than 5 days
     assert "Para que cada um serve" in shown
 
 

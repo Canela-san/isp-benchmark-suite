@@ -31,7 +31,7 @@ O que separa um projeto "que funciona na minha máquina" de um projeto que outra
 
 | Camada | O que cobre | Como |
 |---|---|---|
-| **Unidade** | estatística (percentis, jitter, bootstrap), veredictos, leitura da saída do `iw`, estruturas do Windows, migrações, importador antigo, exportação e importação | valores conhecidos calculados à mão; testes de propriedade com `hypothesis` (ex.: perda sempre entre 0 e 100, p50 ≤ p95); para migrações, um banco criado em cada versão antiga é migrado e comparado |
+| **Unidade** | estatística (percentis, jitter, margem de erro), veredictos, leitura da saída do `iw`, estruturas do Windows, migrações, importador antigo, exportação e importação | valores conhecidos calculados à mão; testes de propriedade com `hypothesis` (ex.: perda sempre entre 0 e 100, p50 ≤ p95); para migrações, um banco criado em cada versão antiga é migrado e comparado |
 | **Integração** | uma medição inteira, do runner ao banco | **rede simulada**: adaptadores falsos com latência, perda e quedas configuráveis e semente fixa, para o resultado ser sempre o mesmo |
 | **Contrato** | Cloudflare, NDT7 e outros provedores reais | só no job noturno, para que um PR nunca falhe por causa da internet |
 | **Interface** | cada tela abre, os fluxos principais funcionam, os *view-models* reagem aos eventos | `pytest-qt` com `QT_QPA_PLATFORM=offscreen`; o mesmo job gera as **capturas de tela** da documentação e da Store, que nunca ficam desatualizadas |

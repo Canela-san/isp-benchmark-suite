@@ -1,35 +1,41 @@
 """Comparing two scenarios (docs/plano/03-metodologia.md, 3.12).
 
-- **The unit is the run, not the packet.** Probes of one run are not independent; treating 1,800
-  pings as 1,800 observations gives a false sense of certainty.
-- For each metric: the difference between the medians of the runs of B and of A, with a 95%
-  confidence interval by bootstrap (resampling the runs; seeded, so the same data gives the same
-  interval).
+- **The unit is the day, not the run nor the packet.** Runs of the same day look alike: a day with
+  the ISP in trouble is one bad day, whether it was measured 5 times or 48. Taking each run as
+  independent makes the margin far too narrow, and two equal ISPs come out "different".
+- For each metric: a side is worth the mean of its daily medians, so every day counts the same. The
+  difference between the two has a 95% confidence interval by Welch's t, which is wider with few
+  days. Checked by simulation: two equal ISPs are called different in 7% of the cases at most, with
+  1, 5 or 48 runs a day (tests/unit/test_compare_precision.py).
+- On the local network the unit is the run: the guided comparison alternates the sides within the
+  hour, and the ISP is not in it.
 - The verdict in words: "A é melhor" or "B é melhor" when the interval excludes zero and the
   difference passes a practical threshold; "Sem diferença relevante" when the whole interval is
-  inside the threshold; "Inconclusivo" otherwise; "Poucos dados" with fewer than 5 runs on a side.
+  inside the threshold; "Inconclusivo" otherwise; "Poucos dados" with fewer than 5 days on a side.
 - When A and B were measured at different times of day, the comparison warns and also compares
   period by period.
 """
 
 from __future__ import annotations
 
-import random
+import math
 import statistics
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from collections import defaultdict
+from collections.abc import Hashable, Sequence
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
 from ispbench import textfmt
 from ispbench.analysis.metrics import HIGHER_IS_BETTER, LABELS, RunMetrics
 from ispbench.analysis.periods import LABELS as PERIOD_LABELS
 from ispbench.analysis.periods import Period, distance, dominant, period_of, shares
-from ispbench.i18n import N_, tr
+from ispbench.i18n import N_, tr, trn
 
-MIN_RUNS = 5
+MIN_DAYS = 5
+"""Days measured on each side before there is a conclusion; on the local network, runs."""
+MOST_DAYS = 60
+"""Past this, "measure for some more days" is no advice."""
 PROVIDER_NAMES = {"cloudflare": "Cloudflare", "ndt7": "M-Lab", "ookla": "Ookla"}
-RESAMPLES = 2000
-SEED = 20261218
 PERIOD_GAP = 0.30
 """Distance between the time-of-day distributions above which the comparison warns."""
 
@@ -99,14 +105,21 @@ class MetricComparison:
     metric: str
     n_a: int
     n_b: int
-    median_a: float | None
-    median_b: float | None
-    diff: float | None
-    """``median_b - median_a``."""
-    ci_low: float | None
-    ci_high: float | None
-    threshold: float | None
-    outcome: Outcome
+    """Runs that measured it."""
+    days_a: int
+    days_b: int
+    """Days they are spread over; on the local network, the runs again."""
+    value_a: float | None
+    value_b: float | None
+    """The mean of the daily medians."""
+    diff: float | None = None
+    """``value_b - value_a``."""
+    ci_low: float | None = None
+    ci_high: float | None = None
+    threshold: float | None = None
+    outcome: Outcome = Outcome.NO_DATA
+    days_needed: int | None = None
+    """When inconclusive: how many days of each side should settle it, from how much they vary."""
 
     @property
     def label(self) -> str:
@@ -117,17 +130,30 @@ class MetricComparison:
         return LABELS.get(self.metric, (self.metric, ""))[1]
 
     def sentence(self, name_a: str = "A", name_b: str = "B") -> str:
-        a = textfmt.unit(self.median_a, self.unit)
-        b = textfmt.unit(self.median_b, self.unit)
+        a = textfmt.unit(self.value_a, self.unit)
+        b = textfmt.unit(self.value_b, self.unit)
         if self.outcome is Outcome.NO_DATA:
             side = name_a if self.n_a == 0 else name_b
             return tr("{label}: não foi medido em {side}.").format(label=self.label, side=side)
         if self.outcome is Outcome.FEW_DATA:
-            return tr(
-                "{label}: poucos dados ({n_a} medições em {a}, {n_b} em {b}; são precisas "
-                "{minimum} de cada)."
-            ).format(
-                label=self.label, n_a=self.n_a, a=name_a, n_b=self.n_b, b=name_b, minimum=MIN_RUNS
+            text = (
+                tr(
+                    "{label}: poucos dados ({n_a} medições em {a}, {n_b} em {b}; são precisas "
+                    "{minimum} de cada)."
+                )
+                if self.metric in LAN_METRICS
+                else tr(
+                    "{label}: poucos dados (medições em {n_a} dias em {a} e em {n_b} em {b}; são "
+                    "precisos {minimum} dias de cada)."
+                )
+            )
+            return text.format(
+                label=self.label,
+                n_a=self.days_a,
+                a=name_a,
+                n_b=self.days_b,
+                b=name_b,
+                minimum=MIN_DAYS,
             )
         head = tr("{label}: {value_a} em {a} e {value_b} em {b}").format(
             label=self.label, value_a=a, a=name_a, value_b=b, b=name_b
@@ -138,7 +164,22 @@ class MetricComparison:
         interval = tr("diferença {diff}, intervalo de 95% de {low} a {high}").format(
             diff=_signed(self.diff, self.unit), low=low, high=high
         )
-        return f"{head} ({interval}): {self.verdict(name_a, name_b)}."
+        sentence = f"{head} ({interval}): {self.verdict(name_a, name_b)}."
+        return f"{sentence} {more}" if (more := self.what_is_missing()) else sentence
+
+    def what_is_missing(self) -> str:
+        """How much more to measure, when the days so far do not settle it."""
+        if self.outcome is not Outcome.INCONCLUSIVE:
+            return ""
+        if self.days_needed is None:
+            return tr("Os dois são parecidos demais para separar com mais alguns dias.")
+        if self.metric in LAN_METRICS:
+            return tr("Com cerca de {n} rodadas de cada lado deve dar para concluir.").format(
+                n=self.days_needed
+            )
+        return tr("Com cerca de {n} dias medidos de cada lado deve dar para concluir.").format(
+            n=self.days_needed
+        )
 
     def verdict(self, name_a: str = "A", name_b: str = "B") -> str:
         """``Cabo é melhor``, ``sem diferença relevante``..."""
@@ -165,71 +206,108 @@ def _signed(value: float, unit: str) -> str:
     return sign + textfmt.unit(abs(value), unit)
 
 
-def _resampled_medians(values: list[float], rng: random.Random) -> list[float]:
-    """The medians of ``RESAMPLES`` resamples with replacement, without drawing the resamples.
-
-    A resample of ``n`` values picks ``n`` uniform positions of the sorted list, and its median is
-    the value at the middle one. The k-th smallest of ``n`` uniform numbers follows a
-    Beta(k, n - k + 1), so one draw replaces ``n``: the same distribution, and a cost that does not
-    grow with the number of runs. For an even ``n`` the median averages two neighbors; given the
-    lower one, the next is the smallest of the ``n - k`` uniforms left above it.
-    """
-    ordered = sorted(values)
-    n = len(ordered)
-    k = (n + 1) // 2
-    last = n - 1
-    medians = []
-    for _ in range(RESAMPLES):
-        low = rng.betavariate(k, n - k + 1)
-        value = ordered[min(last, int(low * n))]
-        if n % 2 == 0:
-            high = 1 - (1 - low) * rng.random() ** (1 / (n - k))
-            value = (value + ordered[min(last, int(high * n))]) / 2
-        medians.append(value)
-    return medians
+def _t975(freedom: float) -> float:
+    """The 97.5% point of Student's t, by the series of Cornish and Fisher around the normal. Within
+    0.001 from 4 degrees of freedom on, the fewest there are with 5 days."""
+    z = 1.959964
+    z3, z5, z7, z9 = z**3, z**5, z**7, z**9
+    return (
+        z
+        + (z3 + z) / (4 * freedom)
+        + (5 * z5 + 16 * z3 + 3 * z) / (96 * freedom**2)
+        + (3 * z7 + 19 * z5 + 17 * z3 - 15 * z) / (384 * freedom**3)
+        + (79 * z9 + 776 * z7 + 1482 * z5 - 1920 * z3 - 945 * z) / (92160 * freedom**4)
+    )
 
 
-def _bootstrap(a: list[float], b: list[float], rng: random.Random) -> tuple[float, float]:
-    medians_a, medians_b = _resampled_medians(a, rng), _resampled_medians(b, rng)
-    diffs = sorted(y - x for x, y in zip(medians_a, medians_b, strict=True))
-    low = diffs[int(0.025 * (RESAMPLES - 1))]
-    high = diffs[int(0.975 * (RESAMPLES - 1))]
-    return low, high
+@dataclass(frozen=True, slots=True)
+class _Sample:
+    """What one side says about a metric: one number for each day."""
+
+    runs: int
+    days: tuple[float, ...]
+
+    @property
+    def value(self) -> float | None:
+        return statistics.fmean(self.days) if self.days else None
+
+    @property
+    def spread(self) -> float:
+        """The variance between days."""
+        return statistics.variance(self.days) if len(self.days) > 1 else 0.0
+
+
+def _sample(metric: str, runs: Sequence[RunMetrics]) -> _Sample:
+    by_day: dict[Hashable, list[float]] = defaultdict(list)
+    alone = metric in LAN_METRICS
+    count = 0
+    for m in runs:
+        value = m.get(metric)
+        if value is not None:
+            by_day[m.run_id if alone else m.local_time.date()].append(value)
+            count += 1
+    return _Sample(count, tuple(statistics.median(values) for values in by_day.values()))
+
+
+def _margin(a: _Sample, b: _Sample) -> float:
+    """Half of the 95% interval of the difference (Welch: the sides may vary differently)."""
+    part_a, part_b = a.spread / len(a.days), b.spread / len(b.days)
+    if part_a + part_b == 0:
+        return 0.0
+    freedom = (part_a + part_b) ** 2 / (
+        part_a**2 / (len(a.days) - 1) + part_b**2 / (len(b.days) - 1)
+    )
+    return _t975(freedom) * math.sqrt(part_a + part_b)
+
+
+def _days_needed(a: _Sample, b: _Sample, diff: float, threshold: float) -> int | None:
+    """Days of each side for the interval to leave zero out or to fit inside the threshold, if
+    they keep varying like the ones so far. ``None``: too many to be worth saying."""
+    target = abs(diff) if abs(diff) >= threshold else threshold - abs(diff)
+    for days in range(min(len(a.days), len(b.days)) + 1, MOST_DAYS + 1):
+        if _t975(2 * days - 2) * math.sqrt((a.spread + b.spread) / days) < target:
+            return days
+    return None
 
 
 def compare_metric(
     metric: str, a_runs: Sequence[RunMetrics], b_runs: Sequence[RunMetrics]
 ) -> MetricComparison:
-    a = [v for m in a_runs if (v := m.get(metric)) is not None]
-    b = [v for m in b_runs if (v := m.get(metric)) is not None]
-    median_a = statistics.median(a) if a else None
-    median_b = statistics.median(b) if b else None
-    if not a or not b:
-        return MetricComparison(
-            metric, len(a), len(b), median_a, median_b, None, None, None, None, Outcome.NO_DATA
-        )
-    if len(a) < MIN_RUNS or len(b) < MIN_RUNS or median_a is None or median_b is None:
-        return MetricComparison(
-            metric, len(a), len(b), median_a, median_b,
-            None if median_a is None or median_b is None else median_b - median_a,
-            None, None, None, Outcome.FEW_DATA,
-        )  # fmt: skip
-    rng = random.Random(f"{SEED}|{metric}")  # noqa: S311 - statistics, not secrets
-    low, high = _bootstrap(a, b, rng)
-    diff = median_b - median_a
-    threshold = ABSOLUTE_THRESHOLDS.get(metric, RELATIVE_THRESHOLD * abs(median_a))
-    higher_better = metric in HIGHER_IS_BETTER
+    a, b = _sample(metric, a_runs), _sample(metric, b_runs)
+    value_a, value_b = a.value, b.value
+    found = MetricComparison(
+        metric, a.runs, b.runs, len(a.days), len(b.days), _rounded(value_a), _rounded(value_b)
+    )
+    if value_a is None or value_b is None:
+        return found
+    diff = value_b - value_a
+    if min(len(a.days), len(b.days)) < MIN_DAYS:
+        return replace(found, diff=_rounded(diff), outcome=Outcome.FEW_DATA)
+    margin = _margin(a, b)
+    low, high = diff - margin, diff + margin
+    threshold = ABSOLUTE_THRESHOLDS.get(metric, RELATIVE_THRESHOLD * abs(value_a))
+    needed = None
     if -threshold < low and high < threshold:
         outcome = Outcome.SAME
     elif (low > 0 or high < 0) and abs(diff) >= threshold:
-        b_ahead = diff > 0 if higher_better else diff < 0
+        b_ahead = diff > 0 if metric in HIGHER_IS_BETTER else diff < 0
         outcome = Outcome.B_BETTER if b_ahead else Outcome.A_BETTER
     else:
         outcome = Outcome.INCONCLUSIVE
-    return MetricComparison(
-        metric, len(a), len(b), round(median_a, 3), round(median_b, 3), round(diff, 3),
-        round(low, 3), round(high, 3), round(threshold, 3), outcome,
-    )  # fmt: skip
+        needed = _days_needed(a, b, diff, threshold)
+    return replace(
+        found,
+        diff=_rounded(diff),
+        ci_low=_rounded(low),
+        ci_high=_rounded(high),
+        threshold=_rounded(threshold),
+        outcome=outcome,
+        days_needed=needed,
+    )
+
+
+def _rounded(value: float | None) -> float | None:
+    return None if value is None else round(value, 3)
 
 
 @dataclass(frozen=True, slots=True)
@@ -237,6 +315,8 @@ class Comparison:
     metrics: tuple[MetricComparison, ...]
     n_a: int
     n_b: int
+    days_a: int = 0
+    days_b: int = 0
     period_warning: str | None = None
     method_warning: str | None = None
     by_period: dict[Period, tuple[MetricComparison, ...]] = field(default_factory=dict)
@@ -257,10 +337,21 @@ class Comparison:
         if not self.measured:
             return tr("Os dois cenários não têm nenhuma métrica medida em comum.")
         if all(m.outcome is Outcome.FEW_DATA for m in self.measured):
+            if all(m.metric in LAN_METRICS for m in self.measured):
+                return tr(
+                    "Poucos dados para comparar: são precisas pelo menos {minimum} medições de "
+                    "cada lado ({a} tem {n_a}, {b} tem {n_b})."
+                ).format(minimum=MIN_DAYS, a=name_a, n_a=self.n_a, b=name_b, n_b=self.n_b)
             return tr(
-                "Poucos dados para comparar: são precisas pelo menos {minimum} medições de cada "
-                "lado ({a} tem {n_a}, {b} tem {n_b})."
-            ).format(minimum=MIN_RUNS, a=name_a, n_a=self.n_a, b=name_b, n_b=self.n_b)
+                "Ainda é cedo para concluir: são precisos pelo menos {minimum} dias com medições "
+                "de cada lado ({a} tem {days_a}, {b} tem {days_b})."
+            ).format(
+                minimum=MIN_DAYS,
+                a=name_a,
+                days_a=trn("{n} dia", "{n} dias", self.days_a).format(n=self.days_a),
+                b=name_b,
+                days_b=trn("{n} dia", "{n} dias", self.days_b).format(n=self.days_b),
+            )
         parts = []
         if b_wins:
             parts.append(tr("{name} é melhor em {what}").format(name=name_b, what=_join(b_wins)))
@@ -369,6 +460,8 @@ def compare(
         metrics=results,
         n_a=len(a_runs),
         n_b=len(b_runs),
+        days_a=len({m.local_time.date() for m in a_runs}),
+        days_b=len({m.local_time.date() for m in b_runs}),
         period_warning=warning,
         method_warning=" ".join(different) or None,
         by_period=by_period,

@@ -104,22 +104,25 @@ def compare_command(
     if as_json:
         write_json(
             {
-                "a": _side_dict(a, result.n_a),
-                "b": _side_dict(b, result.n_b),
+                "a": _side_dict(a, result.n_a, result.days_a),
+                "b": _side_dict(b, result.n_b, result.days_b),
                 "summary": result.summary(a.name, b.name),
                 "period_warning": result.period_warning,
                 "method_warning": result.method_warning,
                 "metrics": [
                     {
                         "metric": m.metric,
-                        "median_a": m.median_a,
-                        "median_b": m.median_b,
+                        "value_a": m.value_a,
+                        "value_b": m.value_b,
                         "diff": m.diff,
                         "ci95": [m.ci_low, m.ci_high],
                         "threshold": m.threshold,
                         "outcome": str(m.outcome),
                         "n_a": m.n_a,
                         "n_b": m.n_b,
+                        "days_a": m.days_a,
+                        "days_b": m.days_b,
+                        "days_needed": m.days_needed,
                     }
                     for m in result.metrics
                 ],
@@ -130,8 +133,13 @@ def compare_command(
             }
         )
         return
-    console.print(f"[bold]A[/] {a.name} ({result.n_a} medições)", highlight=False)
-    console.print(f"[bold]B[/] {b.name} ({result.n_b} medições)", highlight=False)
+    for letter, side, runs, days in (
+        ("A", a, result.n_a, result.days_a),
+        ("B", b, result.n_b, result.days_b),
+    ):
+        console.print(
+            f"[bold]{letter}[/] {side.name} ({textfmt.runs_and_days(runs, days)})", highlight=False
+        )
     console.print(f"\n[bold]{result.summary(a.name, b.name)}[/]\n", highlight=False)
     table = Table()
     table.add_column("Métrica")
@@ -151,8 +159,8 @@ def compare_command(
         label = OUTCOME_LABELS[m.outcome]
         table.add_row(
             m.label,
-            textfmt.unit(m.median_a, m.unit),
-            textfmt.unit(m.median_b, m.unit),
+            textfmt.unit(m.value_a, m.unit),
+            textfmt.unit(m.value_b, m.unit),
             diff,
             interval,
             f"[{style}]{label}[/]" if style else label,
@@ -222,12 +230,13 @@ def _only_side(
     return found[0]
 
 
-def _side_dict(side: Side, runs: int) -> dict[str, object]:
+def _side_dict(side: Side, runs: int, days: int) -> dict[str, object]:
     return {
         "id": side.scenario.id,
         "title": side.scenario.title,
         "connection": side.connection,
         "runs": runs,
+        "days": days,
     }
 
 

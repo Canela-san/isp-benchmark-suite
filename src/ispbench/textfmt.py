@@ -147,3 +147,11 @@ def unit(value: float | None, unit_name: str) -> str:
 def short_id(value: str) -> str:
     """The last 8 characters of a UUIDv7: the random part, so short ids rarely collide."""
     return value.replace("-", "")[-8:]
+
+
+def runs_and_days(runs: int, days: int) -> str:
+    """``48 medições em 6 dias``: a conclusion rests on the days, so both are always said."""
+    return tr("{runs} em {days}").format(
+        runs=trn("{n} medição", "{n} medições", runs).format(n=runs),
+        days=trn("{n} dia", "{n} dias", days).format(n=days),
+    )

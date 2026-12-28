@@ -240,6 +240,7 @@ def _environment() -> Environment:
     env.filters["pct"] = textfmt.pct
     env.filters["number"] = textfmt.number
     env.filters["unit"] = textfmt.unit
+    env.globals["runs_and_days"] = textfmt.runs_and_days
     env.globals["dots"] = lambda level: Markup(charts.level_dots(level))  # noqa: S704
     env.globals["outcome_label"] = lambda outcome: OUTCOME_LABELS[outcome]
     return env

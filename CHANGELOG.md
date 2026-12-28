@@ -12,6 +12,8 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ### Mudado
 
+- **A comparação conta dias, e não medições.** Medições do mesmo dia se parecem, e com 48 por dia a margem de erro saía estreita demais: duas operadoras iguais podiam aparecer como diferentes. Agora cada dia pesa igual, são precisos pelo menos 5 dias de cada lado para concluir e, quando ainda não dá, o app estima quantos dias faltam. Em simulações com operadoras idênticas, o erro ficou em no máximo 7%.
+- Em `ispbench compare --json`, `median_a` e `median_b` viraram `value_a` e `value_b` (a média das medianas de cada dia), com `days_a`, `days_b` e `days_needed` ao lado.
 - A janela de nova campanha explica melhor o que acontece com o computador desligado: ele mede uma vez quando volta e segue nos próximos horários.
 
 ### Corrigido

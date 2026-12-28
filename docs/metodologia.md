@@ -176,13 +176,13 @@ O app diz, para cada uso, se a conexão está **Ótima**, **Boa**, **Regular** o
 
 Os dois lados podem ser dois cenários, duas conexões do mesmo cenário (cabo e Wi-Fi 6, por exemplo) ou dois cômodos. Se a velocidade de um lado veio do M-Lab e a do outro da Cloudflare, o app avisa: cada teste tem o seu jeito de medir, e a diferença pode vir daí. A conta é a mesma:
 
-- **A unidade é a medição, não a sonda.** As sondas de uma mesma medição não são independentes: tratar 1.800 pings como 1.800 observações daria uma certeza falsa.
-- Para cada número, o app compara as medianas das medições de A e de B e calcula um intervalo de confiança de 95% para a diferença, reamostrando as medições (bootstrap, 2.000 reamostras, sempre com a mesma semente: os mesmos dados dão sempre o mesmo resultado).
+- **A unidade é o dia, não a medição nem a sonda.** Medições do mesmo dia se parecem: um dia em que a operadora teve problema é um dia ruim, tenha ele 5 ou 48 medições. Contar cada medição como independente daria uma certeza falsa. Na rede local, sem a operadora no caminho e com os lados alternados na mesma hora, a unidade é a medição.
+- Para cada número, o valor de um lado é a média das medianas de cada dia, então todo dia pesa igual. A diferença entre os lados ganha um intervalo de confiança de 95% pelo teste t de Welch, que fica mais largo com poucos dias. Em simulações com duas operadoras idênticas, a conclusão errada aparece em no máximo 7% dos casos, com 1, 5 ou 48 medições por dia.
 - A conclusão sai em palavras:
   - **A é melhor** ou **B é melhor**: o intervalo não passa pelo zero e a diferença é grande o bastante para notar;
   - **Sem diferença relevante**: o intervalo inteiro fica dentro do que não dá para notar;
-  - **Inconclusivo**: ainda não dá para dizer;
-  - **Poucos dados**: menos de 5 medições em um dos dois.
+  - **Inconclusivo**: ainda não dá para dizer. Pela variação já vista, o app estima quantos dias devem bastar;
+  - **Poucos dados**: medições em menos de 5 dias em um dos dois.
 - "Grande o bastante para notar" é 10% da velocidade de A, 5 ms de latência, 2 ms de jitter, 0,5 ponto de perda e 10 ms de bufferbloat.
 - A hora do dia muda muito a internet. Quando A e B foram medidos em horários diferentes, a comparação avisa e compara também período por período: madrugada (0h às 6h), manhã (6h às 12h), tarde (12h às 18h) e noite (18h às 24h).
 

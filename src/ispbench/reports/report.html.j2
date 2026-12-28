@@ -242,7 +242,7 @@ footer dd { margin: 0; }
   {% for c in comparisons %}
   <section class="scenario">
     <h2>{{ c.a }} × {{ c.b }}</h2>
-    <p class="count">A: {{ c.a }} ({{ c.result.n_a }} medições) · B: {{ c.b }} ({{ c.result.n_b }} medições)</p>
+    <p class="count">A: {{ c.a }} ({{ runs_and_days(c.result.n_a, c.result.days_a) }}) · B: {{ c.b }} ({{ runs_and_days(c.result.n_b, c.result.days_b) }})</p>
     <p class="compare-summary">{{ c.result.summary(c.a, c.b) }}</p>
     {% if c.result.period_warning or c.result.method_warning %}
     <div class="note">
@@ -257,8 +257,8 @@ footer dd { margin: 0; }
       {% for m in c.result.measured %}
       <tr>
         <td>{{ m.label }}</td>
-        <td class="num">{{ m.median_a|unit(m.unit) }}</td>
-        <td class="num">{{ m.median_b|unit(m.unit) }}</td>
+        <td class="num">{{ m.value_a|unit(m.unit) }}</td>
+        <td class="num">{{ m.value_b|unit(m.unit) }}</td>
         <td class="num">{% if m.diff is not none %}{{ "+" if m.diff >= 0 else "−" }}{{ (m.diff|abs)|unit(m.unit) }}{% else %}—{% endif %}</td>
         <td class="num">{% if m.ci_low is not none %}{{ "+" if m.ci_low >= 0 else "−" }}{{ (m.ci_low|abs)|unit(m.unit) }} a {{ "+" if m.ci_high >= 0 else "−" }}{{ (m.ci_high|abs)|unit(m.unit) }}{% else %}—{% endif %}</td>
         <td><span class="outcome {{ m.outcome }}">{{ outcome_label(m.outcome) }}</span></td>
@@ -283,7 +283,7 @@ footer dd { margin: 0; }
       </tbody>
     </table>
     {% endif %}
-    <p class="fine">A diferença é a das medianas das medições de cada cenário. O intervalo vem de reamostrar as medições (bootstrap): quando ele não passa pelo zero e a diferença é grande o bastante para notar, um dos dois é melhor. Com menos de 5 medições de cada lado, não dá para concluir.</p>
+    <p class="fine">Cada dia conta igual: o valor de um lado é a média das medianas de cada dia. O intervalo vem de quanto os dias variam entre si (teste t de Welch): quando ele não passa pelo zero e a diferença é grande o bastante para notar, um dos dois é melhor. Com medições em menos de 5 dias de cada lado, não dá para concluir.</p>
   </section>
   {% endfor %}
 </main>

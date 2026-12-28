@@ -8,7 +8,7 @@ A análise precisa de percentis, mediana, jitter, bootstrap da diferença de med
 
 ## Decisão
 
-- Estatística em Python puro (`src/ispbench/analysis/`). Os volumes são pequenos: uma medição tem alguns milhares de sondas, e uma comparação tem dezenas de medições. O bootstrap de 2.000 reamostras de 60 medições leva milissegundos.
+- Estatística em Python puro (`src/ispbench/analysis/`). Os volumes são pequenos: uma medição tem alguns milhares de sondas, e uma comparação tem dezenas de medições. O bootstrap de 2.000 reamostras de 60 medições leva milissegundos. (Desde a 0.6.0, o intervalo vem do teste t sobre as medianas diárias, ainda mais leve.)
 - Gráficos do relatório gerados como SVG pelo próprio app (`src/ispbench/reports/charts.py`): o relatório continua um arquivo só, sem nada carregado de fora, imprime bem e não depende de bibliotecas de gráfico.
 - Os gráficos do app (Fase 4) usam o próprio Qt.
 

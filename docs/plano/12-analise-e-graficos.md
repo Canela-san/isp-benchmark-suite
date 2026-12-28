@@ -193,7 +193,7 @@ Um eixo cortado (que não começa do zero) aparece marcado no próprio gráfico,
 
 ## 12.10 Regras de precisão
 
-1. **O dia é a unidade da margem de erro.** O sorteio (bootstrap) passa a sortear dias inteiros, e não medições soltas. Sem pelo menos 5 dias de cada lado, a conclusão diz que ainda é cedo, por mais medições que existam. Num primeiro teste com 7 dias, o erro ficou em torno de 10%, acima dos 5% prometidos, então a margem recebe uma correção para poucos dias.
+1. **O dia é a unidade da margem de erro.** Cada lado vale a média das medianas diárias, e o intervalo vem de quanto os dias variam (teste t de Welch), e não mais de um sorteio de medições soltas. Sem pelo menos 5 dias de cada lado, a conclusão diz que ainda é cedo, por mais medições que existam. **Feito na 0.6.0**, depois de comparar cinco jeitos em dezenas de situações simuladas: sortear dias inteiros errava em torno de 10% com 7 dias; o teste t ficou entre 0 e 7% e achou mais diferenças de verdade.
 2. **Comparar a mesma hora.** Quando há dados, a diferença é calculada hora a hora e só depois resumida. Isso tira o efeito do horário da conta.
 3. **Falha não some.** Um teste que falhou não vira zero nem desaparece: conta na disponibilidade, e o gráfico mostra quantos foram.
 4. **Lacuna é lacuna.** Nenhuma linha liga dois pontos separados por horas sem medição.
@@ -202,7 +202,7 @@ Um eixo cortado (que não começa do zero) aparece marcado no próprio gráfico,
 7. **Filtrar deixa rastro.** O gráfico, a imagem e o relatório dizem quais filtros estavam ligados e quantas medições ficaram de fora.
 8. **Cada testador e cada meio por si.** Velocidades da Cloudflare e do M-Lab não se misturam numa mediana, e cabo e Wi-Fi só se misturam se a pessoa pedir.
 9. **Correlação não é causa,** e a tela de dispersão diz isso.
-10. **O mesmo dado dá sempre o mesmo resultado:** o sorteio usa semente fixa.
+10. **O mesmo dado dá sempre o mesmo resultado:** a conta não usa sorteio.
 
 **Quantas medições faltam.** Quando a conclusão é "inconclusivo", o app estima quantos dias ainda são necessários e em que horários, a partir da variação já vista.
 
@@ -239,7 +239,7 @@ As metas viram testes automáticos com um banco de um ano gerado na hora. Uma mu
 
 - **Resumo pronto de cada medição.** Uma tabela com uma linha por medição e todas as métricas, gravada quando a medição termina. Num protótipo, ler as 17.500 linhas de um ano levou 0,2 s, e montar a curva do dia de dois lados, 0,01 s. A tabela é um cálculo, não um dado original: o app a refaz quando uma fórmula muda.
 - **Trabalho fora da tela.** Leitura e contas rodam em outra linha de execução, com a sua própria conexão ao banco. O resultado de uma escolha que já mudou é descartado.
-- **Primeiro o desenho, depois a margem de erro.** A mediana aparece na hora; o bootstrap chega em seguida.
+- **Margem de erro sem sorteio.** Com o dia como unidade, o intervalo sai de uma conta direta e aparece junto com o valor.
 - **Só o que cabe na tela.** Com mais pontos do que pixels, o gráfico desenha o mínimo e o máximo de cada coluna, para nenhum pico sumir.
 - **Camadas guardadas.** Mover o mouse redesenha só o destaque, e não o gráfico.
 - **Sondas compactadas.** As sondas de uma série viram um bloco comprimido. Com uma medição real de 2.956 sondas, o bloco ficou em 9 KB.

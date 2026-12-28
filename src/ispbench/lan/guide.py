@@ -10,7 +10,8 @@ from ispbench.netinfo import NetContext
 from ispbench.services import band_text, connection_sentence
 
 ROUNDS_EACH = 5
-"""The least for a firm comparison (``analysis.compare.MIN_RUNS``)."""
+"""The least for a firm comparison: on the local network, ``analysis.compare.MIN_DAYS`` counts
+runs."""
 
 
 def rounds(first: Scenario, second: Scenario | None, each: int = ROUNDS_EACH) -> list[Scenario]:

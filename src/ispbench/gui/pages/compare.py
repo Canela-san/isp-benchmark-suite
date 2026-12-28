@@ -11,7 +11,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from ispbench import textfmt
-from ispbench.analysis.compare import MIN_RUNS, Comparison, Outcome, compare
+from ispbench.analysis.compare import LAN_METRICS, MIN_DAYS, Comparison, Outcome, compare
 from ispbench.domain import Scenario
 from ispbench.environment import Trait
 from ispbench.gui import charts, dialogs, reports
@@ -142,8 +142,8 @@ class ComparePage(Page):
             header(
                 tr("Comparar"),
                 tr(
-                    "Escolha o que comparar e os dois lados. A conclusão leva em conta quantas "
-                    "medições há e o quanto elas variam."
+                    "Escolha o que comparar e os dois lados. A conclusão leva em conta em quantos "
+                    "dias você mediu e o quanto eles variam."
                 ),
                 *actions,
             )
@@ -317,13 +317,14 @@ class ComparePage(Page):
         for warning in (result.period_warning, result.method_warning, self._mixed(a, b)):
             if warning:
                 inner.addWidget(label(warning, "callout"))
-        if min(len(a.runs), len(b.runs)) < MIN_RUNS:
+        early = min(result.days_a, result.days_b) < MIN_DAYS
+        if early and any(m.metric not in LAN_METRICS for m in result.measured):
             inner.addWidget(
                 label(
                     tr(
-                        "Para uma conclusão firme, são precisas pelo menos {n} medições de cada "
-                        "lado, de preferência nos mesmos horários."
-                    ).format(n=MIN_RUNS),
+                        "Medições do mesmo dia se parecem, então o que firma a conclusão são os "
+                        "dias: pelo menos {n} de cada lado, de preferência nos mesmos horários."
+                    ).format(n=MIN_DAYS),
                     "small",
                 )
             )
@@ -376,10 +377,13 @@ class ComparePage(Page):
         table.addWidget(label(tr("Medições"), "muted"), 1, 0)
         table.addWidget(label(str(result.n_a), wrap=False), 1, 1)
         table.addWidget(label(str(result.n_b), wrap=False), 1, 2)
-        for index, item in enumerate(result.metrics, start=2):
+        table.addWidget(label(tr("Dias medidos"), "muted"), 2, 0)
+        table.addWidget(label(str(result.days_a), wrap=False), 2, 1)
+        table.addWidget(label(str(result.days_b), wrap=False), 2, 2)
+        for index, item in enumerate(result.metrics, start=3):
             table.addWidget(label(item.label, wrap=False), index, 0)
-            table.addWidget(label(textfmt.unit(item.median_a, item.unit), wrap=False), index, 1)
-            table.addWidget(label(textfmt.unit(item.median_b, item.unit), wrap=False), index, 2)
+            table.addWidget(label(textfmt.unit(item.value_a, item.unit), wrap=False), index, 1)
+            table.addWidget(label(textfmt.unit(item.value_b, item.unit), wrap=False), index, 2)
             verdict = item.verdict(name_a, name_b)
             color = {
                 Outcome.A_BETTER: color_a,
@@ -399,8 +403,8 @@ class ComparePage(Page):
         card.add(
             label(
                 tr(
-                    "Valores são medianas por medição. Passe o mouse na conclusão para ver o "
-                    "intervalo de confiança."
+                    "Cada dia conta igual: o valor é a média das medianas de cada dia. Passe o "
+                    "mouse na conclusão para ver o intervalo de confiança."
                 ),
                 "small",
             )
