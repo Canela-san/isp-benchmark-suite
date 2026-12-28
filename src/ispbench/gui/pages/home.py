@@ -232,11 +232,9 @@ class HomePage(Page):
             return None
         wanted = self._chosen.get(scenario.id)
         last = recent[0]
-        together = last.run.context.get("collection")
+        together = last.seen.collection
         ids = {
-            m.run.id
-            for m in recent
-            if m is last or (together and m.run.context.get("collection") == together)
+            m.run.id for m in recent if m is last or (together and m.seen.collection == together)
         }
         return next(
             (c for c in found if c.key == wanted),
@@ -630,9 +628,7 @@ class HomePage(Page):
             caption = f"{room} · {caption}"
         layout.addWidget(label(tr("Para que a sua internet serve"), "h3"))
         layout.addWidget(label(caption, "small"))
-        found: list[Verdict] = (
-            run_verdicts([m.metrics for m in items], [m.bundle for m in items]) if items else []
-        )
+        found: list[Verdict] = run_verdicts(items) if items else []
         if not found:
             empty = Card()
             empty.add(

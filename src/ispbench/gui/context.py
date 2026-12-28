@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import os
 import sqlite3
+import threading
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -21,6 +22,7 @@ from ispbench.detect import Provider
 from ispbench.domain import Computer, Scenario
 from ispbench.gui.connected import Connected
 from ispbench.gui.theme import Tokens
+from ispbench.measured import tidy, untidy
 from ispbench.netinfo import Adapter, NetContext
 from ispbench.services import empty_old_trash
 from ispbench.storage import Database
@@ -58,6 +60,9 @@ class AppContext(QObject):
         with contextlib.suppress(sqlite3.OperationalError):
             empty_old_trash(self.db)  # a run being saved right now is no reason not to open
         self._rooms: dict[str, str | None] = {}
+        self._tidying: threading.Thread | None = None
+        self._closing = threading.Event()
+        self._tidy()
         self._seen = self._data_version()
         self._watch = QTimer(self)
         self._watch.setInterval(WATCH_MS)
@@ -79,7 +84,25 @@ class AppContext(QObject):
     def _noted(self) -> None:
         self._seen = self._data_version()
 
+    def _tidy(self) -> None:
+        """After an update, what versions before kept in a slower way is put in order, out of the
+        way of the screens and with a connection of its own."""
+        if not untidy(self.db):
+            return
+
+        def work() -> None:
+            with contextlib.suppress(sqlite3.Error), Database.open(self.db_path) as db:
+                while tidy(db, budget_s=0.2) and not self._closing.wait(0.05):
+                    pass
+
+        self._tidying = threading.Thread(target=work, name="ispbench-tidy", daemon=True)
+        self._tidying.start()
+
     def _look_outside(self) -> None:
+        if self._tidying is not None:
+            if self._tidying.is_alive():
+                return  # nothing the screens show is changing
+            self._tidying = None
         if self.measuring():
             return  # our own run writes at the end, and the window refreshes then
         if self._data_version() != self._seen:
@@ -165,4 +188,7 @@ class AppContext(QObject):
 
     def close(self) -> None:
         self._watch.stop()
+        self._closing.set()
+        if self._tidying is not None:
+            self._tidying.join(timeout=5)
         self.db.close()

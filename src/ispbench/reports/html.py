@@ -21,16 +21,16 @@ from markupsafe import Markup
 from ispbench import METHOD_VERSION, __version__, textfmt
 from ispbench.analysis import anatel
 from ispbench.analysis.compare import OUTCOME_LABELS, Comparison, compare
-from ispbench.analysis.metrics import RunMetrics, bufferbloat_grade, run_metrics
+from ispbench.analysis.metrics import RunMetrics, bufferbloat_grade
 from ispbench.analysis.periods import HOURS as PERIOD_HOURS
 from ispbench.analysis.periods import LABELS as PERIOD_LABELS
 from ispbench.analysis.stats import percentile
 from ispbench.analysis.verdicts import NAT_LABELS, Verdict, builtin_thresholds, verdicts
-from ispbench.domain import Profile, RunBundle, Scenario
+from ispbench.domain import Profile, Scenario
 from ispbench.domain import flags as run_flags
 from ispbench.labels import describe
 from ispbench.reports import charts
-from ispbench.services import RoomSide, room_sides, sides, week_cells
+from ispbench.services import Measured, RoomSide, room_sides, sides, week_cells
 from ispbench.storage import Database
 
 
@@ -177,22 +177,17 @@ def _charts(runs: Sequence[RunMetrics]) -> tuple[Markup, Markup]:
     return Markup(speed), Markup(lat)  # noqa: S704 - built from numbers and escaped labels
 
 
-def _nat(bundles: Sequence[RunBundle]) -> str | None:
-    kinds = Counter(
-        str(b.run.context.get("nat", {}).get("type"))
-        for b in bundles
-        if isinstance(b.run.context.get("nat"), dict)
-    )
-    kinds.pop("None", None)
+def _nat(items: Sequence[Measured]) -> str | None:
+    kinds = Counter(m.seen.nat for m in items if m.seen.nat)
     return kinds.most_common(1)[0][0] if kinds else None
 
 
 def section(
-    scenario: Scenario, bundles: Sequence[RunBundle], connection: str | None = None
+    scenario: Scenario, items: Sequence[Measured], connection: str | None = None
 ) -> ScenarioSection:
-    runs = sorted((run_metrics(b) for b in bundles), key=lambda m: m.started_at)
+    runs = sorted((m.metrics for m in items), key=lambda m: m.started_at)
     thresholds = builtin_thresholds()
-    nat = _nat(bundles)
+    nat = _nat(items)
     week, caption = _week(scenario, runs)
     speed, latency = _charts(runs)
     flag_counts = Counter(f for m in runs for f in m.flags if f != run_flags.LEGACY_IMPORT)
@@ -220,7 +215,7 @@ def section(
         flags=[(run_flags.describe(f).rstrip("."), n) for f, n in flag_counts.most_common()],
         outages=outages,
         approximate=any(m.approximate for m in runs),
-        statuses=dict(Counter(str(b.run.status) for b in bundles)),
+        statuses=dict(Counter(str(m.run.status) for m in items)),
     )
 
 
@@ -284,12 +279,11 @@ def build(
     sections = []
     everything: list[list[RunMetrics]] = []
     for side in (side for scenario in scenarios for side in sides(db, scenario, lan=True)):
-        bundles = [m.bundle for m in side.items]
         # Tests against a partner computer say nothing about the internet: only the comparison
         # takes them.
-        internet = [b for b in bundles if b.run.profile is not Profile.LAN]
+        internet = [m for m in side.items if m.run.profile is not Profile.LAN]
         found = section(side.scenario, internet, side.connection)
-        by_room = room_sides([m for m in side.items if m.run.profile is not Profile.LAN])
+        by_room = room_sides(internet)
         found.rooms = by_room if any(r.room for r in by_room) else []
         sections.append(found)
         everything.append([m.metrics for m in side.items])

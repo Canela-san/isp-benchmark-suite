@@ -112,7 +112,8 @@ def measured(metrics: RunMetrics, server: str | None = "10.0.0.1", *flags: str) 
         received=10, loss_pct=0.0,
     )  # fmt: skip
     record = make_run(flags=flags)
-    return Measured(record, metrics, RunBundle(run=record, latency=(series,) if server else ()))
+    bundle = RunBundle(run=record, latency=(series,) if server else ())
+    return replace(Measured.of(bundle), metrics=metrics)
 
 
 def test_the_notice_needs_it_to_repeat() -> None:

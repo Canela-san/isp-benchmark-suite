@@ -20,7 +20,6 @@ from ispbench.domain.floorplan import (
     rectangle,
     with_walls,
 )
-from ispbench.environment import signal_of
 from ispbench.i18n import N_, tr
 from ispbench.services import Measured
 
@@ -62,7 +61,7 @@ class MapMetric:
 
 
 METRICS = (
-    MapMetric("signal", N_("Sinal do Wi-Fi"), lambda m: signal_of(m.run), _dbm, (-85.0, -45.0)),
+    MapMetric("signal", N_("Sinal do Wi-Fi"), lambda m: m.seen.signal_dbm, _dbm, (-85.0, -45.0)),
     MapMetric("download", N_("Download"), lambda m: m.metrics.download_mbps, textfmt.mbps),
     MapMetric("upload", N_("Upload"), lambda m: m.metrics.upload_mbps, textfmt.mbps),
     MapMetric(

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from ispbench.analysis.metrics import run_metrics
 from ispbench.domain import (
     Direction,
     LatencySeries,
@@ -18,6 +19,7 @@ from ispbench.domain import (
     ThroughputKind,
     ThroughputTest,
 )
+from ispbench.measured import measured, tidy
 from ispbench.storage import Database, SchemaTooNewError, connect
 from ispbench.storage import migrations as migrations_module
 from ispbench.storage.migrations import Migration
@@ -30,11 +32,11 @@ def _tables(conn: sqlite3.Connection) -> set[str]:
 
 
 def test_new_database_has_the_whole_schema(db: Database) -> None:
-    assert db.schema_version == migrations_module.latest_version() == 4
+    assert db.schema_version == migrations_module.latest_version() == 5
     assert {
         "scenario", "campaign", "campaign_skip", "run", "run_private", "target", "latency_series",
         "latency_sample", "throughput_test", "throughput_sample", "route_trace", "route_hop",
-        "run_event", "computer",
+        "run_event", "computer", "run_summary", "watch_span", "outage", "milestone",
     } <= _tables(db.conn)  # fmt: skip
     assert db.migration.from_version == 0
     assert db.migration.backup is None
@@ -241,10 +243,12 @@ def test_run_bundle_is_saved_whole(db: Database) -> None:
     assert db.runs.get(bundle.run.id) == bundle.run
     assert db.runs.list_for_scenario(scenario.id) == [bundle.run]
     assert db.runs.count() == db.runs.count(scenario.id) == 1
-    samples = db.conn.execute(
-        "SELECT seq, t_ms, rtt_us FROM latency_sample ORDER BY seq"
-    ).fetchall()
-    assert [tuple(r) for r in samples] == [(0, 0, 2100), (1, 1000, None), (2, 2000, 1900)]
+    whole = db.runs.bundle(bundle.run.id, samples=True)
+    assert whole is not None
+    assert whole.latency[0].samples == ((0, 2100), (1000, None), (2000, 1900))
+    assert whole.throughput[0].samples == bundle.throughput[0].samples
+    light = db.runs.bundle(bundle.run.id, samples=False)
+    assert light is not None and light.latency[0].samples == ()
     statuses = db.conn.execute("SELECT direction, status, error FROM throughput_test").fetchall()
     assert {tuple(r) for r in statuses} == {
         ("download", "ok", None),
@@ -287,3 +291,54 @@ def test_deleting_a_run_removes_its_results(db: Database) -> None:
         "route_hop",
     ):
         assert db.conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0  # noqa: S608
+
+
+def test_samples_of_older_versions_are_read_and_then_packed(db: Database) -> None:
+    scenario = make_scenario()
+    db.scenarios.add(scenario)
+    bundle = _bundle(scenario.id)
+    db.runs.add(bundle)
+    series = db.conn.execute("SELECT id FROM latency_series").fetchone()[0]
+    test = db.conn.execute("SELECT id FROM throughput_test ORDER BY id").fetchone()[0]
+    db.conn.execute("UPDATE latency_series SET samples = NULL")
+    db.conn.execute("UPDATE throughput_test SET samples = NULL")
+    for seq, (t, rtt) in enumerate(bundle.latency[0].samples):
+        db.conn.execute("INSERT INTO latency_sample VALUES (?, ?, ?, ?)", (series, seq, t, rtt))
+    for t, mbps in bundle.throughput[0].samples:
+        db.conn.execute("INSERT INTO throughput_sample VALUES (?, ?, ?)", (test, t, mbps))
+
+    before = db.runs.bundle(bundle.run.id, samples=True)
+    assert before is not None and before.latency == bundle.latency
+    assert db.runs.old_samples()
+    assert not tidy(db)
+    assert not db.runs.old_samples()
+    after = db.runs.bundle(bundle.run.id, samples=True)
+    assert after is not None
+    assert (after.latency, after.throughput) == (bundle.latency, bundle.throughput)
+
+
+def test_numbers_are_computed_once_and_follow_the_run(tmp_path: Path) -> None:
+    path = tmp_path / "x.db"
+    scenario, other = make_scenario(), make_scenario()
+    with Database.open(path) as db:
+        db.scenarios.add(scenario)
+        db.scenarios.add(other)
+        bundle = _bundle(scenario.id)
+        db.runs.add(bundle)
+        [first] = measured(db)
+        assert db.conn.execute("SELECT count(*) FROM run_summary").fetchone()[0] == 1
+    with Database.open(path) as db:
+        # Without its series the run would have no numbers: they come from the summary.
+        db.conn.execute("DELETE FROM latency_series")
+        [again] = measured(db)
+        assert again.metrics == first.metrics
+        assert again.metrics.latency_ms == run_metrics(bundle).latency_ms
+        db.runs.move({bundle.run.id: ("vpn",)}, other.id)
+        [moved] = measured(db, scenario_id=other.id)
+        assert moved.metrics.scenario_id == other.id
+        assert "vpn" in moved.metrics.flags
+        # Another formula: everything is made again.
+        db.conn.execute("UPDATE run_summary SET formulas = 1")
+    with Database.open(path) as db:
+        [fresh] = measured(db)
+        assert fresh.metrics.latency_ms is None

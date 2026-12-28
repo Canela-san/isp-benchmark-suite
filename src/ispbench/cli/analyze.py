@@ -17,7 +17,7 @@ from ispbench.cli.base import CliError, DbOption, app, console, write_json
 from ispbench.cli.scenarios import resolve_scenario
 from ispbench.domain import Scenario
 from ispbench.environment import connection_of
-from ispbench.services import Side, connections, same_room, sides
+from ispbench.services import Side, connections, nat_type, same_room, sides
 from ispbench.storage import Database
 
 _OUTCOME_STYLE = {
@@ -263,16 +263,8 @@ def verdict(
 
 
 def _print_verdicts(side: Side) -> None:
-    bundles = [m.bundle for m in side.items]
     runs = [m.metrics for m in side.items]
-    nat = next(
-        (
-            str(b.run.context["nat"]["type"])
-            for b in bundles
-            if isinstance(b.run.context.get("nat"), dict)
-        ),
-        None,
-    )
+    nat = nat_type(side.items)
     thresholds = builtin_thresholds()
     console.print(f"[bold]{side.name}[/] · {len(runs)} medições", highlight=False)
     for group, rules in (

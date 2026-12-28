@@ -417,12 +417,8 @@ class ComparePage(Page):
         t = self.ctx.tokens
         card = Card()
         card.add(label(tr("Para que cada um serve"), "h3"))
-        verdicts_a = (
-            run_verdicts([m.metrics for m in runs_a], [m.bundle for m in runs_a]) if runs_a else []
-        )
-        verdicts_b = (
-            run_verdicts([m.metrics for m in runs_b], [m.bundle for m in runs_b]) if runs_b else []
-        )
+        verdicts_a = run_verdicts(runs_a) if runs_a else []
+        verdicts_b = run_verdicts(runs_b) if runs_b else []
         grid = QGridLayout()
         grid.setHorizontalSpacing(18)
         grid.setVerticalSpacing(8)

@@ -276,7 +276,7 @@ def run_document(
             "routes": [_as_dict(r) for r in bundle.routes],
             "events": [_as_dict(e) for e in bundle.events],
             "flags": list(run.flags),
-            "context": run.context,
+            "context": dict(run.context),
             "metrics": metric_values,
         },
     }

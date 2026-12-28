@@ -188,8 +188,8 @@ def _part(run: Run, *names: str) -> Mapping[str, Any]:
     """A block of the context, empty when the run does not have it."""
     found: Any = run.context
     for name in names:
-        found = found.get(name) if isinstance(found, dict) else None
-    return found if isinstance(found, dict) else {}
+        found = found.get(name) if isinstance(found, Mapping) else None
+    return found if isinstance(found, Mapping) else {}
 
 
 def _computer_facts(bundle: RunBundle) -> Iterable[Fact]:

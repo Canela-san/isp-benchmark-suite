@@ -8,7 +8,6 @@ from types import TracebackType
 from typing import Any, Self
 
 from ispbench import paths
-from ispbench.domain import RunBundle
 from ispbench.storage import migrations
 from ispbench.storage.repositories import (
     CampaignRepository,
@@ -74,8 +73,10 @@ class Database:
         self.campaigns = CampaignRepository(conn)
         self.computers = ComputerRepository(conn)
         self.runs = RunRepository(conn)
-        self.summaries: dict[str, tuple[RunBundle, Any]] = {}
-        """Runs already read, without samples, and their metrics (``services.measured``)."""
+        self.summaries: dict[str, Any] = {}
+        """The numbers of the runs already read (``ispbench.measured``)."""
+        self.ready: dict[str, Any] = {}
+        """The same runs, ready for the screens."""
 
     @classmethod
     def open(cls, path: Path | str | None = None, *, backup_dir: Path | None = None) -> Self:
@@ -101,12 +102,14 @@ class Database:
         """Delete every scenario, campaign and run (with what hangs from them), then rewrite the
         file so the deleted rows do not linger in free pages or in the write-ahead log."""
         self.summaries.clear()
+        self.ready.clear()
         with transaction(self.conn):
             self.conn.execute("DELETE FROM run")
             self.conn.execute("DELETE FROM campaign")
             self.conn.execute("DELETE FROM scenario")
             self.conn.execute("DELETE FROM computer")
             self.conn.execute("DELETE FROM floor_plan")
+            self.conn.execute("DELETE FROM milestone")
         self.conn.execute("VACUUM")
         self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 

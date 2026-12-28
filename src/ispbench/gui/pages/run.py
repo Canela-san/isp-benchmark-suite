@@ -72,6 +72,7 @@ from ispbench.gui.widgets import (
 )
 from ispbench.i18n import N_, tr
 from ispbench.services import (
+    Measured,
     fastest_sentence,
     plan_share,
     run_verdicts,
@@ -167,7 +168,7 @@ class RunPage(Page):
             if self.mode == "diagnosis":
                 self.add(self._diagnosis(found))
             else:
-                verdicts = run_verdicts([metrics], [bundle])
+                verdicts = run_verdicts([Measured.of(bundle)])
                 headline, missing = summary_parts(verdicts)
                 texts = [label(headline, "h2")]
                 if missing:
@@ -514,7 +515,7 @@ class RunPage(Page):
         table.setHorizontalSpacing(20)
         table.setVerticalSpacing(12)
         table.setColumnStretch(2, 1)
-        for index, verdict in enumerate(run_verdicts([m], [bundle])):
+        for index, verdict in enumerate(run_verdicts([Measured.of(bundle)])):
             name = label(tr(verdict.rule.label), wrap=False)
             name.setAccessibleDescription(verdict.sentence)
             table.addWidget(name, index, 0)

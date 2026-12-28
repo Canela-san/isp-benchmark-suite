@@ -8,7 +8,6 @@ import pytest
 
 from ispbench import homemap
 from ispbench.analysis.heatmap import Ground
-from ispbench.analysis.metrics import run_metrics
 from ispbench.domain import Medium, RunBundle, RunStatus, Scenario
 from ispbench.homemap import METRICS
 from ispbench.services import Measured
@@ -30,7 +29,7 @@ def swept(scenario: Scenario) -> list[RunBundle]:
 
 
 def newest_first(bundles: list[RunBundle]) -> list[Measured]:
-    return [Measured(b.run, run_metrics(b), b) for b in reversed(bundles)]
+    return [Measured.of(b) for b in reversed(bundles)]
 
 
 def test_two_runs_at_the_same_spot_are_one_place(swept: list[RunBundle]) -> None:

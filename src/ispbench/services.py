@@ -9,15 +9,15 @@ from __future__ import annotations
 import statistics
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
 from ispbench import textfmt
 from ispbench.analysis.dns_advice import DnsAdvice, dns_advice
-from ispbench.analysis.metrics import RunMetrics, run_metrics
+from ispbench.analysis.metrics import RunMetrics
 from ispbench.analysis.stats import percentile
 from ispbench.analysis.verdicts import Level, Verdict, builtin_thresholds, verdicts
-from ispbench.domain import Medium, Profile, Run, RunBundle, Scenario, WifiStandard
+from ispbench.domain import Medium, Run, RunPrivate, Scenario, WifiStandard
 from ispbench.domain import flags as run_flags
 from ispbench.domain.clock import format_utc, parse_utc
 from ispbench.domain.floorplan import MAX_NAME, Point
@@ -29,15 +29,14 @@ from ispbench.environment import (
     changes,
     connection_of,
     scene,
-    signal_of,
     signal_word,
 )
 from ispbench.i18n import tr
 from ispbench.labels import STANDARD_LABELS
+from ispbench.measured import Measured, measured, with_numbers
 from ispbench.netinfo import NetContext
 from ispbench.netinfo.wifi import band_of
 from ispbench.storage import Database
-from ispbench.targets import DNS_SYSTEM_NEW
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,49 +59,6 @@ def scenario_infos(db: Database, *, include_archived: bool = False) -> list[Scen
         count, last = stats.get(scenario.id, (0, None))
         names = tuple(kind.name for kind in _distinct(used[scenario.id]))
         found.append(ScenarioInfo(scenario, count, parse_utc(last) if last else None, names))
-    return found
-
-
-@dataclass(frozen=True, slots=True)
-class Measured:
-    """A run with its numbers, ready for a list or a chart."""
-
-    run: Run
-    metrics: RunMetrics
-    bundle: RunBundle
-
-
-def measured(
-    db: Database,
-    *,
-    scenario_id: str | None = None,
-    days: float | None = None,
-    limit: int | None = None,
-    lan: bool = False,
-    ignored: bool = False,
-) -> list[Measured]:
-    """Runs newest first, with their metrics. Without samples: summaries are enough here.
-    ``lan`` includes the tests against a partner computer, which say nothing about the internet;
-    ``ignored``, the runs the person set aside, which count for nothing but stay in the history."""
-    since = format_utc(datetime.now(UTC) - timedelta(days=days)) if days else None
-    skip = () if lan else (Profile.LAN,)
-    runs = db.runs.select(
-        scenario_id=scenario_id, since=since, limit=limit, skip=skip, ignored=ignored
-    )
-    return _summarized(db, runs)
-
-
-def _summarized(db: Database, runs: Sequence[Run]) -> list[Measured]:
-    # What was measured never changes once saved (only the title and the notes do), so each run is
-    # read and summarized once, however many times the screens refresh.
-    known = db.summaries
-    for bundle in db.runs.bundles([r.id for r in runs if r.id not in known], routes=False):
-        known[bundle.run.id] = (bundle, run_metrics(bundle))
-    found = []
-    for run in runs:
-        entry = known.get(run.id)
-        if entry is not None:
-            found.append(Measured(run, entry[1], replace(entry[0], run=run)))
     return found
 
 
@@ -260,10 +216,7 @@ def set_room(
     plan_id: str | None = None,
 ) -> int:
     """Say where runs were made. Returns how many changed."""
-    changed = db.runs.set_room(run_ids, room, spot, plan_id)
-    for run_id in run_ids:
-        db.summaries.pop(run_id, None)
-    return changed
+    return db.runs.set_room(run_ids, room, spot, plan_id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -301,7 +254,7 @@ class RoomSide:
 
     @property
     def signal_dbm(self) -> float | None:
-        return self._median(signal_of(m.run) for m in self.items)
+        return self._median(m.seen.signal_dbm for m in self.items)
 
 
 def room_sides(items: Sequence[Measured]) -> list[RoomSide]:
@@ -332,7 +285,7 @@ def trash(db: Database) -> list[Discarded]:
     """What can still come back, the last thrown away first."""
     found = db.runs.trash()
     since = {run.id: parse_utc(at) for run, at in found}
-    return [Discarded(m, since[m.run.id]) for m in _summarized(db, [run for run, _ in found])]
+    return [Discarded(m, since[m.run.id]) for m in with_numbers(db, [run for run, _ in found])]
 
 
 def empty_old_trash(db: Database, days: int = TRASH_DAYS) -> int:
@@ -369,8 +322,6 @@ def _marks(scenario: Scenario, runs: Iterable[Run]) -> dict[str, list[str]]:
 
 def _put(db: Database, scenario: Scenario, marks: dict[str, list[str]]) -> int:
     db.runs.move(marks, scenario.id)
-    for run_id in marks:
-        db.summaries.pop(run_id, None)
     return len(marks)
 
 
@@ -398,25 +349,44 @@ def new_scene(db: Database, items: Sequence[Measured]) -> NewScene | None:
     before them: another router, another computer. Mixed in one scenario, they average two
     connections into one that does not exist."""
     private = db.runs.private([m.run.id for m in items])
-    facts = [scene(m.bundle, private.get(m.run.id)) for m in items]
+    marks = [_outline(m, private.get(m.run.id)) for m in items]
     for index in range(len(items) - 1):
-        found = [c for c in changes(facts[index + 1], facts[index]) if c.another_scene]
+        if marks[index] == marks[index + 1]:
+            continue  # nearly always: the whole scene is only read where something differs
+        pair = (items[index + 1], items[index])
+        before, after = (scene(m.bundle, private.get(m.run.id)) for m in pair)
+        found = [c for c in changes(before, after) if c.another_scene]
         if found:
             return NewScene(tuple(items[: index + 1]), tuple(found))
     return None
 
 
-def run_verdicts(metrics: Sequence[RunMetrics], bundles: Sequence[RunBundle] = ()) -> list[Verdict]:
-    nat = nat_type(bundles)
-    return verdicts(metrics, builtin_thresholds().uses, nat_type=nat)
+def _outline(item: Measured, private: RunPrivate | None) -> tuple[object, ...]:
+    """What can make another scene (``environment.ANOTHER_SCENE``), without opening the run."""
+    run = item.run
+    return (
+        run.computer_id,
+        run.adapter_key or run.adapter_name,
+        run.iface_kind,
+        run.wifi_standard,
+        run.wifi_width_mhz,
+        private.ssid if private else None,
+        private.gateway_mac if private else None,
+        run.router_name,
+        run.isp_asn,
+        run.isp_name_seen,
+        item.seen.dns,
+        run_flags.VPN in run.flags,
+    )
 
 
-def nat_type(bundles: Sequence[RunBundle]) -> str | None:
-    for bundle in bundles:
-        nat = bundle.run.context.get("nat")
-        if isinstance(nat, dict) and nat.get("type"):
-            return str(nat["type"])
-    return None
+def run_verdicts(items: Sequence[Measured]) -> list[Verdict]:
+    return verdicts([m.metrics for m in items], builtin_thresholds().uses, nat_type=nat_type(items))
+
+
+def nat_type(items: Iterable[Measured]) -> str | None:
+    """The kind of NAT of the connection, as the newest run that asked was told."""
+    return next((m.seen.nat for m in items if m.seen.nat), None)
 
 
 DNS_RUNS = 5
@@ -439,7 +409,7 @@ def dns_notice(items: Sequence[Measured]) -> DnsNotice | None:
     for item in items:
         if run_flags.VPN in item.run.flags:
             continue  # the DNS of the VPN, not of this connection
-        used = next((s.address for s in item.bundle.latency if s.target_id == DNS_SYSTEM_NEW), None)
+        used = item.seen.dns
         if used is None:
             continue
         if server is None:

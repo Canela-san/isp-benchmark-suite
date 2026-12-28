@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
@@ -128,6 +129,8 @@ class Campaign:
     """Measure by each connection that is on, one after the other, instead of only one."""
     room: str | None = None
     """Where the computer stays meanwhile."""
+    changed_at: str | None = None
+    """When the schedule last changed: what was not measured before then was not missed."""
     created_at: str
     updated_at: str
 
@@ -201,7 +204,8 @@ class Run:
     ignored: bool = False
     """Kept and shown, but out of every average, verdict and comparison."""
     flags: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
+    context: Mapping[str, Any] = field(default_factory=dict)
+    """The rest of what was read. From the database, it is only read when someone looks."""
 
     def __post_init__(self) -> None:
         if self.method_version < 0:
@@ -211,8 +215,9 @@ class Run:
             raise ValueError("the spot is not a place")
         if (self.spot is None) != (self.plan_id is None):
             raise ValueError("a spot is on a plan")
-        # The context is stored as JSON: fail here, not deep inside the database layer.
-        json.dumps(self.context)
+        if isinstance(self.context, dict):
+            # It is stored as JSON: fail here, not deep inside the database layer.
+            json.dumps(self.context)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

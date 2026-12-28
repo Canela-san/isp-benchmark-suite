@@ -40,6 +40,7 @@ from ispbench.environment import connection_names
 from ispbench.i18n import tr
 from ispbench.labels import MEDIUM_LABELS
 from ispbench.lan.protocol import LanError
+from ispbench.measured import summarize, tidy
 from ispbench.runner.connections import AUTO, NoSuchConnectionError, pick
 from ispbench.runner.lock import RunInProgressError, RunLock
 from ispbench.runner.profiles import PROFILES, ProfileSpec
@@ -538,6 +539,8 @@ def measure(
                 f"(ID {textfmt.short_id(saved[0].run.id)})."
             )
         raise typer.Exit(130) from None
+    summarize(db, [bundle.run.id for bundle in saved])
+    tidy(db, budget_s=2.0)
     if progress is ProgressMode.JSON:
         for bundle in saved:
             summary = metrics_dict(run_metrics(bundle))

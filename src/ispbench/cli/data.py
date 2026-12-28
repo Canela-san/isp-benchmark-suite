@@ -33,6 +33,7 @@ from ispbench.environment import (
     scene,
 )
 from ispbench.labels import describe
+from ispbench.measured import with_numbers
 from ispbench.services import empty_old_trash, move_runs, scenes
 from ispbench.storage import Database
 
@@ -84,7 +85,7 @@ def history(
             runs = [r for r in runs if _matches(where, r, wanted)]
         runs = runs[:limit]
         titles = {s.id: s.title for s in db.scenarios.list(include_archived=True)}
-        metrics = [run_metrics(b) for b in db.runs.bundles([r.id for r in runs])]
+        metrics = [m.metrics for m in with_numbers(db, runs)]
     if as_json:
         write_json([{**metrics_dict(m), "scenario": titles.get(m.scenario_id)} for m in metrics])
         return

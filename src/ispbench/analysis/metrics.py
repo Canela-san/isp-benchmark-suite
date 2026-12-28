@@ -40,6 +40,8 @@ from ispbench.targets import (
     builtin_catalog,
 )
 
+FORMULAS = 1
+"""Goes up when a formula below changes, so the summaries already kept are made again."""
 REFERENCES = ("cloudflare", "google", "quad9")
 LOAD_TARGET = "cloudflare"
 GAMES = ("valve-gru", "aws-sa")
