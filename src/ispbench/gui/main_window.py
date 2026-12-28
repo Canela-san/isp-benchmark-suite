@@ -29,6 +29,7 @@ from ispbench.gui.pages.home import HomePage
 from ispbench.gui.pages.home_map import MapPage
 from ispbench.gui.pages.lan import LanPage
 from ispbench.gui.pages.measuring import MeasuringPage
+from ispbench.gui.pages.outages import OutagesPage
 from ispbench.gui.pages.run import RunPage
 from ispbench.gui.pages.scenarios import ScenariosPage, edit_scenario
 from ispbench.gui.pages.settings import SettingsPage
@@ -41,6 +42,7 @@ NAV = (
     ("home", "house", N_("Início")),
     ("map", "map", N_("Mapa")),
     ("campaigns", "calendar-days", N_("Campanhas")),
+    ("outages", "unplug", N_("Quedas")),
     ("scenarios", "layers", N_("Cenários")),
     ("history", "rotate-ccw-clock", N_("Histórico")),
     ("compare", "git-compare-arrows", N_("Comparar")),
@@ -127,6 +129,8 @@ class MainWindow(QMainWindow):
         self.campaigns.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
         self.campaigns.create_scenario.connect(self._create_scenario)
         self.campaigns.open_rules.connect(self._show_rules)
+        self.outages = OutagesPage(self.ctx)
+        self.home.open_outages.connect(lambda: self.show_screen("outages"))
         self.scenarios = ScenariosPage(self.ctx)
         self.history = HistoryPage(self.ctx)
         self.history.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
@@ -150,6 +154,7 @@ class MainWindow(QMainWindow):
             "home": self.home,
             "map": self.map,
             "campaigns": self.campaigns,
+            "outages": self.outages,
             "scenarios": self.scenarios,
             "history": self.history,
             "compare": self.compare,
@@ -181,7 +186,7 @@ class MainWindow(QMainWindow):
         self.live.clicked.connect(self._live_clicked)
         self.live.hide()
         side.addWidget(self.live)
-        last = len(entries) + 1
+        last = (len(entries) + 1) % 10  # after 9 comes 0, as on the keyboard
         side.addWidget(self._nav_button("settings", "settings", tr("Configurações"), last))
         side.addSpacing(8)
         side.addWidget(label(tr("Versão {v}").format(v=__version__), "small"))

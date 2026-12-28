@@ -34,7 +34,7 @@ CREATE TABLE outage (
     scenario_id     TEXT NOT NULL REFERENCES scenario(id) ON DELETE CASCADE,
     started_at      TEXT NOT NULL,
     ended_at        TEXT,                               -- NULL: still down when last seen
-    place           TEXT NOT NULL,                      -- computer | home | isp
+    place           TEXT NOT NULL,                      -- home | isp | unknown
     medium          TEXT
 ) STRICT;
 

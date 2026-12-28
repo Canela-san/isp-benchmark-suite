@@ -78,6 +78,17 @@ def seconds(value: float | None) -> str:
     return f"{hours} h {minutes:02d} min"
 
 
+def span(value: float) -> str:
+    """How long something has been going on, by its largest unit: ``3 dias``, ``5 horas``."""
+    if value >= 86_400:
+        days = int(value // 86_400)
+        return trn("{n} dia", "{n} dias", days).format(n=days)
+    if value >= 3600:
+        hours = int(value // 3600)
+        return trn("{n} hora", "{n} horas", hours).format(n=hours)
+    return f"{max(1, int(value // 60))} min"
+
+
 def when(moment: datetime, *, year: bool = False) -> str:
     pattern = tr("%d/%m/%Y às %H:%M") if year else tr("%d/%m às %H:%M")
     return _strftime(moment, pattern)

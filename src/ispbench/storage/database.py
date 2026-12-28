@@ -9,6 +9,7 @@ from typing import Any, Self
 
 from ispbench import paths
 from ispbench.storage import migrations
+from ispbench.storage.observations import MilestoneRepository, OutageRepository
 from ispbench.storage.repositories import (
     CampaignRepository,
     ComputerRepository,
@@ -75,6 +76,8 @@ class Database:
         self.campaigns = CampaignRepository(conn)
         self.computers = ComputerRepository(conn)
         self.runs = RunRepository(conn)
+        self.outages = OutageRepository(conn)
+        self.milestones = MilestoneRepository(conn)
         self.summaries: dict[str, Any] = {}
         """The numbers of the runs already read (``ispbench.measured``)."""
         self.ready: dict[str, Any] = {}

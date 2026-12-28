@@ -61,7 +61,7 @@ def test_every_control_has_a_name(
     qtbot: QtBot, window: MainWindow, ctx: AppContext, two_scenarios: tuple[Scenario, Scenario]
 ) -> None:
     problems: list[str] = []
-    for key in ("home", "scenarios", "history", "compare", "settings"):
+    for key in ("home", "outages", "scenarios", "history", "compare", "settings"):
         window.show_screen(key)
         problems += [f"{key}: {p}" for p in unnamed(window.screens[key])]
     run = ctx.db.runs.select(limit=1)[0]
@@ -90,8 +90,10 @@ def test_the_assistant_names_its_controls(qtbot: QtBot, window: MainWindow) -> N
 def test_screens_have_keyboard_shortcuts(
     qtbot: QtBot, window: MainWindow, two_scenarios: tuple[Scenario, Scenario]
 ) -> None:
-    keys = ("home", "map", "campaigns", "scenarios", "history", "compare", "lan", "tools")
-    for number, key in enumerate((*keys, "settings"), 1):
+    keys = (
+        "home", "map", "campaigns", "outages", "scenarios", "history", "compare", "lan", "tools",
+    )  # fmt: skip
+    for number, key in [*enumerate(keys, 1), (0, "settings")]:
         qtbot.keySequence(window, QKeySequence(f"Ctrl+{number}"))
         assert window.pages.currentWidget() is window.screens[key], key
 

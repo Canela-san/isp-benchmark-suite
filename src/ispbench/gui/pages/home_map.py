@@ -180,7 +180,7 @@ class MapPage(Page):
             for each in self.tools.values():
                 each.setToolButtonStyle(style)
 
-        self.fit(arrange)
+        self.fit(line, arrange)
         self.hint = label("", "muted")
         layout.addWidget(self.hint)
         self.undo.clicked.connect(lambda: self.canvas.undo())
@@ -420,7 +420,7 @@ class MapPage(Page):
                 else QBoxLayout.Direction.TopToBottom
             )
 
-        self.fit(arrange)
+        self.fit(card, arrange)
         self._welcome.addWidget(card)
         others = [p for p in self.ctx.db.plans.list() if not p.empty]
         if others:

@@ -69,6 +69,17 @@ class SkipReason(StrEnum):
     """Another measurement was still running after a long wait."""
 
 
+class Place(StrEnum):
+    """Where an outage was, seen from this computer."""
+
+    HOME = "home"
+    """The router went silent too: it, the Wi-Fi or the cable."""
+    ISP = "isp"
+    """The router answered and nothing past it did."""
+    UNKNOWN = "unknown"
+    """The router never answers a ping, so there is no telling."""
+
+
 class RunStatus(StrEnum):
     OK = "ok"
     PARTIAL = "partial"

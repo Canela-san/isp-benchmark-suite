@@ -27,6 +27,7 @@ from ispbench.i18n import tr, using
 from ispbench.runner.lock import RunInProgressError, RunLock
 from ispbench.services import same_room
 from ispbench.storage import Database, copies
+from ispbench.watch.autostart import system_autostart
 
 
 class TemplateName(StrEnum):
@@ -443,12 +444,13 @@ def campaign_remove(query: QueryArg, db_path: DbOption = None) -> None:
 
 @campaign_app.command("unschedule", hidden=True)
 def campaign_unschedule() -> None:
-    """Take every campaign out of the system's scheduler, whatever the database: what an
-    uninstaller calls. The app puts them back if it is installed again."""
+    """Take every campaign, and the outage watch, out of the system, whatever the database: what an
+    uninstaller calls. The app puts the campaigns back if it is installed again."""
     try:
         scheduler = system_scheduler()
         for campaign_id in scheduler.installed():
             scheduler.remove(campaign_id)
+        system_autostart().remove()
     except SchedulerError as exc:
         raise CliError(str(exc), code=4) from exc
 
@@ -530,6 +532,8 @@ def run_scheduled(
             lock.release()
         with contextlib.suppress(OSError, sqlite3.Error):
             copies.make_if_due(db, db.copies_folder)
+        if not bundles or db.campaigns.get(campaign.id) is None:
+            return  # deleted meanwhile: nobody is waiting for news of it
         _tell(
             service.message_after(db, campaign, bundles),
             settings.notify,

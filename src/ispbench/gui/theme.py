@@ -218,6 +218,7 @@ def stylesheet(t: Tokens) -> str:
     QLabel[role="h2"] {{ font-size: {s["h2"]}px; font-weight: 700; letter-spacing: -0.4px; }}
     QLabel[role="h3"] {{ font-size: {s["h3"]}px; font-weight: 600; }}
     QLabel[role="lead"] {{ font-size: {s["lead"]}px; color: {t.text}; }}
+    QLabel[role="strong"] {{ font-weight: 600; }}
     QLabel[role="muted"] {{ color: {t.text_muted}; }}
     QLabel[role="small"] {{ font-size: {s["small"]}px; color: {t.text_muted}; }}
     QLabel[role="label"] {{ font-size: {s["small"]}px; font-weight: 600; color: {t.text_muted}; }}

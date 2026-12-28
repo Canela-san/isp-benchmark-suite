@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import Any
 
-from PySide6.QtCore import QPoint, QPointF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QPoint, QPointF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QFocusEvent,
     QFont,
@@ -44,6 +44,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from ispbench import textfmt
 from ispbench.analysis.verdicts import Level
@@ -81,6 +82,13 @@ HELP: dict[str, tuple[str, str]] = {
         N_(
             "Quanto a internet demora mais para responder quando alguém está baixando ou "
             "enviando algo. A nota vai de A (quase nada) a F (trava tudo)."
+        ),
+    ),
+    "availability": (
+        N_("Operadora no ar"),
+        N_(
+            "Quanto do tempo vigiado a operadora entregou internet. 99,9% em um mês são 43 "
+            "minutos fora. Quedas do Wi-Fi ou do roteador não contam contra ela."
         ),
     ),
     "mbps": (
@@ -568,6 +576,7 @@ class MetricTile(Card):
         self.add(self.detail)
         if not detail:
             self.detail.hide()
+        self.body.addStretch(1)  # numbers side by side stay on the same line
         self.setAccessibleName(f"{name}: {value}. {detail}".strip())
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
 
@@ -613,7 +622,7 @@ class Page(QScrollArea):
         self.body.setContentsMargins(0, 0, 0, 0)
         self.body.setSpacing(20)
         self.setWidget(holder)
-        self._fits: list[Callable[[int], None]] = []
+        self._fits: list[tuple[QObject, Callable[[int], None]]] = []
         self._settled = QTimer(self, singleShot=True, interval=0)
         self._settled.timeout.connect(self._arrange_again)
 
@@ -627,11 +636,11 @@ class Page(QScrollArea):
         self._fits.clear()
         clear_layout(self.body)
 
-    def fit(self, arrange: Callable[[int], None]) -> None:
+    def fit(self, part: QObject, arrange: Callable[[int], None]) -> None:
         """``arrange`` is told the room there is, now and whenever it changes, to put the parts of
         the screen side by side or one below the other. Nothing here scrolls sideways: what does
-        not fit is cut."""
-        self._fits.append(arrange)
+        not fit is cut. ``part`` is what it arranges: when it goes, so does this."""
+        self._fits.append((part, arrange))
         arrange(self._room())
         self._settled.start()  # a part only knows its real width once it is on the screen
 
@@ -651,7 +660,7 @@ class Page(QScrollArea):
             for index in range(most):
                 layout.setColumnStretch(index, 1 if index < columns else 0)
 
-        self.fit(arrange)
+        self.fit(layout, arrange)
         return layout
 
     def fold(self, line: QBoxLayout, *, inside: int = 0) -> QBoxLayout:
@@ -670,7 +679,7 @@ class Page(QScrollArea):
                     # Below one another they keep their size, instead of filling the line.
                     item.setAlignment(Qt.AlignmentFlag(0) if fits else Qt.AlignmentFlag.AlignLeft)
 
-        self.fit(arrange)
+        self.fit(line, arrange)
         return line
 
     def _room(self) -> int:
@@ -679,7 +688,9 @@ class Page(QScrollArea):
         return min(CONTENT_WIDTH, room)
 
     def _arrange_again(self) -> None:
-        for arrange in self._fits:
+        # A piece of a screen may be drawn again by itself, and take its layout along.
+        self._fits = [(part, arrange) for part, arrange in self._fits if isValid(part)]
+        for _, arrange in self._fits:
             arrange(self._room())
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 - Qt

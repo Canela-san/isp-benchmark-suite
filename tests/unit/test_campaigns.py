@@ -359,6 +359,21 @@ def test_systemd_units(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert list((tmp_path / "user").iterdir()) == []
 
 
+def test_a_campaign_being_measured_is_not_cut_short(tmp_path: Path) -> None:
+    """Without the file of its service, systemd ends the run going on. It stays for now, and the
+    next change of any campaign takes it out."""
+    system = FakeSystem(listing="activating\n")
+    timers = schedule.SystemdScheduler(tmp_path, system)
+    measuring, other = make_campaign(), make_campaign()
+    timers.install(measuring, [])
+    timers.remove(measuring.id)
+    assert timers.installed() == set()
+    assert [p.suffix for p in tmp_path.iterdir()] == [".service"]
+    system.listing = "inactive\n"
+    timers.install(other, [])
+    assert {p.stem for p in tmp_path.iterdir()} == {schedule.UNIT_PREFIX + other.id}
+
+
 def test_a_refused_timer_leaves_nothing_behind(tmp_path: Path) -> None:
     timers = schedule.SystemdScheduler(tmp_path, FakeSystem(fail_on="enable"))
     with pytest.raises(schedule.SchedulerError, match="no bus"):

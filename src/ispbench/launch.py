@@ -18,20 +18,26 @@ def cli_command() -> list[str]:
 
 
 def scheduled_command() -> list[str]:
-    """What a timer of the system runs. The path must survive updates, and on Windows the program
-    must not open a console window in front of whatever the person is doing."""
+    """What a timer of the system runs."""
+    return background_command("run")
+
+
+def background_command(command: str) -> list[str]:
+    """How the system runs ``ispbench command`` by itself. The path must survive updates, and on
+    Windows the program must not open a console window in front of whatever the person is doing:
+    the windowed one takes ``--command`` instead."""
     from ispbench.doctor import install_kind
 
     kind = install_kind()
     if kind == "deb":
-        return ["/usr/bin/ispbench", "run"]
+        return ["/usr/bin/ispbench", command]
     if kind == "msix":
         # The package's own folder changes with every version; its alias does not.
         alias = Path(os.environ["LOCALAPPDATA"], "Microsoft", "WindowsApps", "ispbench-gui.exe")
-        return [str(alias), "--run"]
+        return [str(alias), f"--{command}"]
     if os.name != "nt":
-        return [*cli_command(), "run"]
+        return [*cli_command(), command]
     if getattr(sys, "frozen", False):
-        return [str(Path(sys.executable).with_name("ispbench-gui.exe")), "--run"]
+        return [str(Path(sys.executable).with_name("ispbench-gui.exe")), f"--{command}"]
     windowed = Path(sys.executable).with_name("pythonw.exe")
-    return [str(windowed if windowed.exists() else sys.executable), "-m", "ispbench", "run"]
+    return [str(windowed if windowed.exists() else sys.executable), "-m", "ispbench", command]

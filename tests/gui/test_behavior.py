@@ -10,7 +10,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QPoint, QPointF, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -30,6 +30,7 @@ from ispbench.gui.context import AppContext
 from ispbench.gui.main_window import MainWindow
 from ispbench.gui.theme import LIGHT
 from ispbench.gui.widgets import Combo, SpeedBox
+from ispbench.watch.autostart import MemoryAutostart
 
 pytestmark = pytest.mark.gui
 
@@ -89,6 +90,25 @@ def test_every_screen_fits_the_smallest_window(
         if needed > page.viewport().width():
             cut.append(f"{name}: {needed} of {page.viewport().width()} px")
     assert not cut
+
+
+def test_parts_that_come_and_go_leave_nothing_behind(
+    window: MainWindow, ctx: AppContext, two_scenarios: tuple[Scenario, Scenario]
+) -> None:
+    """The invitation of the map and the state of the watch are drawn again by themselves, without
+    the rest of the screen: what adapted the old one to the width must go with it."""
+    watch = MemoryAutostart()
+    watch.install(["run"])
+    ctx.autostart = lambda: watch
+    for key in ("map", "outages"):
+        window.show_screen(key)
+    for _ in range(3):
+        window.map._show_welcome()
+        window.outages._show_state()
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    for page in (window.map, window.outages):
+        page._arrange_again()
+        assert len(page._fits) <= 8
 
 
 def test_every_field_is_the_apps_own(window: MainWindow) -> None:

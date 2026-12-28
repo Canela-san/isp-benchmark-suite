@@ -12,6 +12,7 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 - **Tudo, Só cabo ou Só Wi-Fi:** com os dois no mesmo cenário, o Início, o Histórico e a comparação mostram só o que foi medido pelo meio escolhido, e o app lembra a escolha. A comparação avisa quando um lado é de cabo e o outro de Wi-Fi. Na linha de comando: `--connection cabo` e `--connection wifi`.
 - O Histórico ganhou a coluna Conexão.
 - **Quem era o limite:** o resultado diz quando a velocidade parou na porta de rede do computador ou no Wi-Fi, e não na operadora, e quanto do plano contratado chegou.
+- **Vigia de quedas,** na tela Quedas. Uma sonda por segundo, mesmo com o app fechado, vê toda queda de 5 segundos ou mais, quanto durou e se foi da operadora ou do Wi-Fi e do roteador daqui. A tela mostra quanto do tempo a operadora esteve no ar e as quedas de cada dia. O app pode avisar a cada queda ou uma vez por dia, e fica quieto à noite. É opcional: usa cerca de 20 MB de internet por dia e 0,1% de um núcleo do processador, e só olha a rede do cenário. Na linha de comando: `ispbench watch`.
 - **Editar uma campanha** sem recriar: horários, duração, título, cômodo e testes de velocidade. O que ela já mediu continua dela, e uma campanha terminada volta a andar se ganhar mais dias. Na linha de comando: `ispbench campaign edit`.
 - **Pausar todas as campanhas** por 1 hora, por 3 horas, até amanhã ou até você voltar. Elas retomam sozinhas. Na linha de comando: `ispbench campaign pause` e `resume`, sem dizer qual.
 - **As campanhas não atrapalham.** O teste de velocidade espera quando este computador está baixando algo ou numa chamada, e não acontece na internet do celular. Em Configurações dá para escolher um horário sem testes, um limite de internet por mês e o que fazer na bateria. Quando uma regra segura o teste, a latência, a perda e o DNS são medidos do mesmo jeito, e o resultado diz o motivo. Na linha de comando: `ispbench campaign rules`.
@@ -33,6 +34,8 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ### Corrigido
 
+- Excluir, pausar ou mudar uma campanha enquanto ela media interrompia a medição, e o que já tinha sido medido se perdia. Agora a medição vai até o fim e fica no cenário.
+- A tela Mapa registrava um erro interno ao mudar de tamanho depois de mostrar o convite para desenhar a planta.
 - Ao criar uma campanha, "Usa cerca de 3 GB por dia" parecia espaço em disco. Agora o app diz que é tráfego de internet e que nada disso fica no computador.
 - A estimativa de tráfego contava 15 segundos por teste também no M-Lab, que para em 10, e dava um número alto demais.
 

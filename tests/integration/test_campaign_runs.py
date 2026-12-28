@@ -12,8 +12,17 @@ from ispbench.campaigns import plan
 from ispbench.campaigns.schedule import MemoryScheduler
 from ispbench.cli import campaigns as commands
 from ispbench.cli import main
-from ispbench.domain import Campaign, Medium, RunStatus, SkipReason, Trigger, new_id
+from ispbench.domain import (
+    Campaign,
+    Medium,
+    RunBundle,
+    RunStatus,
+    SkipReason,
+    Trigger,
+    new_id,
+)
 from ispbench.domain.clock import utc_now
+from ispbench.runner.core import Runner
 from ispbench.storage import Database
 from tests.factories import make_scenario
 
@@ -178,6 +187,32 @@ def test_from_the_command_line(
     assert "25h" in capsys.readouterr().err
     assert main([*add[:-2], "--every-link", "--db", path]) == 2  # a scenario about the Wi-Fi only
     assert "--medium any" in " ".join(capsys.readouterr().err.split())
+
+
+@pytest.mark.parametrize("gone", ["campaign", "scenario"])
+def test_deleted_while_it_was_measuring(
+    tmp_path: Path, scheduler: MemoryScheduler, told: list[str], gone: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """The person deletes a campaign in the app in the middle of one of its runs: the run stays in
+    the scenario, and nothing falls over."""
+    path = tmp_path / "a.db"
+    campaign = prepare(path)
+    finish = Runner._finish
+
+    def delete_and_finish(self: Runner, *, cancelled: bool) -> RunBundle:
+        with Database.open(path) as db:
+            if gone == "campaign":
+                db.campaigns.delete(campaign.id)
+            else:
+                db.scenarios.delete(campaign.scenario_id)
+        return finish(self, cancelled=cancelled)
+
+    monkeypatch.setattr(Runner, "_finish", delete_and_finish)
+    assert fire(campaign, path) == 0
+    assert told == []
+    with Database.open(path) as db:
+        assert [r.campaign_id for r in db.runs.select()] == ([None] if gone == "campaign" else [])
 
 
 # --- without getting in the way -------------------------------------------------------------------

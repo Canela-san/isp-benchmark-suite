@@ -371,7 +371,7 @@ class SettingsPage(Page):
         return [
             busy,
             self._switch(
-                tr("Testar a velocidade também na internet do celular ou com limite de dados"),
+                tr("Testar a velocidade também na internet do celular"),
                 "speed_on_metered",
             ),
             self.fold(row(captions[0], quiet, hours, None), inside=CARD_MARGINS),

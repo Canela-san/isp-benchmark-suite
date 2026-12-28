@@ -70,6 +70,8 @@ from ispbench.services import (
     run_verdicts,
     week_cells,
 )
+from ispbench.watch import service as watching
+from ispbench.watch.state import Status
 
 VERDICT_DAYS = 30
 LOOK_MS = 15_000
@@ -130,6 +132,7 @@ class HomePage(Page):
     compare_rooms = Signal(str, str, str)
     """A scenario and two of its rooms."""
     open_map = Signal()
+    open_outages = Signal()
     discarded = Signal(str)
     """The last run went to the trash."""
 
@@ -187,6 +190,11 @@ class HomePage(Page):
         named = shown is not None and (several or medium is not None)
         what = [shown.name if shown and named else None, last_any.run.room if last_any else None]
         self.add(self._hero(scenario, last_any, " · ".join(w for w in what if w) or None))
+        falls = self._falls(scenario, medium)
+        state = watching.current()
+        if falls is not None and state is not None and state.status is Status.DOWN:
+            self.add(falls)  # it is happening now: before any number
+            falls = None
         if medium is not None or all(counts[m] for m in ONLY):
             self.add(self._medium_line(scenario, only, counts))
         if medium is not None and not recent:
@@ -204,6 +212,8 @@ class HomePage(Page):
         notice = self._dns_notice(recent)
         if notice is not None:
             self.add(notice)
+        if falls is not None:
+            self.add(falls)
         campaign = self._campaign(scenario, last_any is not None)
         if campaign is not None:
             self.add(campaign)
@@ -572,7 +582,7 @@ class HomePage(Page):
                 else QBoxLayout.Direction.LeftToRight
             )
 
-        self.fit(arrange)
+        self.fit(hero, arrange)
         return hero
 
     def _show_via(self) -> None:
@@ -787,6 +797,28 @@ class HomePage(Page):
             self.refresh()
 
         return notice_card(ctx.tokens, found.advice, self.compare_dns.emit, hide)
+
+    def _falls(self, scenario: Scenario, medium: Medium | None) -> Card | None:
+        """What the outage watch saw this week; nothing when all went well, or it is off."""
+        state = watching.current()
+        down = state is not None and state.status is Status.DOWN
+        found = watching.seen(self.ctx.db, scenario.id, days=7, state=state).by(medium)
+        total = found.availability(7)
+        if total is None or not total.falls:
+            return None
+        see = link(tr("Ver as quedas"), self.open_outages.emit)
+        card = Card(margins=(20, 14, 20, 16))
+        title = trn("{n} queda em 7 dias", "{n} quedas em 7 dias", len(total.falls)).format(
+            n=len(total.falls)
+        )
+        if down and state is not None:
+            title = watching.state_text(state)[0]
+        card.add(row(label(title, "h3", wrap=False), None, see))
+        text = tr("{time} sem internet: {split}.").format(
+            time=textfmt.seconds(total.down_s), split=watching.split_text(total)
+        )
+        card.add(label(text, "muted"))
+        return card
 
     def _campaign(self, scenario: Scenario, measured_once: bool) -> Card | None:
         """The campaign going on in this scenario; without any, why to start one."""

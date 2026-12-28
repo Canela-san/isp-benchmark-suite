@@ -584,7 +584,7 @@ class RunPage(Page):
                 pills[-1].hide()
 
         card.add(line)
-        self.fit(arrange)
+        self.fit(line, arrange)
         description = found.title
         if not found.good and self.mode != "diagnosis" and found.culprit is not Culprit.DNS:
             description = f"{found.title} {found.explanation}"

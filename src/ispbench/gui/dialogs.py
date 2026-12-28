@@ -68,6 +68,12 @@ def show_table(parent: QWidget, title: str, chart: object) -> None:
     TableDialog(title, head, body, parent).exec()
 
 
+def show_rows(
+    parent: QWidget, title: str, head: Sequence[str], rows: Sequence[Sequence[str]]
+) -> None:
+    TableDialog(title, head, rows, parent).exec()
+
+
 def ask(
     parent: QWidget,
     title: str,

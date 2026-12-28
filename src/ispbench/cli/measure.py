@@ -502,6 +502,10 @@ def measure(
         if extra:
             context = {**bundle.run.context, **extra}
             bundle = replace(bundle, run=replace(bundle.run, context=context))
+        if db.scenarios.get(scenario.id) is None:
+            return  # deleted while it was being measured: there is nowhere to keep this
+        if campaign_id is not None and db.campaigns.get(campaign_id) is None:
+            bundle = replace(bundle, run=replace(bundle.run, campaign_id=None))
         db.runs.add(bundle)
         saved.append(bundle)
 

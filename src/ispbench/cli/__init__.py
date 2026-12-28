@@ -10,6 +10,7 @@ from ispbench.cli import (  # noqa: F401 - they register commands
     rooms,
     scenarios,
     tools,
+    watch,
 )
 from ispbench.cli.base import app, main
 

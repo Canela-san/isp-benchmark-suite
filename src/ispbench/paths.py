@@ -42,6 +42,11 @@ def database_path() -> Path:
     return data_dir() / "ispbench.db"
 
 
+def watch_state_path() -> Path:
+    """What the outage watch is seeing now (``ispbench.watch.state``)."""
+    return data_dir() / "watch.json"
+
+
 def backup_dir() -> Path:
     """Copies of the database taken before each schema migration."""
     return data_dir() / "backups"

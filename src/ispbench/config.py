@@ -22,6 +22,7 @@ PROFILES = ("quick", "standard")
 MEDIA = ("ethernet", "wifi")
 NOTIFY = ("problems", "all", "none")
 QUIET_DAYS = ("none", "weekdays", "every")
+WATCH_NOTIFY = ("each", "daily", "none")
 BATTERY = ("normal", "latency", "wait")
 BY_HAND = "manual"
 """A pause without an end: it lasts until the person resumes."""
@@ -67,6 +68,10 @@ class Config:
     monthly_limit_gb: float = 0.0
     """How much the speed tests may take in a month; 0 for as much as they want."""
     speed_on_metered: bool = False
+    watch_scenario: str | None = None
+    """Whose connection the outage watch looks at."""
+    watch_notify: str = "each"
+    """What it tells: ``each`` outage (never at night), a ``daily`` summary, or ``none``."""
     battery: str = "normal"
     """What a campaign does without the charger: ``normal``, only ``latency``, or ``wait``."""
 
@@ -107,6 +112,8 @@ def _from_dict(data: dict[str, Any]) -> Config:
     active = app.get("active_scenario")
     campaigns = data.get("campaigns", {})
     notify = str(campaigns.get("notify", "problems"))
+    watch = data.get("watch", {})
+    watched, watch_notify = watch.get("scenario"), str(watch.get("notify", "each"))
     quiet = str(campaigns.get("quiet_days", "none"))
     battery = str(campaigns.get("battery", "normal"))
     only = data.get("only", {})
@@ -139,6 +146,8 @@ def _from_dict(data: dict[str, Any]) -> Config:
         dns_notice_off=str(app.get("dns_notice_off", "")),
         scene_notice_off=str(app.get("scene_notice_off", "")),
         notify=notify if notify in NOTIFY else "problems",
+        watch_scenario=str(watched) if watched else None,
+        watch_notify=watch_notify if watch_notify in WATCH_NOTIFY else "each",
         paused_until=str(campaigns.get("paused_until", "")),
         wait_when_busy=bool(campaigns.get("wait_when_busy", True)),
         quiet_days=quiet if quiet in QUIET_DAYS else "none",
@@ -173,6 +182,7 @@ def save(config: Config, path: Path | None = None) -> Path:
             "scene_notice_off": config.scene_notice_off or None,
         },
         "only": {key: medium or None for key, medium in config.only.items()},
+        "watch": {"scenario": config.watch_scenario, "notify": config.watch_notify},
         "campaigns": {
             "notify": config.notify,
             "paused_until": config.paused_until or None,

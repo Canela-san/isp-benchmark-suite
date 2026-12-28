@@ -56,7 +56,7 @@ class Scheduler(Protocol):
 Run = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
 
-def _run(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
+def run_tool(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # only Windows has it
     try:
         return subprocess.run(  # noqa: S603 - fixed programs, our own arguments
@@ -72,7 +72,7 @@ def _run(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
         raise SchedulerError(f"{argv[0]}: {exc}") from exc
 
 
-def _checked(run: Run, argv: Sequence[str]) -> str:
+def checked(run: Run, argv: Sequence[str]) -> str:
     done = run(argv)
     if done.returncode != 0:
         reason = (done.stderr or done.stdout).strip().splitlines()
@@ -83,21 +83,21 @@ def _checked(run: Run, argv: Sequence[str]) -> str:
 # --- Linux ----------------------------------------------------------------------------------------
 
 
-def _systemd_quote(text: str) -> str:
+def systemd_quote(text: str) -> str:
     """One argument of ``ExecStart``: quoted, with systemd's own expansions turned off."""
     for old, new in (("\\", "\\\\"), ('"', '\\"'), ("%", "%%"), ("$", "$$")):
         text = text.replace(old, new)
     return f'"{text}"'
 
 
-def _one_line(text: str) -> str:
+def one_line(text: str) -> str:
     return " ".join(text.split()).replace("%", "%%")
 
 
 class SystemdScheduler:
     name = "systemd"
 
-    def __init__(self, folder: Path | None = None, run: Run = _run) -> None:
+    def __init__(self, folder: Path | None = None, run: Run = run_tool) -> None:
         base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
         self.folder = folder or Path(base) / "systemd" / "user"
         self._run = run
@@ -109,20 +109,20 @@ class SystemdScheduler:
     def service_unit(self, campaign: Campaign, command: Sequence[str]) -> str:
         data_dir = os.environ.get("ISPBENCH_DATA_DIR", "").strip()
         environment = (
-            [f"Environment={_systemd_quote(f'ISPBENCH_DATA_DIR={data_dir}')}"] if data_dir else []
+            [f"Environment={systemd_quote(f'ISPBENCH_DATA_DIR={data_dir}')}"] if data_dir else []
         )
         return "\n".join(
             [
                 "# Written by ISP Bench; it is replaced and removed by the app.",
                 "[Unit]",
-                f"Description=ISP Bench: {_one_line(campaign.title)}",
+                f"Description=ISP Bench: {one_line(campaign.title)}",
                 # If the app is uninstalled, the timer goes quiet instead of failing every day.
-                f"ConditionFileIsExecutable={_one_line(command[0])}",
+                f"ConditionFileIsExecutable={one_line(command[0])}",
                 "",
                 "[Service]",
                 "Type=oneshot",
                 *environment,
-                "ExecStart=" + " ".join(_systemd_quote(part) for part in command),
+                "ExecStart=" + " ".join(systemd_quote(part) for part in command),
                 f"TimeoutStartSec={LIMIT_HOURS}h",
                 "",
             ]
@@ -133,7 +133,7 @@ class SystemdScheduler:
             [
                 "# Written by ISP Bench; it is replaced and removed by the app.",
                 "[Unit]",
-                f"Description=ISP Bench: {_one_line(campaign.title)}",
+                f"Description=ISP Bench: {one_line(campaign.title)}",
                 "",
                 "[Timer]",
                 *(f"OnCalendar=*-*-* {at}:00" for at in campaign.times),
@@ -154,10 +154,11 @@ class SystemdScheduler:
             self.service_unit(campaign, [*scheduled_command(), *arguments]), encoding="utf-8"
         )
         timer.write_text(self.timer_unit(campaign), encoding="utf-8")
+        self._sweep()
         try:
-            _checked(self._run, ["systemctl", "--user", "daemon-reload"])
-            _checked(self._run, ["systemctl", "--user", "enable", timer.name])
-            _checked(self._run, ["systemctl", "--user", "restart", timer.name])
+            checked(self._run, ["systemctl", "--user", "daemon-reload"])
+            checked(self._run, ["systemctl", "--user", "enable", timer.name])
+            checked(self._run, ["systemctl", "--user", "restart", timer.name])
         except SchedulerError:
             self.remove(campaign.id)
             raise
@@ -170,8 +171,18 @@ class SystemdScheduler:
         # Forget when it last ran, or a resumed campaign would start by catching up on the pause.
         self._run(["systemctl", "--user", "clean", "--what=state", timer.name])
         timer.unlink(missing_ok=True)
-        service.unlink(missing_ok=True)
+        self._sweep()
         self._run(["systemctl", "--user", "daemon-reload"])
+
+    def _sweep(self) -> None:
+        """Drop the services left without a timer, except one that is measuring now: without its
+        file, systemd would end it in the middle. That one goes the next time."""
+        for service in self.folder.glob(f"{UNIT_PREFIX}*.service"):
+            if service.with_suffix(".timer").exists():
+                continue
+            state = self._run(["systemctl", "--user", "is-active", service.name]).stdout.strip()
+            if state not in ("active", "activating"):
+                service.unlink(missing_ok=True)
 
     def installed(self) -> set[str]:
         if not self.folder.is_dir():
@@ -188,7 +199,7 @@ class SystemdScheduler:
 class WindowsScheduler:
     name = "task-scheduler"
 
-    def __init__(self, run: Run = _run, user: str | None = None) -> None:
+    def __init__(self, run: Run = run_tool, user: str | None = None) -> None:
         self._run = run
         domain = os.environ.get("USERDOMAIN", "")
         self.user = user or "\\".join(p for p in (domain, getpass.getuser()) if p)
@@ -235,12 +246,12 @@ class WindowsScheduler:
             path = Path(folder) / "task.xml"
             path.write_text(xml, encoding="utf-16")
             name = TASK_PREFIX + campaign.id
-            _checked(self._run, ["schtasks", "/Create", "/TN", name, "/XML", str(path), "/F"])
+            checked(self._run, ["schtasks", "/Create", "/TN", name, "/XML", str(path), "/F"])
 
     def remove(self, campaign_id: str) -> None:
         if campaign_id in self.installed():
             name = TASK_PREFIX + campaign_id
-            _checked(self._run, ["schtasks", "/Delete", "/TN", name, "/F"])
+            checked(self._run, ["schtasks", "/Delete", "/TN", name, "/F"])
 
     def installed(self) -> set[str]:
         listing = self._run(["schtasks", "/Query", "/FO", "CSV", "/NH"]).stdout
@@ -275,7 +286,7 @@ class MemoryScheduler:
 def _systemd() -> Scheduler:
     if not shutil.which("systemctl"):
         raise SchedulerError("este sistema não tem um agendador que o app saiba usar (systemd)")
-    if _run(["systemctl", "--user", "show-environment"]).returncode != 0:
+    if run_tool(["systemctl", "--user", "show-environment"]).returncode != 0:
         raise SchedulerError(
             "o agendador do sistema (systemd do usuário) não respondeu; ele precisa de uma sessão "
             "de usuário normal"

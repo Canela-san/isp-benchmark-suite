@@ -294,7 +294,7 @@ class HistoryPage(Page):
             self.add(card)
         self.add(self.table, 1)
         self.body.addStretch(0)
-        self.fit(self._arrange)
+        self.fit(self.table, self._arrange)
 
     # --- parts ----------------------------------------------------------------------------------
 

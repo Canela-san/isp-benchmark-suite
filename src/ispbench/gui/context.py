@@ -26,6 +26,7 @@ from ispbench.measured import tidy, untidy
 from ispbench.netinfo import Adapter, NetContext
 from ispbench.services import empty_old_trash
 from ispbench.storage import Database, copies
+from ispbench.watch.autostart import Autostart, MemoryAutostart, system_autostart
 
 if TYPE_CHECKING:
     from ispbench.simnet import SimNetwork
@@ -53,9 +54,12 @@ class AppContext(QObject):
         self.connected = Connected(self._read_connections, self._ask_provider)
         self.scheduler: Callable[[], Scheduler] = system_scheduler
         """The system's scheduler, for the campaigns; raises ``SchedulerError`` without one."""
+        self.autostart: Callable[[], Autostart] = system_autostart
+        """What keeps the outage watch running; raises ``SchedulerError`` without a way."""
         if self.simulate:
-            demo = MemoryScheduler()
+            demo, demo_watch = MemoryScheduler(), MemoryAutostart()
             self.scheduler = lambda: demo
+            self.autostart = lambda: demo_watch
         self.measuring: Callable[[], bool] = lambda: False
         """Whether this window is measuring; the main window says."""
         with contextlib.suppress(sqlite3.OperationalError):

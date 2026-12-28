@@ -21,6 +21,7 @@ from ispbench.domain.enums import (
     Medium,
     Origin,
     Phase,
+    Place,
     ProbeKind,
     Profile,
     ResultStatus,
@@ -361,3 +362,44 @@ class RunBundle:
             raise ValueError("the computer is not the one of the run")
         if self.private is not None and self.private.run_id != self.run.id:
             raise ValueError("private data belongs to another run")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WatchSpan:
+    """A stretch of time the outage watch was looking, by one connection. Without it, "no outages"
+    could just mean the computer was off."""
+
+    id: str
+    scenario_id: str
+    started_at: str
+    ended_at: str
+    medium: Medium | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Outage:
+    id: str
+    scenario_id: str
+    started_at: str
+    ended_at: str | None = None
+    """``None``: still down when last seen."""
+    place: Place
+    medium: Medium | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Milestone:
+    """Something that happened, as the person tells it: ``troquei o roteador``."""
+
+    id: str
+    scenario_id: str | None = None
+    """``None``: it matters to every scenario."""
+    at: str
+    title: str
+    notes: str = ""
+    created_at: str
+    updated_at: str
+
+    def __post_init__(self) -> None:
+        if not self.title.strip():
+            raise ValueError("a milestone needs a title")

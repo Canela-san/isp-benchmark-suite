@@ -63,8 +63,14 @@ def check_schedules(db_path: Path) -> None:
     from ispbench.campaigns import service
     from ispbench.campaigns.schedule import SchedulerError, system_scheduler
     from ispbench.storage import Database
+    from ispbench.watch import service as watching
+    from ispbench.watch.autostart import system_autostart
 
     def work() -> None:
+        with contextlib.suppress(SchedulerError, OSError):
+            # Closed by an update on Windows, or fallen too many times: up again.
+            if watching.current() is None and (found := system_autostart()).installed():
+                found.start()
         with (
             contextlib.suppress(SchedulerError, sqlite3.Error, OSError),
             Database.open(db_path) as db,
@@ -78,11 +84,11 @@ def check_schedules(db_path: Path) -> None:
 def main(argv: list[str] | None = None) -> int:
     _ensure_streams()
     args_list = sys.argv[1:] if argv is None else argv
-    if args_list[:1] == ["--run"]:
+    if args_list[:1] in (["--run"], ["--watch"]):
         # The Task Scheduler of Windows: this program has no console window to flash on screen.
         from ispbench.cli import main as cli
 
-        return cli(["run", *args_list[1:]])
+        return cli([args_list[0].removeprefix("--"), *args_list[1:]])
     args = _parse(args_list)
     if args.version:
         sys.stdout.write(f"{APP_NAME} {__version__}\n")
