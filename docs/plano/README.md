@@ -27,7 +27,8 @@ A proposta é refazer o projeto como um aplicativo desktop em **Python com PySid
 | Linux | `.deb` com Qt embutido num repositório APT próprio e assinado na 1.0; Debian oficial como objetivo seguinte | [cap. 7](07-distribuicao.md) |
 | Windows | MSIX na Microsoft Store (conta individual gratuita; a Store assina e atualiza) | [cap. 7](07-distribuicao.md#74-windows-microsoft-store) |
 | Agendamento | timers do systemd e Agendador de Tarefas, criados pelo app; nada fica rodando sem medição | [cap. 5](05-arquitetura.md#53-agendamento) |
-| Crescimento | diagnóstico guiado e veredictos de jogos e chamadas já na 1.0; depois, versões 1.x com ferramentas para técnicos, casa, consumidores, empresas e integrações | [cap. 11](11-expansao.md) |
+| Análise | filtros, até 6 lados, galeria de gráficos personalizáveis, margem de erro por dia; a mesma conta no app, no relatório e no terminal | [cap. 12](12-analise-e-graficos.md) |
+| Crescimento | 0.6.0 coleta, 0.7.0 análise, 0.8.0 decisão entre operadoras, 0.9.0 casa e acabamento; depois a 1.0 | [cap. 9](09-roteiro.md#o-caminho-até-a-090) e [cap. 11](11-expansao.md) |
 
 ## Capítulos
 
@@ -42,9 +43,11 @@ A proposta é refazer o projeto como um aplicativo desktop em **Python com PySid
 9. [Roteiro](09-roteiro.md): fases, critérios de pronto, o que cortar se precisar
 10. [Riscos e decisões em aberto](10-riscos-e-decisoes.md): o que pode dar errado e o que depende de você
 11. [Expansão](11-expansao.md): ferramentas novas para gamers, trabalho remoto, famílias, consumidores, técnicos e empresas, e em que versão cada uma entra
+12. [Análise, gráficos e comparações](12-analise-e-graficos.md): filtros, gráficos, personalização, regras de precisão e metas de velocidade
 
 ## Por onde começar a leitura
 
 - **Visão geral rápida:** este resumo, o [capítulo 1](01-avaliacao.md) e o [roteiro](09-roteiro.md).
+- **O que vem agora:** o [caminho até a 0.9.0](09-roteiro.md#o-caminho-até-a-090) e o [capítulo 12](12-analise-e-graficos.md).
 - **Para decidir:** [decisões em aberto](10-riscos-e-decisoes.md#102-decisões-em-aberto).
 - **A parte mais importante tecnicamente:** a [metodologia](03-metodologia.md). Um app bonito que mede errado não serve para comparar nada.

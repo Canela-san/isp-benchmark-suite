@@ -191,6 +191,7 @@ O `mdev` do ping, que o README atual chama de jitter, é o desvio padrão da lat
 
 - **A unidade de comparação é a medição, não o pacote.** Os pacotes de uma mesma medição não são independentes entre si; tratar 1800 pings como 1800 observações dá uma falsa sensação de certeza.
 - Para cada métrica, a diferença entre as medianas dos cenários, com **intervalo de confiança de 95% por bootstrap** (reamostrando as medições; só precisa de `numpy`).
+- Na 0.6.0, o sorteio passa a ser de **dias inteiros**: medições do mesmo dia se parecem, e com 48 por dia a margem por medição fica estreita demais ([12.10](12-analise-e-graficos.md#1210-regras-de-precisão)).
 - Quando os cenários foram medidos em horários diferentes, a comparação é feita por período e o app avisa ("A foi medido mais de madrugada, B mais à noite").
 - Veredicto em palavras:
   - **"A é melhor"**: o intervalo não inclui zero e a diferença passa do limiar prático (por exemplo, 5 ms de latência ou 10% de velocidade);

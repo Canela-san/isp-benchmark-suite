@@ -11,7 +11,9 @@ flowchart LR
     F4 --> F5["Fase 5<br/>Campanhas e<br/>rede local"]
     F1 -.-> F6["Fase 6<br/>Distribuição"]
     F5 --> F6
-    F6 --> F7["Fase 7<br/>Polimento e 1.0"]
+    F5 --> V["0.6.0 a 0.9.0<br/>coleta, análise,<br/>decisão, acabamento"]
+    V --> F7["Fase 7<br/>Beta e 1.0"]
+    F6 --> F7
 ```
 
 Tamanho relativo de cada fase: **P** (pequena), **M** (média), **G** (grande). Como ordem de grandeza para uma pessoa em tempo parcial: P são dias, M são algumas semanas, G é um mês ou mais.
@@ -104,6 +106,148 @@ A partir daqui o projeto já é útil para quem usa terminal. Vale lançar uma `
 
 **Situação: implementada em dezembro de 2026; falta o uso por uma semana.** As campanhas usam timers do systemd e o Agendador de Tarefas, e a CI cria, dispara e remove uma pelo app instalado nos dois sistemas. O modo parceiro ficou com protocolo próprio e busca por UDP em vez de mDNS ([ADR 0015](../adr/0015-modo-parceiro.md)). Os testes percorrem as rodadas guiadas e uma medição inteira entre dois lados no mesmo computador. Faltam a campanha de 7 dias com o computador desligado em alguns horários e a comparação Wi-Fi 5 × Wi-Fi 6E com dois computadores de verdade. Junto vieram da 1.1 as ferramentas avulsas e o verificador de DNS ([11.9](11-expansao.md#caixa-de-ferramentas)).
 
+## O caminho até a 0.9.0
+
+As fases 0 a 5 puseram o app de pé. Daqui até a 0.9.0, cada versão tem um tema, sai em blocos que funcionam sozinhos e só termina quando o critério de pronto é atingido.
+
+```mermaid
+flowchart LR
+    V6["0.6.0<br/>Coletar mais<br/>e com precisão"] --> V7["0.7.0<br/>Análise, gráficos<br/>e comparações"]
+    V7 --> V8["0.8.0<br/>Decidir entre<br/>operadoras"]
+    V8 --> V9["0.9.0<br/>Casa, dia a dia<br/>e acabamento"]
+    V9 --> V1["1.0<br/>Beta e Store"]
+```
+
+**Por que nesta ordem.** Um gráfico novo funciona com dados antigos, mas o que não foi coletado não se recupera: por isso a coleta vem primeiro. A análise vem logo depois, porque é a parte mais importante do app e tudo o que segue se apoia nela.
+
+**Regras para todas as versões:**
+
+- Fases novas de uma medição entram **depois** das que já existem, para não mudar os números atuais. Se um número gravado mudar, a `method_version` sobe.
+- Toda sonda nova diz na [privacidade](../privacidade.md) com quem fala, quanto gasta de internet e como desligar.
+- O que depende de uma suposição ("o destino aceita 25 pacotes por segundo") começa por um teste curto. Se não se confirmar, o item muda ou sai, e o motivo fica registrado aqui.
+- Banco antigo continua abrindo, com cópia de segurança antes de migrar.
+
+### 0.6.0 — Coletar mais e com precisão
+
+**Tamanho:** G
+
+| Bloco | O que entra |
+|---|---|
+| **A. Conta certa** | margem de erro por dia, e não por medição; conclusão só com 5 dias ou mais de cada lado; correção para poucos dias ([12.10](12-analise-e-graficos.md#1210-regras-de-precisão)). **É a primeira entrega**, porque as campanhas a cada 30 minutos já estão em uso |
+| **B. Campanhas** | de hora em hora e a cada 30 minutos (feito); limite do M-Lab (feito); **editar** uma campanha sem recriar; título que diz a frequência; quanto de internet os testes usaram no mês |
+| **C. Base rápida** | resumo pronto de cada medição, contas fora da tela, sondas compactadas ([12.12](12-analise-e-graficos.md#1212-fluidez)) |
+| **D. Vigia de quedas** | uma sonda leve o tempo todo, com o app fechado, que registra cada queda, quanto durou, quanto demorou para voltar e se foi do Wi-Fi ou da operadora; aviso no computador. Opcional, com cerca de 20 MB de internet por dia |
+| **E. Microcortes** | 25 pacotes por segundo durante 20 segundos, para o roteador e para a internet ao mesmo tempo: mostra os cortes de 0,1 a 1 segundo que travam chamadas e jogos |
+| **F. Serviços de verdade** | tempo para conectar ao YouTube, Netflix, WhatsApp, Instagram, Twitch e Steam, e se a resposta vem de perto ou de longe. A lista é editável e pode ser desligada |
+| **G. Wi-Fi e cabo por dentro** | canal, ruído, ocupação do canal, reenvios e velocidade negociada durante o teste; no cabo, erros e queda de velocidade da porta. O que a placa não informa fica vazio, nunca zero |
+| **H. Eventos** | anotar "troquei o roteador" numa data, para marcar os gráficos e comparar antes e depois |
+
+**Pronto quando:** duas operadoras simuladas idênticas são chamadas de diferentes em no máximo 7% dos casos, com 5 e com 48 medições por dia; o vigia passa uma semana ligado com menos de 1% de processador e acha todas as quedas provocadas de 5 segundos ou mais; um banco com um ano de medições abre em menos de 1 segundo; e uma semana de medições de verdade traz os dados novos.
+
+**A investigar antes:** o vigia precisa de um programa sempre ligado, o que muda o [ADR 0007](../adr/0007-agendamento-pelo-sistema.md) e pede um ADR próprio; e os destinos da medição precisam aceitar 25 pacotes por segundo sem descartar por limite.
+
+### 0.7.0 — Análise, gráficos e comparações
+
+**Tamanho:** G. É a versão mais importante do roteiro, descrita no [capítulo 12](12-analise-e-graficos.md).
+
+| Bloco | O que entra |
+|---|---|
+| **A. Motor** | uma análise = filtros, lados, métrica, agrupamento e gráfico; a mesma conta no app, no relatório e na linha de comando |
+| **B. Filtros** | todos os de [12.4](12-analise-e-graficos.md#124-filtros), com etiquetas, contagem, inversão e filtros salvos; **igualar condições** |
+| **C. Lados** | até 6, criados um a um ou com "separar por"; conclusão contra uma referência |
+| **D. Gráficos, primeira leva** | diferença em todas as métricas, curva do dia, linha do tempo com zoom, distribuição, curva de entrega, semana em calor, linha de quedas |
+| **E. Gráficos, segunda leva** | calor da diferença, trechos, dispersão, barras por grupo, antes e depois, dentro do teste, calendário, lado a lado |
+| **F. Interação** | gráficos ligados, selecionar para filtrar, do ponto à medição, "explicar esta diferença" |
+| **G. Personalização** | o painel **Ajustar**, com tudo de [12.8](12-analise-e-graficos.md#128-personalização) |
+| **H. Painéis** | os prontos e os da pessoa: salvar, duplicar, reordenar, exportar |
+| **I. Levar para fora** | imagem PNG e SVG, dados da tela, copiar, relatório montado, `ispbench analyze` |
+| **J. Dados que já existiam** | histórico longo no Início; IPv4 × IPv6; latência baixando e enviando em separado; pior segundo, constância e aproveitamento do Wi-Fi, também para medições antigas |
+
+Os blocos A a D são o mínimo para lançar. Se E a J demorarem, saem em versões 0.7.x.
+
+**Pronto quando:** as [verificações de 12.15](12-analise-e-graficos.md#1215-como-saber-que-está-certo) passam, incluindo as metas de velocidade com um ano de dados, e três pessoas que não são técnicas dizem qual de duas operadoras é melhor, e em quê, usando só a tela.
+
+### 0.8.0 — Decidir entre operadoras
+
+**Tamanho:** G
+
+| Bloco | O que entra |
+|---|---|
+| **A. Comparação guiada** | o app prepara a comparação entre duas operadoras ou duas casas, confere se é justa (mesmo computador, cabo, mesmo teste, mesmos horários) e diz quantos dias faltam para concluir |
+| **B. Kit para a outra casa** | um arquivo com o cenário e a campanha prontos para abrir no computador de um amigo; os resultados voltam num arquivo e entram na comparação |
+| **C. Placar** | as cinco notas de [12.11](12-analise-e-graficos.md#1211-placar-da-operadora), com a incerteza de cada uma |
+| **D. Preço** | mensalidade no cenário, R$ por Mbps entregue no pico e o custo de cada opção em um ano |
+| **E. Caminho dos dados** | por quais redes cada operadora passa, se um destino no Brasil dá a volta por fora, quantas vezes a rota mudou e o que isso fez com o ping |
+| **F. Velocidade por dentro** | uma conexão × várias; teste longo e raro para ver se a velocidade cai depois do começo, com aviso do gasto |
+| **G. Interferência** | DNS que inventa endereços; IPv6 quebrado; portas e tipos de tráfego (como o de jogos e chamadas) bloqueados ou mais lentos |
+| **H. Mudança no tempo** | "o ping subiu 6 ms desde o dia 12", com a data provável e a certeza |
+| **I. O plano serve?** | pessoas, telas e usos da casa contra o que chega nos horários em que ela usa |
+| **J. Reclamação** | diário de contatos com protocolo, relatório no formato para a operadora ou a Anatel e resumo do mês pronto sozinho |
+
+**Pronto quando:** uma comparação real entre duas operadoras, em duas casas, vai do convite ao placar sem usar a linha de comando, e o relatório de reclamação é entendido por quem nunca viu o app.
+
+### 0.9.0 — Casa, dia a dia e acabamento
+
+**Tamanho:** G
+
+| Bloco | O que entra |
+|---|---|
+| **A. Wi-Fi da casa** | canais em volta, o melhor para cada banda e como trocar; tempo parado ao passar de um ponto do mesh para outro; aparelho preso num ponto distante |
+| **B. Mapa** | vários andares, mapa de antes e depois, mapa da diferença entre bandas e velocidade contra o computador parceiro em cada ponto |
+| **C. "Vou jogar" e "Vou entrar numa reunião"** | acompanhamento leve durante a sessão e a explicação de cada travada no fim |
+| **D. Outros testes** | com e sem VPN, jogos na nuvem, maior pacote que passa (MTU) |
+| **E. Avisos e integrações** | queda avisada no celular por um serviço que a pessoa escolhe (ntfy ou e-mail); Home Assistant (MQTT) e Prometheus; desligados por padrão |
+| **F. Sem tela** | medir 24 horas num Raspberry Pi (`arm64`), com o mesmo app para ver os resultados |
+| **G. Compartilhar** | cartão com o resumo de uma comparação, sem dado pessoal |
+| **H. Acabamento** | revisão de todas as telas, textos e traduções; leitor de tela; tempo de abertura; ajuda dentro do app; completações do terminal; capturas e documentação novas; saída da pasta `legacy/` |
+| **I. Preparar o Windows** | pacote da Microsoft Store aprovado nos testes dela e instalador assinado |
+
+**Pronto quando:** nada do que foi planejado para a 1.0 está faltando, a lista de defeitos conhecidos não tem nenhum que dê número errado ou perca dados, e o app está pronto para ir às mãos de pessoas de fora.
+
+### Se precisar cortar
+
+Dentro de cada versão, sai primeiro o que está mais para o fim desta lista:
+
+1. Nunca saem: conta certa, base rápida, vigia de quedas, motor de análise, filtros, igualar condições, primeira leva de gráficos, comparação guiada.
+2. Podem esperar uma versão: segunda leva de gráficos, painéis próprios, caminho dos dados, diário da reclamação, vários andares.
+3. Podem ir para depois da 1.0: jogos na nuvem, Prometheus, Raspberry Pi, teste longo de velocidade, kit para a outra casa.
+
+### Onde cada ideia entrou
+
+| Ideia | Versão |
+|---|---|
+| Campanhas densas, editar campanha, uso de internet dos testes | 0.6.0 |
+| Vigia de quedas, tempo para voltar, aviso no computador | 0.6.0 |
+| Microcortes até a internet e até o roteador | 0.6.0 |
+| Serviços de verdade | 0.6.0 |
+| Canal ocupado, ruído, reenvios, saúde do cabo | 0.6.0 |
+| Eventos anotados | 0.6.0, com antes e depois na 0.7.0 |
+| Curva por hora, mais gráficos, filtros, personalização, painéis, exportar imagem | 0.7.0 |
+| IPv4 × IPv6, latência por sentido, histórico longo, constância, aproveitamento | 0.7.0 |
+| Igualar condições, explicar a diferença | 0.7.0 |
+| Comparação guiada, quantos dias faltam, kit para a outra casa | 0.8.0 |
+| Placar, preço por Mbps entregue | 0.8.0 |
+| Caminho e mudança de rota, uma conexão × várias, interferência | 0.8.0 |
+| Detecção de mudança, resumo do mês, reclamação, o plano serve? | 0.8.0 |
+| Canais, mesh, andares, antes e depois no mapa | 0.9.0 |
+| "Vou jogar", "Vou entrar numa reunião", VPN, jogos na nuvem, MTU | 0.9.0 |
+| Aviso no celular, Home Assistant, Raspberry Pi, cartão | 0.9.0 |
+| Store, assinatura no Windows | 0.9.0, publicação na 1.0 |
+| Teste com pessoas | 0.7.0 (telas de análise) e 1.0 (beta) |
+| Comparação pública entre usuários, velocidade por destino | depois da 1.0 |
+
+**Ficou de fora, com motivo:** cruzar quedas com a chuva (exige a localização da pessoa), guardar os nomes das redes vizinhas, medir o tráfego dos outros aparelhos da casa (exige acesso ao roteador) e uma nota única escolhida pelo app.
+
+### O que depende de você
+
+| O quê | Para qual versão |
+|---|---|
+| Deixar as campanhas rodando, de preferência no cabo | 0.6.0 |
+| Medir na casa de alguém com outra operadora | 0.8.0 |
+| Conta no Partner Center, da Microsoft | 0.9.0 |
+| Decidir sobre o certificado que assina o instalador, que costuma ser pago | 0.9.0 |
+| Chamar algumas pessoas para testar | 0.7.0 e 1.0 |
+
 ## Fase 6 — Distribuição
 
 **Tamanho:** M (parte dela já sai da Fase 1)
@@ -115,41 +259,25 @@ A partir daqui o projeto já é útil para quem usa terminal. Vale lançar uma `
 
 **Pronto quando:** numa máquina limpa, a instalação por `apt` (com o repositório) e pela Store funciona, e uma versão nova chega sozinha pelos dois canais.
 
-## Fase 7 — Polimento e 1.0
+## Fase 7 — Beta e 1.0
 
 **Tamanho:** M
 
 - Beta com amigos e parentes de **operadoras diferentes**, o que também gera as primeiras comparações reais entre operadoras.
-- Correções a partir do retorno; documentação completa com capturas; README novo.
-- Revisão das traduções, tempo de abertura do app, teste final com leitor de tela.
-- Remover a pasta `legacy/`.
+- Correções a partir do retorno. Nenhuma função nova.
+- Publicação na Microsoft Store.
 
 **Pronto quando:** a lista de verificação de lançamento está completa e a 1.0 está publicada nos dois canais.
 
-## Se precisar cortar escopo da 1.0
-
-Em ordem, do primeiro a sair para o último:
-
-1. NDT7 e iperf3 (Cloudflare e o modo parceiro bastam)
-2. Tipo de NAT e nota de chamada (vão para a 1.1)
-3. Alvo na Europa e medição dupla IPv4/IPv6
-4. Relatório "resumo do período"
-5. Comparação "agrupar por dimensão" (fica só cenário contra cenário)
-6. Perfil Estabilidade (o Padrão em campanha cobre a maior parte)
-
-O que **não** sai: cenários com título e descrição, contexto do Wi-Fi, falha registrada como falha, comparação com aviso de poucos dados, modo parceiro, diagnóstico guiado, privacidade.
-
 ## Depois da 1.0
 
-As versões 1.x trazem as ferramentas novas do [capítulo 11](11-expansao.md#1113-prioridade-e-versões), uma por tema. Cada uma tem o mesmo rito das fases: critério de pronto, testes na rede simulada e metodologia documentada antes de lançar.
+O que era das versões 1.x e veio para antes está no [caminho até a 0.9.0](#o-caminho-até-a-090). Ficam para depois:
 
 | Versão | Tema | O que entra |
 |---|---|---|
-| 1.1 | Ferramentas | MTU, modo sessão, resumo do mês, horário nobre (a caixa de ferramentas, o verificador e o aviso de DNS já saíram) |
-| 1.2 | Casa | canais e vizinhança (o mapa da casa já saiu), roaming e mesh, planejador de plano, cartão para compartilhar |
-| 1.3 | Consumidor e empresas | diário da reclamação, relatório para reclamação, relatório de SLA, vários pontos de medição, pacote de suporte |
-| 1.4 | Integrações | Prometheus e MQTT, avisos de queda, modo sem tela e `arm64` (Raspberry Pi), teste com e sem VPN, jogos na nuvem |
-| 2.0 | Rede e comunidade | dois links, velocidade por destino, comparação comunitária anônima |
+| 1.1 | Empresas | relatório de SLA, vários pontos de medição, pacote de suporte para o técnico da operadora |
+| 1.2 | Rede avançada | dois links com teste de troca, velocidade por destino (depois de um estudo de método) |
+| 2.0 | Comunidade | comparação anônima por região, com um desenho de privacidade próprio |
 
 Fora das versões, sem data:
 

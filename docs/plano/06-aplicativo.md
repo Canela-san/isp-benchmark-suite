@@ -149,6 +149,8 @@ Ações: duplicar (para criar "o mesmo, mas em 5 GHz"), arquivar, exportar.
   [Distribuição do ping]  [Velocidade por horário]  [Quedas]  [Rotas]
 ```
 
+O esboço acima é o da primeira versão. A tela que a substitui, com filtros, até 6 lados e a galeria de gráficos, está no [capítulo 12](12-analise-e-graficos.md).
+
 Os gráficos mostram a quantidade de medições, faixas de confiança e horários sem dados como lacunas, nunca como linhas ligando pontos distantes. Se os cenários foram medidos em horários diferentes, aparece um aviso.
 
 ### Histórico

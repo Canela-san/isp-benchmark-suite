@@ -204,23 +204,20 @@ Um botão gera um arquivo anonimizado com o último diagnóstico, a rota, o cont
 
 ## 11.13 Prioridade e versões
 
-A ordem segue o valor para muita gente dividido pelo esforço. Só três itens entram na 1.0, porque reaproveitam peças que a 1.0 já constrói. O resto vem em versões 1.x, cada uma com um tema.
+A ordem segue o valor para muita gente dividido pelo esforço. Em dezembro de 2026 ela foi refeita: quase tudo o que ia para as versões 1.x entra **antes da 1.0**, porque comparar operadoras depende disso. O [roteiro](09-roteiro.md#o-caminho-até-a-090) tem os blocos e os critérios de pronto.
 
 | Função | Para quem | Esforço | Versão |
 |---|---|---|---|
-| Diagnóstico guiado | todos | M | **1.0** (Fase 4) |
-| Conexão por dentro: IPv6, CGNAT, NAT duplo | todos, gamers | P | **1.0** (Fase 2) |
-| Veredictos de jogos e chamadas (nota de chamada, tipo de NAT) | gamers, trabalho remoto | P | **1.0** (Fase 3) |
-| Caixa de ferramentas, verificador de DNS, MTU | técnicos, todos | M | 1.1 "Ferramentas" |
-| Modo sessão | gamers, trabalho remoto | M | 1.1 |
-| Resumo do mês, horário nobre | quem tem campanhas | P | 1.1 |
-| Mapa por cômodo, canais, roaming | famílias | M | 1.2 "Casa" |
-| Planejador de plano, cartão para compartilhar | famílias, todos | P | 1.2 |
-| Diário da reclamação, relatório para reclamação | quem vai reclamar | P | 1.3 "Consumidor e empresas" |
-| Relatório de SLA, vários pontos, pacote de suporte | empresas, provedores | M | 1.3 |
-| Integrações, modo sem tela, teste com e sem VPN, jogos na nuvem | técnicos, trabalho remoto, gamers | M | 1.4 "Integrações" |
-| Dois links | empresas | G | 2.0 |
-| Velocidade por destino | todos | G, com pesquisa antes | 2.0 |
+| Diagnóstico guiado; IPv6, CGNAT e NAT duplo; veredictos de jogos e chamadas | todos | M | pronto |
+| Caixa de ferramentas, verificador de DNS, mapa da casa | técnicos, famílias | M | pronto |
+| Horário nobre (semana em calor, com qualquer métrica) | todos | P | 0.7.0 |
+| Resumo do mês, planejador de plano | quem tem campanhas, famílias | M | 0.8.0 |
+| Diário da reclamação, relatório para reclamação | quem vai reclamar | M | 0.8.0 |
+| Canais, roaming e mesh, vários andares | famílias | M | 0.9.0 |
+| Modo sessão, teste com e sem VPN, jogos na nuvem, MTU | gamers, trabalho remoto | M | 0.9.0 |
+| Integrações, modo sem tela, cartão para compartilhar | técnicos, todos | M | 0.9.0 |
+| Relatório de SLA, vários pontos, pacote de suporte | empresas, provedores | M | 1.1 |
+| Dois links, velocidade por destino | empresas, todos | G, com pesquisa antes | 1.2 |
 | Comparação comunitária | todos | G | 2.0, com desenho de privacidade |
 
-Cada versão 1.x segue o mesmo processo das fases da 1.0: critério de "pronto", testes na rede simulada e documentação da metodologia antes de lançar. A ordem pode mudar com o retorno do beta da [Fase 7](09-roteiro.md#fase-7--polimento-e-10): se a maioria dos testadores for gamer, a 1.1 pode trocar de lugar com outra.
+Cada versão segue o mesmo processo das fases: critério de "pronto", testes na rede simulada e documentação da metodologia antes de lançar. A ordem pode mudar com o retorno de quem usa.

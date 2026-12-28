@@ -16,8 +16,13 @@
 | R10 | Pacote grande (100–150 MB com o Qt) | certa | baixo | excluir módulos do Qt que não são usados (WebEngine, 3D, multimídia); comparar com `pyside6-deploy` |
 | R11 | Limites dos veredictos parecerem arbitrários | média | médio | documentados com fonte (ex.: ITU-T G.114 para voz), ajustáveis nas configurações, calibrados com os dados do beta |
 | R12 | Regra da Anatel mudar | baixa | baixo | conferir o regulamento antes de cada lançamento; percentuais num arquivo de configuração, não no código |
-| R13 | As ferramentas novas tirarem o foco da 1.0 | alta | alto | só três entram na 1.0, todas sobre peças que a 1.0 já constrói; o resto vai para versões 1.x com tema ([11.13](11-expansao.md#1113-prioridade-e-versões)) |
+| R13 | As ferramentas novas tirarem o foco da 1.0 | alta | alto | cada versão até a 0.9.0 tem um tema, blocos que funcionam sozinhos e uma lista do que sai primeiro ([cap. 9](09-roteiro.md#se-precisar-cortar)); a 1.0 não ganha função nova |
 | R14 | O diagnóstico guiado culpar o trecho errado | média | alto | árvore de decisão versionada e testada na rede simulada; "provavelmente" quando a evidência é fraca; os números que levaram à conclusão sempre visíveis |
+| R15 | O vigia de quedas gastar bateria, processador ou internet demais | média | médio | opcional; meta de menos de 1% de processador e cerca de 20 MB por dia; resumo por minuto em vez de cada sonda; para na bateria, se a pessoa quiser |
+| R16 | Muitos filtros e gráficos assustarem quem não é técnico | alta | alto | dois níveis de tela: painel pronto primeiro, ajustes escondidos; teste com pessoas antes de lançar a 0.7.0 |
+| R17 | Destinos descartarem a sonda rápida de microcortes, e o app acusar a operadora | média | alto | estudo curto antes; comparar com um segundo destino e com o roteador; na dúvida, o número fica vazio |
+| R18 | A pessoa fatiar os dados até achar uma diferença que não existe | alta | alto | margem por dia, ajuste pelo número de métricas, filtros escritos no gráfico e no relatório ([12.10](12-analise-e-graficos.md#1210-regras-de-precisão)) |
+| R19 | O app ficar lento com meses de campanhas densas | certa sem a base rápida | alto | resumo pronto por medição, contas fora da tela e metas testadas na CI ([12.12](12-analise-e-graficos.md#1212-fluidez)) |
 
 ## 10.2 Decisões em aberto
 
@@ -35,7 +40,7 @@ Estas dependem de você. As recomendações já estão refletidas no resto do pl
 | D6 | Provedor padrão de velocidade | Cloudflare; M-Lab só com consentimento | precisão, servidor estável entre medições e privacidade | capítulo 3 |
 | D7 | Sistemas suportados na 1.0 | Debian 12/13, Ubuntu 24.04/26.04, Windows 10 22H2/11 | define a matriz de build e de testes | capítulo 7 |
 | D8 | Plano contratado nos testes de abril | **preciso que você informe** | sem ele os cenários importados não calculam "% do plano" | capítulo 4 |
-| D9 | Ordem das versões 1.x | Ferramentas → Casa → Consumidor e empresas → Integrações | define o que chega primeiro depois da 1.0; pode mudar com o retorno do beta | capítulos 9 e 11 |
+| D9 | Ordem das versões | coleta (0.6.0) → análise (0.7.0) → decisão (0.8.0) → casa e acabamento (0.9.0) → 1.0 | define o que chega primeiro; pode mudar com o retorno de quem usa | capítulos 9, 11 e 12 |
 
 ## 10.3 O que fica a critério de quem implementar
 
