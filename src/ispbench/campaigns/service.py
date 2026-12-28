@@ -205,6 +205,7 @@ def estimate(
     speed_tests_per_day: int,
     days: int | None,
     links: int = 1,
+    provider: str = "cloudflare",
 ) -> DataUse | None:
     """From what the scenario measured lately, else from its plan. ``links``: how many
     connections are measured each time."""
@@ -219,20 +220,27 @@ def estimate(
         days=days,
         down_mbps=max(downloads, default=scenario.plan_down_mbps),
         up_mbps=max(uploads, default=scenario.plan_up_mbps),
+        provider=provider,
     )
 
 
 def data_text(use: DataUse | None) -> str:
+    """What the campaign takes from the internet. "Uses 3 GB a day" alone was read as disk space."""
     if use is None:
-        return tr("O consumo depende da velocidade; ele aparece depois da primeira medição.")
+        return tr(
+            "O tráfego de internet depende da velocidade; ele aparece depois da primeira medição."
+        )
     if use.per_day_mb == 0:
-        return tr("Quase não gasta dados: sem teste de velocidade.")
+        return tr("Quase não gasta internet: sem teste de velocidade.")
     day = textfmt.megabytes(use.per_day_mb)
     if use.total_mb is None:
-        return tr("Usa cerca de {day} por dia.").format(day=day)
-    return tr("Usa cerca de {day} por dia, {total} no total.").format(
-        day=day, total=textfmt.megabytes(use.total_mb)
-    )
+        traffic = tr("Tráfego de internet: cerca de {day} por dia.").format(day=day)
+    else:
+        traffic = tr("Tráfego de internet: cerca de {day} por dia, {total} no total.").format(
+            day=day, total=textfmt.megabytes(use.total_mb)
+        )
+    kept = tr("O que o teste de velocidade baixa é descartado e não ocupa espaço no disco.")
+    return f"{traffic} {kept}"
 
 
 # --- when a timer fires ---------------------------------------------------------------------------

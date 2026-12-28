@@ -215,6 +215,7 @@ class CampaignEditor(QDialog):
             speed_tests_per_day=int(self.speed.currentData() or 0),
             days=days,
             links=2 if self._measures_all(scenario) else 1,
+            provider=self.ctx.config.provider,
         )
         self.cost.setText(service.data_text(use))
 

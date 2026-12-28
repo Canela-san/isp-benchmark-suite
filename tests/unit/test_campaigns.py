@@ -250,6 +250,15 @@ def test_data_use() -> None:
     none = use(speed_tests_per_day=0, down_mbps=None)
     assert none is not None and none.per_day_mb == 0
     assert use(down_mbps=None) is None  # never a guess
+    shorter = use(provider="ndt7")
+    assert shorter is not None and shorter.per_day_mb == 2 * 600 * 10 / 8
+
+
+def test_the_traffic_is_not_taken_for_disk_space() -> None:
+    for total in (None, 21_700.0):
+        text = service.data_text(plan.DataUse(3100.0, total))
+        assert text.startswith("Tráfego de internet: cerca de 3,1 GB por dia")
+        assert "não ocupa espaço no disco" in text
 
 
 # --- the schedule ---------------------------------------------------------------------------------

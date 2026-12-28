@@ -150,6 +150,7 @@ def campaign_add(
             speed_tests_per_day=speed,
             days=length,
             links=2 if every_link else 1,
+            provider=config_module.load().provider,
         )
         first = plan.next_run(made, datetime.now().astimezone())
     console.print(f"Campanha criada: “{made.title}” (ID {textfmt.short_id(made.id)})")

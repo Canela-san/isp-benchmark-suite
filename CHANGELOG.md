@@ -4,6 +4,11 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+### Corrigido
+
+- Ao criar uma campanha, "Usa cerca de 3 GB por dia" parecia espaço em disco. Agora o app diz que é tráfego de internet e que nada disso fica no computador.
+- A estimativa de tráfego contava 15 segundos por teste também no M-Lab, que para em 10, e dava um número alto demais.
+
 ## [0.5.0] - 2026-12-27
 
 Um cenário por casa, com o cômodo em cada medição, e um mapa que mostra onde o Wi-Fi é bom.

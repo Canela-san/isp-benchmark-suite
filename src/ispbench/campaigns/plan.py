@@ -191,6 +191,10 @@ def spec_for(campaign: Campaign, now: datetime) -> ProfileSpec:
     return spec if with_speed(campaign, day, index) else replace(spec, speed_s=None)
 
 
+NDT7_S = 10.0
+"""M-Lab ends each direction after about this long, whatever the profile asks."""
+
+
 @dataclass(frozen=True, slots=True)
 class DataUse:
     per_day_mb: float
@@ -205,6 +209,7 @@ def data_use(
     days: int | None,
     down_mbps: float | None,
     up_mbps: float | None,
+    provider: str = "cloudflare",
 ) -> DataUse | None:
     """How much the speed tests transfer, from the speed of this connection. ``None`` when no
     speed is known yet: a guess here could cost someone's data plan."""
@@ -213,6 +218,8 @@ def data_use(
     if not down_mbps:
         return None
     seconds = PROFILES[profile].speed_s or 0.0
+    if provider == "ndt7":
+        seconds = min(seconds, NDT7_S)
     one = (down_mbps + (up_mbps or 0.0)) * seconds / 8
     per_day = one * speed_tests_per_day
     return DataUse(per_day, None if days is None else per_day * days)

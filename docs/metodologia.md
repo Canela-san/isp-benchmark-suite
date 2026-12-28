@@ -45,7 +45,7 @@ Uma campanha mede um cenário sozinha, em horários marcados, por alguns dias. �
 - **Medições puladas.** Se o computador está em outra rede Wi-Fi, sem rede ou num meio diferente do cenário (no Wi-Fi, quando o cenário é o cabo), a medição é pulada, com o motivo. Medir a internet do escritório dentro do cenário da casa estragaria a comparação.
 - **Internet fora do ar não é pulada.** Com o computador na rede certa e a internet sem responder, a medição é feita e registrada como falha: é o que uma campanha precisa mostrar.
 - **Velocidade em rodízio.** O teste de velocidade é o que gasta dados. Quando ele não vai em todas as medições, muda de horário a cada dia, então no fim da campanha todos os horários têm medidas.
-- **Consumo de dados.** A estimativa usa a velocidade já medida no cenário ou, sem ela, a do plano. Sem nenhuma das duas, o app diz que não sabe.
+- **Tráfego de internet.** A estimativa usa a velocidade já medida no cenário ou, sem ela, a do plano. Sem nenhuma das duas, o app diz que não sabe. É o que passa pela internet, não o que fica no computador: o que o teste baixa é descartado, e cada medição guarda cerca de 70 KB de resultados.
 
 ## As fases
 
