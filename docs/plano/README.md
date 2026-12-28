@@ -28,6 +28,7 @@ A proposta é refazer o projeto como um aplicativo desktop em **Python com PySid
 | Windows | MSIX na Microsoft Store (conta individual gratuita; a Store assina e atualiza) | [cap. 7](07-distribuicao.md#74-windows-microsoft-store) |
 | Agendamento | timers do systemd e Agendador de Tarefas, criados pelo app; nada fica rodando sem medição | [cap. 5](05-arquitetura.md#53-agendamento) |
 | Análise | filtros, até 6 lados, galeria de gráficos personalizáveis, margem de erro por dia; a mesma conta no app, no relatório e no terminal | [cap. 12](12-analise-e-graficos.md) |
+| Uso no dia a dia | menos cliques, nada perdido, campanhas que não atrapalham, aparência do jeito da pessoa | [cap. 13](13-conforto-e-beleza.md) |
 | Crescimento | 0.6.0 coleta, 0.7.0 análise, 0.8.0 decisão entre operadoras, 0.9.0 casa e acabamento; depois a 1.0 | [cap. 9](09-roteiro.md#o-caminho-até-a-090) e [cap. 11](11-expansao.md) |
 
 ## Capítulos
@@ -44,10 +45,11 @@ A proposta é refazer o projeto como um aplicativo desktop em **Python com PySid
 10. [Riscos e decisões em aberto](10-riscos-e-decisoes.md): o que pode dar errado e o que depende de você
 11. [Expansão](11-expansao.md): ferramentas novas para gamers, trabalho remoto, famílias, consumidores, técnicos e empresas, e em que versão cada uma entra
 12. [Análise, gráficos e comparações](12-analise-e-graficos.md): filtros, gráficos, personalização, regras de precisão e metas de velocidade
+13. [Conforto e beleza](13-conforto-e-beleza.md): o que muda no uso do dia a dia, no visual e na personalização, a partir de uma revisão tela por tela
 
 ## Por onde começar a leitura
 
 - **Visão geral rápida:** este resumo, o [capítulo 1](01-avaliacao.md) e o [roteiro](09-roteiro.md).
-- **O que vem agora:** o [caminho até a 0.9.0](09-roteiro.md#o-caminho-até-a-090) e o [capítulo 12](12-analise-e-graficos.md).
+- **O que vem agora:** o [caminho até a 0.9.0](09-roteiro.md#o-caminho-até-a-090), a [análise e os gráficos](12-analise-e-graficos.md) e o [conforto e a beleza](13-conforto-e-beleza.md).
 - **Para decidir:** [decisões em aberto](10-riscos-e-decisoes.md#102-decisões-em-aberto).
 - **A parte mais importante tecnicamente:** a [metodologia](03-metodologia.md). Um app bonito que mede errado não serve para comparar nada.

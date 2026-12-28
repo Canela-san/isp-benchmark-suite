@@ -134,15 +134,19 @@ flowchart LR
 | Bloco | O que entra |
 |---|---|
 | **A. Conta certa** | margem de erro por dia, e não por medição; conclusão só com 5 dias ou mais de cada lado; correção para poucos dias ([12.10](12-analise-e-graficos.md#1210-regras-de-precisão)). **É a primeira entrega**, porque as campanhas a cada 30 minutos já estão em uso |
-| **B. Campanhas** | de hora em hora e a cada 30 minutos (feito); limite do M-Lab (feito); **editar** uma campanha sem recriar; título que diz a frequência; quanto de internet os testes usaram no mês |
+| **B. Campanhas** | de hora em hora e a cada 30 minutos (feito); limite do M-Lab (feito); **editar** uma campanha sem recriar; título que diz a frequência; quanto de internet os testes usaram no mês; **pausar por um tempo**, adiar o teste de velocidade com a rede em uso, horários proibidos e limite mensal ([13.3](13-conforto-e-beleza.md#133-sem-atrapalhar)) |
 | **C. Base rápida** | resumo pronto de cada medição, contas fora da tela, sondas compactadas ([12.12](12-analise-e-graficos.md#1212-fluidez)) |
 | **D. Vigia de quedas** | uma sonda leve o tempo todo, com o app fechado, que registra cada queda, quanto durou, quanto demorou para voltar e se foi do Wi-Fi ou da operadora; aviso no computador. Opcional, com cerca de 20 MB de internet por dia |
 | **E. Microcortes** | 25 pacotes por segundo durante 20 segundos, para o roteador e para a internet ao mesmo tempo: mostra os cortes de 0,1 a 1 segundo que travam chamadas e jogos |
 | **F. Serviços de verdade** | tempo para conectar ao YouTube, Netflix, WhatsApp, Instagram, Twitch e Steam, e se a resposta vem de perto ou de longe. A lista é editável e pode ser desligada |
 | **G. Wi-Fi e cabo por dentro** | canal, ruído, ocupação do canal, reenvios e velocidade negociada durante o teste; no cabo, erros e queda de velocidade da porta. O que a placa não informa fica vazio, nunca zero |
 | **H. Eventos** | anotar "troquei o roteador" numa data, para marcar os gráficos e comparar antes e depois |
+| **I. Cabo ou Wi-Fi à vista** | coluna Conexão no Histórico e o seletor **Tudo, Só cabo, Só Wi-Fi** no Início, no Histórico e na comparação de hoje, sem esperar a 0.7.0 ([12.4](12-analise-e-graficos.md#meio-de-conexão-cabo-ou-wi-fi)); teto da porta e marca de quem era o limite, gravados em cada medição |
+| **J. Acertos rápidos** | a frase do resultado diz também quanto do plano chegou; um nome só para ping e latência; Apagar fora do destaque; cópia de segurança semanal com volta; o computador não dorme no meio de uma medição ([13.1](13-conforto-e-beleza.md#131-o-que-foi-visto-na-versão-050)) |
 
-**Pronto quando:** duas operadoras simuladas idênticas são chamadas de diferentes em no máximo 7% dos casos, com 5 e com 48 medições por dia; o vigia passa uma semana ligado com menos de 1% de processador e acha todas as quedas provocadas de 5 segundos ou mais; um banco com um ano de medições abre em menos de 1 segundo; e uma semana de medições de verdade traz os dados novos.
+**Ordem:** A, I, J e B vêm primeiro, porque melhoram o que já está em uso. Se o resto demorar, eles saem como 0.6.0, e C a H como 0.6.x.
+
+**Pronto quando:** duas operadoras simuladas idênticas são chamadas de diferentes em no máximo 7% dos casos, com 5 e com 48 medições por dia; o vigia passa uma semana ligado com menos de 1% de processador e acha todas as quedas provocadas de 5 segundos ou mais; um banco com um ano de medições abre em menos de 1 segundo; com **Só cabo** ligado, nenhum número vem do Wi-Fi; e uma semana de medições de verdade traz os dados novos.
 
 **A investigar antes:** o vigia precisa de um programa sempre ligado, o que muda o [ADR 0007](../adr/0007-agendamento-pelo-sistema.md) e pede um ADR próprio; e os destinos da medição precisam aceitar 25 pacotes por segundo sem descartar por limite.
 
@@ -153,17 +157,18 @@ flowchart LR
 | Bloco | O que entra |
 |---|---|
 | **A. Motor** | uma análise = filtros, lados, métrica, agrupamento e gráfico; a mesma conta no app, no relatório e na linha de comando |
-| **B. Filtros** | todos os de [12.4](12-analise-e-graficos.md#124-filtros), com etiquetas, contagem, inversão e filtros salvos; **igualar condições** |
+| **B. Filtros** | **meio de conexão** sempre no topo, com padrão, banda e canal; todos os outros de [12.4](12-analise-e-graficos.md#124-filtros), com contagem, inversão e filtros salvos; **igualar condições**, cabo com cabo |
 | **C. Lados** | até 6, criados um a um ou com "separar por"; conclusão contra uma referência |
 | **D. Gráficos, primeira leva** | diferença em todas as métricas, curva do dia, linha do tempo com zoom, distribuição, curva de entrega, semana em calor, linha de quedas |
 | **E. Gráficos, segunda leva** | calor da diferença, trechos, dispersão, barras por grupo, antes e depois, dentro do teste, calendário, lado a lado |
 | **F. Interação** | gráficos ligados, selecionar para filtrar, do ponto à medição, "explicar esta diferença" |
 | **G. Personalização** | o painel **Ajustar**, com tudo de [12.8](12-analise-e-graficos.md#128-personalização) |
 | **H. Painéis** | os prontos e os da pessoa: salvar, duplicar, reordenar, exportar |
-| **I. Levar para fora** | imagem PNG e SVG, dados da tela, copiar, relatório montado, `ispbench analyze` |
+| **I. Levar para fora** | PDF, imagem PNG e SVG, dados da tela, copiar, relatório montado, `ispbench analyze` |
 | **J. Dados que já existiam** | histórico longo no Início; IPv4 × IPv6; latência baixando e enviando em separado; pior segundo, constância e aproveitamento do Wi-Fi, também para medições antigas |
+| **K. Conforto na análise** | etiquetas e favoritos, desfazer, avisos curtos no lugar de janelas, colunas à escolha, Ctrl+K, transições, dados de exemplo ([cap. 13](13-conforto-e-beleza.md)) |
 
-Os blocos A a D são o mínimo para lançar. Se E a J demorarem, saem em versões 0.7.x.
+Os blocos A a D são o mínimo para lançar. Se E a K demorarem, saem em versões 0.7.x.
 
 **Pronto quando:** as [verificações de 12.15](12-analise-e-graficos.md#1215-como-saber-que-está-certo) passam, incluindo as metas de velocidade com um ano de dados, e três pessoas que não são técnicas dizem qual de duas operadoras é melhor, e em quê, usando só a tela.
 
@@ -183,6 +188,7 @@ Os blocos A a D são o mínimo para lançar. Se E a J demorarem, saem em versõe
 | **H. Mudança no tempo** | "o ping subiu 6 ms desde o dia 12", com a data provável e a certeza |
 | **I. O plano serve?** | pessoas, telas e usos da casa contra o que chega nos horários em que ela usa |
 | **J. Reclamação** | diário de contatos com protocolo, relatório no formato para a operadora ou a Anatel e resumo do mês pronto sozinho |
+| **K. Próximo passo** | o Início diz o que falta para concluir ("mais 2 dias no cabo"), a frase do dia e sugestões de limpeza; importar arrastando o arquivo ([cap. 13](13-conforto-e-beleza.md)) |
 
 **Pronto quando:** uma comparação real entre duas operadoras, em duas casas, vai do convite ao placar sem usar a linha de comando, e o relatório de reclamação é entendido por quem nunca viu o app.
 
@@ -199,8 +205,10 @@ Os blocos A a D são o mínimo para lançar. Se E a J demorarem, saem em versõe
 | **E. Avisos e integrações** | queda avisada no celular por um serviço que a pessoa escolhe (ntfy ou e-mail); Home Assistant (MQTT) e Prometheus; desligados por padrão |
 | **F. Sem tela** | medir 24 horas num Raspberry Pi (`arm64`), com o mesmo app para ver os resultados |
 | **G. Compartilhar** | cartão com o resumo de uma comparação, sem dado pessoal |
-| **H. Acabamento** | revisão de todas as telas, textos e traduções; leitor de tela; tempo de abertura; ajuda dentro do app; completações do terminal; capturas e documentação novas; saída da pasta `legacy/` |
-| **I. Preparar o Windows** | pacote da Microsoft Store aprovado nos testes dela e instalador assinado |
+| **H. Do seu jeito** | cor de destaque, alto contraste, tema preto, tamanho do texto, densidade, unidades, blocos do Início, menu lateral recolhido, nível simples ou técnico ([13.6](13-conforto-e-beleza.md#136-do-seu-jeito)) |
+| **I. Sempre à mão** | ícone perto do relógio, janela pequena, configurações com busca, aviso opcional de versão nova, o que mudou, relatório e terminal em inglês |
+| **J. Acabamento** | revisão de todas as telas, textos e traduções; leitor de tela; tempo de abertura; ajuda dentro do app; completações do terminal; capturas e documentação novas; saída da pasta `legacy/` |
+| **K. Preparar o Windows** | pacote da Microsoft Store aprovado nos testes dela e instalador assinado |
 
 **Pronto quando:** nada do que foi planejado para a 1.0 está faltando, a lista de defeitos conhecidos não tem nenhum que dê número errado ou perca dados, e o app está pronto para ir às mãos de pessoas de fora.
 
@@ -208,15 +216,20 @@ Os blocos A a D são o mínimo para lançar. Se E a J demorarem, saem em versõe
 
 Dentro de cada versão, sai primeiro o que está mais para o fim desta lista:
 
-1. Nunca saem: conta certa, base rápida, vigia de quedas, motor de análise, filtros, igualar condições, primeira leva de gráficos, comparação guiada.
-2. Podem esperar uma versão: segunda leva de gráficos, painéis próprios, caminho dos dados, diário da reclamação, vários andares.
-3. Podem ir para depois da 1.0: jogos na nuvem, Prometheus, Raspberry Pi, teste longo de velocidade, kit para a outra casa.
+1. Nunca saem: conta certa, base rápida, vigia de quedas, motor de análise, filtros, meio de conexão, igualar condições, primeira leva de gráficos, comparação guiada, cópia de segurança.
+2. Podem esperar uma versão: segunda leva de gráficos, painéis próprios, caminho dos dados, diário da reclamação, vários andares, Ctrl+K, etiquetas.
+3. Podem ir para depois da 1.0: jogos na nuvem, Prometheus, Raspberry Pi, teste longo de velocidade, kit para a outra casa, janela pequena, cores de destaque.
 
 ### Onde cada ideia entrou
 
 | Ideia | Versão |
 |---|---|
 | Campanhas densas, editar campanha, uso de internet dos testes | 0.6.0 |
+| Só cabo ou só Wi-Fi | 0.6.0 nas telas de hoje, completo na 0.7.0 |
+| Pausar por um tempo, não medir durante uma chamada, cópia de segurança | 0.6.0 |
+| Etiquetas, desfazer, Ctrl+K, colunas à escolha, dados de exemplo, PDF | 0.7.0 |
+| Próximo passo, frase do dia, sugestões de limpeza | 0.8.0 |
+| Cores, texto, densidade, tema preto, ícone perto do relógio, janela pequena | 0.9.0 |
 | Vigia de quedas, tempo para voltar, aviso no computador | 0.6.0 |
 | Microcortes até a internet e até o roteador | 0.6.0 |
 | Serviços de verdade | 0.6.0 |
@@ -242,7 +255,7 @@ Dentro de cada versão, sai primeiro o que está mais para o fim desta lista:
 
 | O quê | Para qual versão |
 |---|---|
-| Deixar as campanhas rodando, de preferência no cabo | 0.6.0 |
+| Deixar as campanhas rodando, com o cabo ligado sempre que der | 0.6.0 |
 | Medir na casa de alguém com outra operadora | 0.8.0 |
 | Conta no Partner Center, da Microsoft | 0.9.0 |
 | Decidir sobre o certificado que assina o instalador, que costuma ser pago | 0.9.0 |
@@ -282,7 +295,6 @@ O que era das versões 1.x e veio para antes está no [caminho até a 0.9.0](#o-
 Fora das versões, sem data:
 
 - Debian oficial; PPA para Ubuntu 26.04; Flathub.
-- PDF nativo.
 - macOS.
 - Troca automática de rede Wi-Fi nas comparações A/B (via NetworkManager no Linux).
 - Mais provedores de velocidade (LibreSpeed com servidor próprio, Ookla).

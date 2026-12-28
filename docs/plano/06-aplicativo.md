@@ -186,7 +186,7 @@ Modelos:
 - **Comparação:** dois a quatro cenários lado a lado com a conclusão.
 - **Resumo do período:** como foi a conexão no mês.
 
-Saída em HTML autocontido (um arquivo só, com gráficos embutidos), que abre em qualquer navegador e pode ser impresso em PDF. Gerar PDF nativo fica para depois da 1.0.
+Saída em HTML autocontido (um arquivo só, com gráficos embutidos), que abre em qualquer navegador e pode ser impresso em PDF. Na 0.7.0, o app gera o PDF sozinho ([12.14](12-analise-e-graficos.md#1214-levar-para-fora)).
 
 ### Configurações
 
@@ -224,6 +224,8 @@ Números no formato do idioma (486,2 Mbps em português), horários relativos qu
 
 Antes de implementar as telas, vale fazer um protótipo visual das três principais (Início, Medindo, Comparar) para fechar a identidade.
 
+O que ainda falta de movimento, conforto e personalização está no [capítulo 13](13-conforto-e-beleza.md).
+
 ## 6.7 Acessibilidade
 
 - Tudo alcançável pelo teclado, com foco visível.
@@ -245,9 +247,9 @@ Português do Brasil (padrão) e inglês desde a 1.0. Os textos ficam num catál
 | Loja do sistema | metadados AppStream: o app aparece no GNOME Software, KDE Discover e COSMIC Store com descrição e capturas | página na Microsoft Store |
 | Notificações | D-Bus (`org.freedesktop.Notifications`) | notificações do Windows |
 | Instância única | abrir o app de novo traz a janela existente para frente | idem |
+| Agendamento | timers do systemd do usuário | Agendador de Tarefas |
 
 A instância única usa um socket TCP local (`gui/single_instance.py`) em vez do `QLocalServer`: o módulo de rede do Qt fica fora do pacote, porque depende do Kerberos, que não existe em todas as distribuições.
-| Agendamento | timers do systemd do usuário | Agendador de Tarefas |
 
 ## 6.10 Linha de comando
 

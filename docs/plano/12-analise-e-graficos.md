@@ -12,6 +12,7 @@ Três exigências valem para tudo aqui, nesta ordem:
 
 | Pergunta | Onde |
 |---|---|
+| E se eu olhar só o que foi medido no cabo? | [Meio de conexão](#meio-de-conexão-cabo-ou-wi-fi), sempre à vista |
 | Qual das duas operadoras é melhor, e em quê? | [Diferença em todas as métricas](#127-galeria-de-gráficos), [placar](#1211-placar-da-operadora) |
 | Em que horário cada uma piora? | Curva do dia, semana em calor |
 | Qual cai mais, e por quanto tempo? | Linha de quedas |
@@ -27,6 +28,8 @@ O que a versão 0.5.0 tem, conferido no código e medido em dezembro de 2026:
 
 - A tela Comparar aceita **dois lados** e tem **dois gráficos** (download e ping), sem filtro de período nem de horário.
 - O Início desenha só o **download dos últimos 7 dias** e a semana hora a hora.
+- Ao comparar cenários, cada conexão já vira um lado ("Operadora A · Cabo"), então cabo e Wi-Fi não se misturam. Ao comparar **cômodos, computadores ou redes, eles se misturam** numa mediana só, sem aviso.
+- Filtrar pelo meio só é possível no Histórico, dentro de **Mais filtros**, e um tipo exato por vez ("Wi-Fi 6E (6 GHz)"). Não há "qualquer Wi-Fi", e a tabela não diz se cada medição foi por cabo ou Wi-Fi.
 - O app calcula e não mostra em nenhuma tela: IPv4 × IPv6, latência baixando e enviando em separado e o p90 da velocidade.
 - Os gráficos não têm zoom, não se ligam uns aos outros e não podem ser salvos como imagem.
 - **Tudo é lido e calculado no mesmo processo que desenha a tela.** Com 1.500 medições (um mês, uma a cada 30 minutos), a primeira abertura para por 1,25 s. Com 6.000 (quatro meses), por 5 s, e cada atualização da tela leva 0,9 s.
@@ -64,16 +67,38 @@ Os filtros ficam numa barra no topo e valem para o painel inteiro. Cada filtro a
 | **Quando** | últimas 24 h, 7, 30 e 90 dias, este mês, mês passado, tudo, intervalo livre; faixa de horas; dias da semana; dia útil, fim de semana ou feriado; antes ou depois de um evento |
 | **Quem** | cenário, operadora, plano contratado, tecnologia (fibra, cabo, rádio…), campanha |
 | **Onde** | lugar, cômodo, ponto do mapa |
-| **Por onde** | cabo ou Wi-Fi, padrão, banda, canal, faixa de sinal, roteador, rede |
+| **Por onde** | [meio de conexão](#meio-de-conexão-cabo-ou-wi-fi) (cabo, Wi-Fi, celular), padrão, banda, canal, faixa de sinal, velocidade da porta ou negociada, roteador, rede |
 | **Com o quê** | computador, placa de rede, sistema, tomada ou bateria, com ou sem VPN |
 | **Como** | perfil do teste, teste de velocidade (Cloudflare ou M-Lab), manual ou agendada, versão da metodologia |
 | **Qualidade** | só medições limpas; com ou sem uma observação ("processador no limite", "outro programa usando a rede"); completas ou parciais |
 | **Valor** | faixa de qualquer métrica ("só com download abaixo de 100 Mbps") |
-| **Texto** | título, notas e nome |
+| **Texto** | título, notas, nome e [etiquetas](13-conforto-e-beleza.md#134-organizar) |
 
 - Vários valores do mesmo filtro somam ("sala **ou** quarto"); filtros diferentes se cruzam ("quarto **e** 5 GHz"). Qualquer um pode ser invertido ("todos **menos** o quarto").
 - **Selecionar no gráfico também filtra:** arrastar sobre um trecho do tempo ou clicar numa barra oferece "ver só isto" e "tirar isto".
 - Filtros podem ser salvos com um nome e usados no Histórico, na análise, no relatório e na linha de comando.
+
+### Meio de conexão: cabo ou Wi-Fi
+
+É o filtro que mais muda a conclusão, porque o Wi-Fi põe o seu próprio limite e a sua própria variação em cima do que a operadora entrega. Por isso ele não fica escondido em **+ filtro**: é um seletor fixo no topo, igual em todas as telas de dados.
+
+```text
+  Conexão   [ Tudo ]  [■ Só cabo · 156]  [ Só Wi-Fi · 324 ]  [ Wi-Fi: 5 GHz ▾ ]
+```
+
+- **Vale em toda parte:** Início, Histórico, análise, placar, relatório, imagem salva e linha de comando (`--connection cabo`). O app lembra da escolha de cada cenário.
+- **Dois níveis:** cabo ou Wi-Fi com um clique; padrão, banda e canal para quem quiser detalhar.
+- **O app sugere o cabo** no painel Operadora × operadora quando os dois lados têm pelo menos 5 dias medidos por ele, e explica o motivo.
+- **Nunca mistura calado.** Se um lado foi medido no cabo e o outro no Wi-Fi, um aviso aparece antes da conclusão, com o botão **Usar só cabo**.
+- **Diz o que falta.** "Você tem 324 medições por Wi-Fi e nenhuma por cabo. Ligue o cabo: as próximas da campanha já contam." Com o cabo e o Wi-Fi ligados juntos, a campanha pode medir pelos dois, com a opção **Medir por todas**, que já existe.
+
+Quem só tem Wi-Fi também precisa de uma resposta. Para esses casos:
+
+- **O que ainda vale.** O app separa as métricas em "vale também no Wi-Fi" (quedas da operadora, DNS, rota, a diferença entre horários) e "o Wi-Fi interfere" (velocidade, jitter, perda, microcortes), e marca as segundas no gráfico.
+- **Latência sem a casa.** Uma métrica nova desconta, em cada medição, o tempo até o roteador. É uma aproximação, e o app diz isso.
+- **Quem era o limite.** Cada teste de velocidade ganha uma marca: "o limite provável foi o Wi-Fi", quando o resultado encosta no que aquele sinal costuma entregar. Dá para filtrar por ela.
+
+O cabo também tem limite. Uma porta de 1 Gbps entrega no máximo cerca de 940 Mbps de dados, e uma porta ou cabo que negociou 100 Mbps não passa de 94. O app mostra esse **teto da porta** no gráfico e não cobra da operadora o que a porta não deixa passar: num plano de 1.000 Mbps, 940 já é o máximo possível de medir.
 
 ### Igualar condições
 
@@ -82,7 +107,7 @@ Um botão próprio, porque é o que torna a comparação justa. Ele deixa nos do
 - só os horários em que os dois lados têm medições, com o mesmo peso para cada hora;
 - os mesmos dias da semana;
 - a mesma faixa de sinal, quando for Wi-Fi;
-- o mesmo teste de velocidade, o mesmo tipo de conexão e o mesmo computador.
+- o mesmo meio de conexão (cabo com cabo), o mesmo teste de velocidade e o mesmo computador.
 
 ## 12.5 Métricas
 
@@ -93,11 +118,11 @@ Todas ficam num catálogo único, com nome, unidade, sentido (maior ou menor é 
 | **Velocidade** | download, upload, % do plano, p10 e p90, **pior segundo**, **constância** (p10 ÷ mediana dentro do teste), uma conexão × várias |
 | **Resposta** | latência, p95, jitter, latência baixando, latência enviando, bufferbloat, IPv4 e IPv6 |
 | **Falhas** | perda, maior sequência perdida, **microcortes**, quedas por semana, tempo fora do ar, disponibilidade, tempo para voltar |
-| **Trechos** | até o roteador, dentro da operadora, da operadora ao destino |
+| **Trechos** | até o roteador, dentro da operadora, da operadora ao destino, **latência sem a casa** |
 | **Destinos** | jogos, São Paulo, EUA, Europa, **cada serviço** (vídeo, redes sociais, mensagens, lojas de jogos) |
 | **DNS e sites** | DNS em uso, DNS público, sites menos visitados, abrir uma página |
 | **Uso** | nota de chamada, veredicto de cada uso |
-| **Wi-Fi e cabo** | sinal, **ruído**, **ocupação do canal**, redes no canal, velocidade negociada, **aproveitamento** (velocidade real ÷ negociada), reenvios, erros do cabo |
+| **Wi-Fi e cabo** | sinal, **ruído**, **ocupação do canal**, redes no canal, velocidade negociada, **aproveitamento** (velocidade real ÷ negociada), **teto da porta**, **quem era o limite**, reenvios, erros do cabo |
 | **Custo** | **R$ por Mbps entregue** no horário de pico |
 
 Em negrito, o que é novo. O pior segundo, a constância e o aproveitamento saem de dados que as medições já guardam, então valem também para as antigas.
@@ -175,7 +200,7 @@ Um eixo cortado (que não começa do zero) aparece marcado no próprio gráfico,
 5. **O número de medições está sempre à vista,** e grupos com poucos dados ficam apagados.
 6. **Muitas perguntas, mais cuidado.** Quem olha 20 métricas acha uma "diferente" por acaso. A tela de diferenças ajusta a margem pelo número de métricas mostradas e diz isso.
 7. **Filtrar deixa rastro.** O gráfico, a imagem e o relatório dizem quais filtros estavam ligados e quantas medições ficaram de fora.
-8. **Cada testador por si.** Velocidades da Cloudflare e do M-Lab não se misturam numa mediana.
+8. **Cada testador e cada meio por si.** Velocidades da Cloudflare e do M-Lab não se misturam numa mediana, e cabo e Wi-Fi só se misturam se a pessoa pedir.
 9. **Correlação não é causa,** e a tela de dispersão diz isso.
 10. **O mesmo dado dá sempre o mesmo resultado:** o sorteio usa semente fixa.
 
@@ -227,7 +252,8 @@ A estatística continua em Python puro ([ADR 0011](../adr/0011-estatistica-sem-n
 ```text
   Análise        [Operadora × operadora ▾]           [Salvar]  [Exportar]  [Ajustar]
 
-  Últimos 30 dias ×   Cabo ×   Só medições limpas ×   [+ filtro]     312 de 480 medições
+  Conexão  [ Tudo ] [■ Só cabo ] [ Só Wi-Fi ]
+  Últimos 30 dias ×   Só medições limpas ×   [+ filtro]              312 de 480 medições
   ■ Operadora A (156)   ■ Operadora B (156)   [+ lado]          [✓ Igualar condições]
 
   ╭─ Em resumo ─────────────────────────────────────────────────────────────────────╮
@@ -243,13 +269,14 @@ A estatística continua em Python puro ([ADR 0011](../adr/0011-estatistica-sem-n
 ```
 
 - **Primeiro a conclusão em palavras,** depois o gráfico que a sustenta, depois o resto.
-- **Dois níveis.** Quem abre pela primeira vez vê um painel pronto e três escolhas: período, lados e painel. **Ajustar** e **+ filtro** abrem o resto.
+- **Dois níveis.** Quem abre pela primeira vez vê um painel pronto e quatro escolhas: painel, período, lados e meio de conexão. **Ajustar** e **+ filtro** abrem o resto.
 - **Pouca tinta:** eixos discretos, nomes escritos ao lado das linhas, nenhuma moldura sem função.
 - **Vazio que ajuda:** sem dados, o gráfico diz o que medir para ele aparecer, com o botão para isso.
 - Tema claro e escuro, português e inglês, janela mínima de 980 × 640 e leitor de tela, com os mesmos testes das outras telas.
 
 ## 12.14 Levar para fora
 
+- **PDF** do painel ou do relatório, feito pelo próprio app, sem passar pelo navegador.
 - **Imagem** (PNG e SVG) de um gráfico ou do painel, clara ou escura, com título, legenda, filtros e número de medições na própria imagem.
 - **Dados** exatamente do que está na tela, em CSV ou JSON, por medição ou já resumidos.
 - **Copiar** o gráfico ou a tabela para colar num documento.
@@ -262,6 +289,7 @@ A estatística continua em Python puro ([ADR 0011](../adr/0011-estatistica-sem-n
 - **Operadoras idênticas simuladas:** a comparação aponta diferença em no máximo 7% dos casos, com 5 e com 48 medições por dia, e com dias que variam pouco e muito.
 - **Diferenças conhecidas simuladas:** com duas semanas de dados, uma diferença do dobro do que dá para notar é achada em pelo menos 80% dos casos.
 - **Mesmos números em toda parte:** app, relatório e linha de comando são comparados num teste.
+- **Cabo e Wi-Fi separados:** com "Só cabo" ligado, nenhuma medição por Wi-Fi entra em número, gráfico, placar, imagem ou relatório.
 - **Filtros conferidos por força bruta:** combinações sorteadas de filtros dão o mesmo resultado que uma conta simples feita à parte.
 - **Imagens de referência** de cada gráfico nos dois temas, com dados vazios, um ponto, lacunas e um ano inteiro.
 - **Metas de velocidade** ([12.12](#1212-fluidez)) na CI.
