@@ -204,6 +204,8 @@ class Run:
     """Where in the floor plan, in meters."""
     plan_id: str | None = None
     """The floor plan the spot is on: drawn again, or moved to another home, it is no longer it."""
+    floor: str | None = None
+    """Which floor of it; none said is the first."""
     ignored: bool = False
     """Kept and shown, but out of every average, verdict and comparison."""
     tags: tuple[str, ...] = ()
@@ -221,6 +223,8 @@ class Run:
             raise ValueError("the spot is not a place")
         if (self.spot is None) != (self.plan_id is None):
             raise ValueError("a spot is on a plan")
+        if self.floor is not None and self.spot is None:
+            raise ValueError("a floor is of a spot")
         if isinstance(self.context, dict):
             # It is stored as JSON: fail here, not deep inside the database layer.
             json.dumps(self.context)

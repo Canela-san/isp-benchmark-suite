@@ -488,6 +488,63 @@ def stylesheet(t: Tokens) -> str:
     QToolButton[role="dots"]::menu-indicator {{ image: none; }}
     QFrame[role="hero"] QToolButton[role="dots"]:hover {{ background: {t.sidebar_hover}; }}
     QFrame[role="hero"] QToolButton[role="dots"]:focus {{ border-color: {t.sidebar_text}; }}
+    /* the plan and the map */
+    QFrame#planBar {{ background: {t.surface}; border: none; border-bottom: 1px solid {t.border}; }}
+    QFrame#planStatus {{ background: {t.surface}; border: none; border-top: 1px solid {t.border}; }}
+    QFrame#toolStrip {{ background: {t.surface}; border: none;
+        border-right: 1px solid {t.border}; }}
+    QFrame#toolStrip QToolButton {{ border: none; padding: 0; background: transparent; }}
+    QFrame#toolStrip QToolButton:hover {{ background: {t.surface_alt}; }}
+    QFrame#toolStrip QToolButton:focus {{ border: 2px solid {t.text}; padding: 0; }}
+    QFrame#toolStrip QToolButton:checked {{ background: {t.accent}; }}
+    QScrollArea#planPanel {{ background: {t.surface}; border: none;
+        border-left: 1px solid {t.border}; }}
+    QWidget#planPanelBody {{ background: {t.surface}; }}
+    QFrame#planNotice {{ background: {t.selection}; border: none; }}
+    QFrame[role="standing"] {{ background: {t.surface_alt}; border: none; border-radius: 14px; }}
+    QToolButton[role="homeName"] {{
+        background: transparent; border: 2px solid transparent; border-radius: 9px;
+        padding: 4px 6px; font-size: 17px; font-weight: 700; color: {t.text}; text-align: left;
+    }}
+    QToolButton[role="homeName"]:hover {{ background: {t.surface_alt}; }}
+    QToolButton[role="homeName"]:focus {{ border-color: {t.text}; }}
+    QToolButton[role="floorTab"], QToolButton[role="toggle"] {{
+        background: transparent; border: 2px solid transparent; border-radius: 9px;
+        padding: 4px 10px; font-weight: 600; color: {t.text_muted};
+    }}
+    QToolButton[role="floorTab"]:hover, QToolButton[role="toggle"]:hover {{
+        background: {t.surface_alt}; color: {t.text};
+    }}
+    QToolButton[role="floorTab"]:focus, QToolButton[role="toggle"]:focus {{
+        border-color: {t.text};
+    }}
+    QToolButton[role="floorTab"]:checked, QToolButton[role="toggle"]:checked {{
+        background: {t.selection}; color: {t.text};
+    }}
+    QToolButton[role="square"] {{
+        background: transparent; border: 2px solid transparent; border-radius: 9px; padding: 5px;
+    }}
+    QToolButton[role="square"]:hover {{ background: {t.surface_alt}; }}
+    QToolButton[role="square"]:focus {{ border-color: {t.text}; }}
+    QToolButton[role="square"]:checked {{ background: {t.accent}; }}
+    QToolButton[role="piece"] {{
+        background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px;
+    }}
+    QToolButton[role="piece"]:hover {{ background: {t.surface_alt}; }}
+    QToolButton[role="piece"]:focus {{ border: 2px solid {t.text}; }}
+    QToolButton[role="piece"]:checked {{ background: {t.accent}; border-color: {t.accent}; }}
+    QToolButton[role="bare"] {{
+        background: transparent; border: 2px solid transparent; border-radius: 8px;
+    }}
+    QToolButton[role="bare"]:hover {{ background: {t.surface_alt}; }}
+    QToolButton[role="bare"]:focus {{ border-color: {t.text}; }}
+    QFrame[role="entry"] {{
+        background: {t.surface}; border: 1px solid {t.outline}; border-radius: 12px;
+    }}
+    QFrame[role="entry"] QLineEdit {{ font-weight: 600; }}
+    QLineEdit[strong="true"] {{ font-size: 19px; font-weight: 700; }}
+    QLineEdit[wrong="true"], QLineEdit[wrong="true"]:focus {{ border: 2px solid {t.error};
+        padding: 6px 9px; }}
     QToolButton[role="help"] {{
         background: transparent;
         border: none;

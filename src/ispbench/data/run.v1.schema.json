@@ -133,6 +133,13 @@
           "maxItems": 2,
           "description": "Meters to the right and down from the corner of the floor plan."
         },
+        "floor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The floor of the plan the spot is on; null for the first one."
+        },
         "ignored": {
           "type": "boolean"
         },

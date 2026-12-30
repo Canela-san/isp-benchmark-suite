@@ -153,6 +153,7 @@ class Runner:
         campaign_id: str | None = None,
         room: str | None = None,
         spot: tuple[float, float] | None = None,
+        floor: str | None = None,
         no_speed: str | None = None,
         local_tz: str | None = None,
         sink: EventSink | None = None,
@@ -166,6 +167,7 @@ class Runner:
         self.campaign_id = campaign_id
         self.room = room
         self.spot = spot
+        self.floor = floor
         self.local_tz = local_tz or local_zone_name()
         self.sink = sink
         self.run_id = new_id()
@@ -1049,6 +1051,7 @@ class Runner:
             room=self.room,
             spot=self.spot if self.scenario.plan_id else None,
             plan_id=self.scenario.plan_id if self.spot else None,
+            floor=self.floor if self.spot and self.scenario.plan_id else None,
             flags=tuple(sorted(self._flags)),
             context=context,
         )

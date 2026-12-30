@@ -20,10 +20,12 @@ from ispbench.netinfo import NetContext, is_vpn_name
 from ispbench.netinfo.radio import Radio, parse_station, with_survey
 from ispbench.netinfo.wifi import (
     Around,
+    Heard,
     WifiInfo,
     crowding,
     merge_iw_info,
     parse_iw_link,
+    parse_nmcli_heard,
     parse_nmcli_list,
     parse_power_save,
 )
@@ -240,6 +242,11 @@ def wifi_info(name: str) -> WifiInfo | None:
     return wifi
 
 
+def wifi_now_linux(name: str) -> WifiInfo | None:
+    text = _run("iw", "dev", name, "link")
+    return None if text is None else parse_iw_link(text)
+
+
 def radio_linux(name: str) -> Radio | None:
     station = _run("iw", "dev", name, "station", "dump")
     if not station:
@@ -264,6 +271,14 @@ def look_around_linux(name: str, wifi: WifiInfo) -> Around | None:
         return None
     others = [(freq, signal) for used, freq, signal in parse_nmcli_list(text) if not used]
     return crowding(others, wifi.freq_mhz, wifi.width_mhz)
+
+
+def heard_linux(name: str, *, scan: bool) -> list[Heard] | None:
+    text = _run(
+        "nmcli", "-t", "-f", "IN-USE,SSID-HEX,BSSID,FREQ,SIGNAL", "dev", "wifi", "list", "ifname",
+        name, "--rescan", "yes" if scan else "no", timeout=15.0,
+    )  # fmt: skip
+    return None if text is None else parse_nmcli_heard(text)
 
 
 def collect_linux(os_name: str) -> NetContext:

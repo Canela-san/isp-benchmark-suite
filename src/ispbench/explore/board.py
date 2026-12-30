@@ -37,6 +37,7 @@ class Chart(StrEnum):
     WITHIN = "within"
     CALENDAR = "calendar"
     USES = "uses"
+    HOME = "home"
 
 
 CHARTS: dict[Chart, tuple[str, str]] = {
@@ -55,6 +56,7 @@ CHARTS: dict[Chart, tuple[str, str]] = {
     Chart.WITHIN: (N_("Dentro do teste"), N_("A velocidade se mantém?")),
     Chart.CALENDAR: (N_("Calendário"), N_("Que dias foram ruins?")),
     Chart.USES: (N_("Para que cada um serve"), N_("Dá para jogar, trabalhar e ver filmes?")),
+    Chart.HOME: (N_("Mapa da casa"), N_("Em que lugar da casa é bom?")),
 }
 """The name of each chart and the question it answers."""
 WITHOUT_METRIC = frozenset(

@@ -1,374 +1,447 @@
-"""Mapa: the plan of the home, drawn by hand, and on it where the internet is good. The person
-walks with the computer, clicks where it is, and measures there (docs/plano/06-aplicativo.md)."""
+"""Mapa: the plan of the home and, on it, where the internet is good. The same sheet is drawn and
+read: ``Planta`` to draw it, ``Mapa`` to walk with the computer and measure (docs/plano/14)."""
 
 from __future__ import annotations
 
-import time
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from functools import partial
-from typing import Any
+from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths, Qt, QTimer, Signal
+from PySide6.QtCore import QMimeData, QPoint, QPointF, QStandardPaths, Qt, Signal
+from PySide6.QtGui import QAction, QDragEnterEvent, QDropEvent, QGuiApplication, QImage
 from PySide6.QtWidgets import (
     QBoxLayout,
-    QButtonGroup,
     QFileDialog,
+    QHBoxLayout,
     QMenu,
-    QProgressBar,
-    QToolButton,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from ispbench import homemap, textfmt
+from ispbench import events, homemap, textfmt, whatif
 from ispbench.analysis.heatmap import Ground, heat
+from ispbench.analysis.router import RouterModel
 from ispbench.domain import FloorPlan, Medium, Profile, Scenario, new_id
-from ispbench.domain.clock import utc_now
-from ispbench.domain.floorplan import Point
+from ispbench.domain.backdrop import Backdrop, Placing
+from ispbench.domain.clock import parse_utc, utc_now
+from ispbench.domain.floorplan import MAX_NAME, Point
 from ispbench.environment import signal_word
-from ispbench.gui import dialogs, icons, library
+from ispbench.gui import desktop, dialogs, library
 from ispbench.gui.context import AppContext
-from ispbench.gui.measure import MeasureProcess, failure_text, run_arguments
-from ispbench.gui.plan_canvas import HeatLegend, PlanCanvas, Spot, Tool
-from ispbench.gui.rooms import ask_room
-from ispbench.gui.widgets import (
-    Card,
-    Combo,
-    Page,
-    button,
-    clear_layout,
-    column,
-    empty_state,
-    label,
-    link,
-    more,
-    row,
+from ispbench.gui.measure import run_arguments
+from ispbench.gui.plan import colors, names, output, picture
+from ispbench.gui.plan import showing as shows
+from ispbench.gui.plan.air_view import AirDialog
+from ispbench.gui.plan.bars import NoticeBar, StatusBar, ToolStrip, TopBar
+from ispbench.gui.plan.canvas import MapLayer, Pin, PlanCanvas
+from ispbench.gui.plan.colorist import Colorist, Painted, Question, paint
+from ispbench.gui.plan.draft import CLIP, Draft
+from ispbench.gui.plan.drawing import heat_picture
+from ispbench.gui.plan.map_panel import HeatLegend, MapPanel, Standing, fill_legend
+from ispbench.gui.plan.panel import PlanPanel
+from ispbench.gui.plan.popups import BackdropPopup, ShowPopup
+from ispbench.gui.plan.reading import Read, read_painted
+from ispbench.gui.plan.spot_run import SpotRun
+from ispbench.gui.plan.tools import all_tools
+from ispbench.gui.plan.view import View
+from ispbench.gui.plan.walls_table import WallsDialog
+from ispbench.gui.theme import LIGHT
+from ispbench.gui.widgets import Card, Page, button, column, empty_state, label, link
+from ispbench.gui.widgets import row as in_row
+from ispbench.homemap import METRICS, Grounds, Place, Suggestion, metric_of
+from ispbench.i18n import tr, trn
+from ispbench.services import (
+    Connection,
+    Measured,
+    connections,
+    known_rooms,
+    measured,
+    room_as_place,
 )
-from ispbench.homemap import METRICS, MapMetric, Place
-from ispbench.i18n import N_, tr, trn
-from ispbench.services import Measured, connections, known_rooms, measured, room_as_place
 
-PERIODS = (
-    (1, N_("Últimas 24 horas")),
-    (7, N_("Últimos 7 dias")),
-    (30, N_("Últimos 30 dias")),
-    (None, N_("Qualquer data")),
-)
 SIDE_BY_SIDE = 760
-TOOLS = (
-    (Tool.ROOM, "vector-square", N_("Cômodo"),
-     N_("Arraste de um canto ao outro do cômodo e dê o nome dele. É o jeito mais rápido.")),
-    (Tool.WALL, "pen-line", N_("Parede"),
-     N_("Rabisque as paredes de uma vez só: o app endireita os riscos e fecha os cantos.")),
-    (Tool.DOOR, "door-open", N_("Porta"), N_("Clique na parede, no lugar da porta.")),
-    (Tool.ROUTER, "router", N_("Roteador"), N_("Clique onde o roteador fica.")),
-    (Tool.NAME, "type", N_("Nome"), N_("Clique dentro de um cômodo para dizer o nome dele.")),
-    (Tool.ERASE, "eraser", N_("Apagar"), N_("Clique no que quer tirar.")),
-)  # fmt: skip
+MOST_IN_MENU = 6
 
 
-class MapPage(Page):
+class MapPage(QWidget):
     open_run = Signal(str)
     create_scenario = Signal()
     over = Signal()
     """A measurement made here ended."""
+    spread = Signal(bool)
+    """The drawing wants the room of the side menu."""
 
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
         self.ctx = ctx
         self.editing = False
         self.scenario: Scenario | None = None
-        self.plan: FloorPlan | None = None
-        self.ground: Ground | None = None
+        self.draft: Draft | None = None
         self.found: list[Place] = []
         self.missing: dict[str, int] = {}
-        self.shown: MapMetric = METRICS[0]
         self.closed = False
+        self.walk: list[tuple[str, Suggestion]] | None = None
+        """The floors and the places still to measure on the guided walk."""
+        self.walked = 0
+        self.quiet = False
+        """The words are hidden for now, with the key L."""
+        self.against = ""
+        self.router_at: Point | None = None
+        """``time`` or ``connection`` while two maps are compared."""
+        self.since = ""
+        """When the "after" begins."""
+        self.other_connection = ""
+        self.change = False
+        self._before: tuple[Place, ...] | None = None
+        self._sides = ("", "")
+        self._nodes: dict[str, int] = {}
+        self._node_names: list[str] = []
         self._connection: str | None = None
-        self._started = 0.0
-        self._planned = 20.0
-        self._live = ""
         self._note = ""
-        self.process = MeasureProcess()
-        self.process.progress.connect(self._event)
-        self.process.ended.connect(self._ended)
-        self._clock = QTimer(self)
-        self._clock.setInterval(200)
-        self._clock.timeout.connect(self._tick)
+        self._stored: FloorPlan | None = None
+        self._views: dict[tuple[str, str, bool], View] = {}
+        self._backdrops: dict[str, tuple[QImage, Placing]] = {}
+        self._backdrops_of: str | None = None
+        self.measuring = SpotRun(self)
+        self.measuring.said.connect(self._progress)
+        self.measuring.ended.connect(self._ended)
+        self.colorist = Colorist(self)
+        self.colorist.painted.connect(self._painted)
         ctx.connected.changed.connect(self._say)
         self._build()
 
     @property
     def running(self) -> bool:
-        return self.process.running
+        return self.measuring.running
+
+    @property
+    def plan(self) -> FloorPlan | None:
+        return self.draft.plan if self.draft is not None else None
 
     # --- layout ---------------------------------------------------------------------------------
 
     def _build(self) -> None:
         t = self.ctx.tokens
-        self.edit_button = button(
-            tr("Editar a planta"), icon_name="pencil", tokens=t, on_click=partial(self.edit, True)
-        )
-        self.done_button = button(
-            tr("Pronto"), "primary", icon_name="check", tokens=t, on_click=partial(self.edit, False)
-        )
+        self.stack = QStackedWidget()
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(self.stack)
+        self.welcome = Page()
+        self.stack.addWidget(self.welcome)
+
+        self.board = QWidget()
+        self.stack.addWidget(self.board)
         self.menu = QMenu()
         self.menu.aboutToShow.connect(self._fill_menu)
-        self.more = more(self.menu, tr("Mais ações para o mapa"), t)
-        self.title = label("", "h2")
-        self.subtitle = label("", "muted")
-        top = row(self.edit_button, self.more, self.done_button)
-        top.insertLayout(0, column(self.title, self.subtitle, spacing=4), 1)
-        for each in (self.edit_button, self.more, self.done_button):
-            top.setAlignment(each, Qt.AlignmentFlag.AlignBottom)
-        self.add(top)
-
-        self.welcome = QWidget()
-        self._welcome = QVBoxLayout(self.welcome)
-        self._welcome.setContentsMargins(0, 0, 0, 0)
-        self.add(self.welcome)
-        self.toolbar = self._tool_line()
-        self.add(self.toolbar)
-        self.bar = self._measure_bar()
-        self.add(self.bar)
-
-        self.board = Card(margins=(14, 14, 14, 14))
-        self.filters = self._filter_line()
-        self.board.add(self.filters)
+        self.top = TopBar(t, self.menu)
+        self.notice = NoticeBar(t)
+        self.strip = ToolStrip(t)
         self.canvas = PlanCanvas(t)
-        self.canvas.ask_name = self._ask_name
-        self.canvas.edited.connect(self._edited)
-        self.canvas.placed.connect(self._placed)
-        self.canvas.confirmed.connect(self._confirmed)
-        self.board.add(self.canvas, 1)
-        self.left_out = label("", "small")
-        self.board.add(self.left_out)
-        self.add(self.board, 1)
-        self.body.addStretch(0)
+        self.canvas.known_rooms = self._known_rooms
+        self.canvas.tools = {
+            **all_tools(self.canvas),
+            "picture": picture.PictureTool(self.canvas, self._place_backdrop),
+            "scale": picture.ScaleTool(self.canvas, self._scaled_backdrop),
+            "corners": picture.CornersTool(self.canvas, self._straighten),
+        }
+        self.canvas.use("select")
+        self.properties = PlanPanel(t)
+        self.side = MapPanel(t)
+        self.status = StatusBar(t)
+        middle = QHBoxLayout()
+        middle.setContentsMargins(0, 0, 0, 0)
+        middle.setSpacing(0)
+        sheet = QVBoxLayout()
+        sheet.setSpacing(0)
+        sheet.addWidget(self.notice)
+        sheet.addWidget(self.canvas, 1)
+        middle.addWidget(self.strip)
+        middle.addLayout(sheet, 1)
+        middle.addWidget(self.properties)
+        middle.addWidget(self.side)
+        whole = QVBoxLayout(self.board)
+        whole.setContentsMargins(0, 0, 0, 0)
+        whole.setSpacing(0)
+        whole.addWidget(self.top)
+        whole.addLayout(middle, 1)
+        whole.addWidget(self.status)
+        self.setAcceptDrops(True)
+        self._connect()
+        self._use_settings()
 
-    def _tool_line(self) -> QWidget:
-        holder = QWidget()
-        layout = QVBoxLayout(holder)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
-        self.tool_group = QButtonGroup(self)
-        self.tools: dict[Tool, QToolButton] = {}
-        for tool, icon_name, name, _ in TOOLS:
-            each = self._tool_button(icon_name, tr(name))
-            each.setCheckable(True)
-            each.clicked.connect(partial(self._use, tool))
-            self.tool_group.addButton(each)
-            self.tools[tool] = each
-        self.undo = self._tool_button("undo-2", tr("Desfazer"), words=False)
-        self.undo.setShortcut("Ctrl+Z")
-        self.redo = self._tool_button("redo-2", tr("Refazer"), words=False)
-        self.redo.setShortcut("Ctrl+Shift+Z")
-        line = row(*self.tools.values(), self.undo, self.redo, None, spacing=8)
-        layout.addLayout(line)
+    def _connect(self) -> None:
+        canvas, top, status, side = self.canvas, self.top, self.status, self.side
+        top.renamed.connect(self._rename_home)
+        top.floor_wanted.connect(self.show_floor)
+        top.floor_added.connect(self._add_floor)
+        top.floor_menu.connect(self._floor_menu)
+        top.mode_wanted.connect(self.edit)
+        top.show_wanted.connect(self._open_showing)
+        top.backdrop_wanted.connect(self._open_backdrop)
+        top.undo.connect(lambda: self.draft and self.draft.undo())
+        top.redo.connect(lambda: self.draft and self.draft.redo())
+        self.strip.wanted.connect(self.use)
+        canvas.tool_changed.connect(self._tool_changed)
+        canvas.hovered.connect(status.show_place)
+        canvas.viewed.connect(lambda: status.show_ratio(canvas.view.ratio))
+        canvas.left_out.connect(status.show_hidden)
+        canvas.offered.connect(self.notice.offer)
+        canvas.menu_asked.connect(self._context_menu)
+        canvas.words_toggled.connect(self._toggle_words)
+        canvas.placed.connect(self._placed)
+        canvas.confirmed.connect(self._confirmed)
+        canvas.pin_moved.connect(self._move_pin)
+        canvas.ghost_moved.connect(self._router_to)
+        status.step_wanted.connect(partial(self._key, "step"))
+        status.magnet_wanted.connect(partial(self._key, "magnet"))
+        status.square_wanted.connect(partial(self._key, "square"))
+        status.zoom_wanted.connect(canvas.zoom)
+        status.fit_wanted.connect(canvas.fit)
+        status.words_wanted.connect(partial(canvas.zoom, 1.5))
+        self.properties.asked_table.connect(self._walls_table)
+        side.measure.connect(self.measure)
+        side.cancel.connect(self._cancel)
+        side.see.connect(self._see_last)
+        side.care.connect(self._care)
+        side.walk.connect(self.guide)
+        side.skip.connect(self._skip)
+        side.changed.connect(self._load_map)
+        side.connection_changed.connect(self._connection_chosen)
+        side.compare.connect(self._compare)
+        side.change_mode.connect(self._show_change)
+        side.best_wanted.connect(self._best_router)
+        side.room_wanted.connect(self._go_to_room)
+        side.air_wanted.connect(self._open_air)
 
-        def arrange(room: int) -> None:
-            """Without room for the words, the pictures; the hint below says the name."""
-            words = sum(b.fontMetrics().horizontalAdvance(b.text()) + 62 for b in
-                        self.tools.values())  # fmt: skip
-            style = (
-                Qt.ToolButtonStyle.ToolButtonTextBesideIcon
-                if words + 100 <= room
-                else Qt.ToolButtonStyle.ToolButtonIconOnly
-            )
-            for each in self.tools.values():
-                each.setToolButtonStyle(style)
-
-        self.fit(line, arrange)
-        self.hint = label("", "muted")
-        layout.addWidget(self.hint)
-        self.undo.clicked.connect(lambda: self.canvas.undo())
-        self.redo.clicked.connect(lambda: self.canvas.redo())
-        return holder
-
-    def _tool_button(self, icon_name: str, name: str, *, words: bool = True) -> QToolButton:
-        t = self.ctx.tokens
-        each = QToolButton()
-        each.setProperty("role", "tool")
-        each.setIcon(icons.icon(icon_name, t.text, 18, active=t.accent_text))
-        each.setIconSize(icons.size(18))
-        each.setText(f" {name}")
-        each.setToolTip(name)
-        each.setAccessibleName(name)
-        each.setCursor(Qt.CursorShape.PointingHandCursor)
-        if words:
-            each.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        return each
-
-    def _measure_bar(self) -> Card:
-        """Where the computer is, and the button that measures there."""
-        t = self.ctx.tokens
-        card = Card(margins=(20, 14, 20, 14))
-        self.place_name = label("", "h3")
-        self.place_text = label("", "muted")
-        self.progress = QProgressBar()
-        self.progress.setRange(0, 1000)
-        self.progress.setAccessibleName(tr("Progresso da medição"))
-        words = QVBoxLayout()
-        words.setSpacing(4)
-        words.addWidget(self.place_name)
-        words.addWidget(self.place_text)
-        words.addWidget(self.progress)
-        self.see = link(tr("Abrir a última"), self._see_last)
-        self.drop = link(tr("Apagar"), self._drop)
-        self.drop.setAccessibleName(tr("Apagar as medições deste ponto"))
-        self.go = button(
-            tr("Medir aqui"), "primary", icon_name="map-pin", tokens=t, on_click=self.measure
-        )
-        self.cancel_button = button(tr("Cancelar"), on_click=self._cancel)
-        line = row(self.see, self.drop, self.go, self.cancel_button, spacing=16)
-        line.insertLayout(0, words, 1)
-        card.add(line)
-        return card
-
-    def _filter_line(self) -> QWidget:
-        holder = QWidget()
-        self.metric_combo = Combo()
-        self.metric_combo.setAccessibleName(tr("O que o mapa mostra"))
-        for metric in METRICS:
-            self.metric_combo.addItem(tr(metric.name), metric.id)
-        self.connection_combo = Combo()
-        self.connection_combo.setAccessibleName(tr("De qual conexão"))
-        self.period_combo = Combo()
-        self.period_combo.setAccessibleName(tr("De quando"))
-        for days, text in PERIODS:
-            self.period_combo.addItem(tr(text), days)
-        self.period_combo.setCurrentIndex(2)
-        self.legend = HeatLegend(self.ctx.tokens)
-        self.metric_combo.activated.connect(lambda _: self._show_metric())
-        self.connection_combo.activated.connect(self._connection_chosen)
-        self.period_combo.activated.connect(lambda _: self.refresh())
-        choices = row(self.metric_combo, self.connection_combo, self.period_combo, None, spacing=8)
-        line = row(choices, self.legend, spacing=16)
-        line.setStretch(0, 1)
-        line.setContentsMargins(0, 0, 0, 0)
-        holder.setLayout(line)
-        self.fold(line, inside=28)
-        return holder
+    def _use_settings(self) -> None:
+        settings = self.ctx.config
+        self.canvas.wheel, self.canvas.letters = settings.plan_wheel, settings.plan_letters
 
     # --- what it shows --------------------------------------------------------------------------
 
     def refresh(self) -> None:
         ctx = self.ctx
+        self._use_settings()
         scenario = ctx.active_scenario()
         if self.scenario is None or scenario is None or scenario.id != self.scenario.id:
-            self.editing = False
-            self._connection = None
-            self._note = ""
-            self.canvas.set_here(None)
+            self._other_home()
         self.scenario = scenario
-        self.plan = ctx.db.plans.get(scenario.plan_id) if scenario is not None else None
-        drawn = self.plan is not None and (self.editing or not self.plan.empty)
-        self.welcome.setVisible(not drawn)
-        self.toolbar.setVisible(drawn and self.editing)
-        self.done_button.setVisible(drawn and self.editing)
-        for part in (self.edit_button, self.more, self.bar, self.filters):
-            part.setVisible(drawn and not self.editing)
-        self.board.setVisible(drawn)
-        self.title.setText(tr("Planta da casa") if self.editing else tr("Mapa da casa"))
-        self.subtitle.setText(
-            tr("Um esboço basta. Cada quadrado entre os pontos tem 1 metro.")
-            if self.editing
-            else tr("Ande com o computador, clique onde está e meça. O app pinta o resto.")
-        )
-        self.left_out.hide()
-        if not drawn or self.plan is None or scenario is None:
+        plan = ctx.db.plans.get(scenario.plan_id) if scenario is not None else None
+        self._take(plan)
+        drawn = plan is not None and (self.editing or not plan.empty)
+        self.stack.setCurrentWidget(self.board if drawn else self.welcome)
+        self.spread.emit(drawn)
+        self.setFocusProxy(self.canvas if drawn else self.welcome)
+        if not drawn or self.draft is None:
             self._show_welcome()
             return
-        self.canvas.show_plan(self.plan, editing=self.editing)
-        if self.editing:
-            self._show_tools()
+        self.properties.setVisible(self.editing)
+        self.strip.setVisible(self.editing)
+        self.side.setVisible(not self.editing)
+        self.canvas.setAccessibleDescription("")
+        if self.canvas.editing != self.editing:
+            self.canvas.set_editing(self.editing)
+        self._apply_showing()
+        self._show_backdrop()
+        self._bars()
+        if not self.editing:
+            self._load_map()
+
+    def _other_home(self) -> None:
+        self.editing = False
+        self._connection = None
+        self._note = ""
+        self.walk = None
+        self.against = ""
+        self.canvas.set_here(None)
+        self.notice.hide()
+
+    def _take(self, plan: FloorPlan | None) -> None:
+        """The work in hand of this plan, or a new one when the plan was changed elsewhere."""
+        if plan is None:
+            self.draft = self._stored = None
+            self.canvas.set_draft(None)
+            self.properties.set_draft(None)
             return
-        items = measured(ctx.db, scenario_id=scenario.id, days=self.period_combo.currentData())
-        items = self._of_connection(items)
-        self.found, self.missing = homemap.places(self.plan, items)
-        spots = [p.at for p in self.found]
-        if self.ground is None or self.ground.plan != self.plan:
-            self.ground = Ground.of(self.plan, spots)
-        self._show_metric()
+        kept = self.ctx.plan_drafts.get(plan.id)
+        spots = self.ctx.db.runs.spots(plan.id)
+        if kept is None or replace(kept.plan, updated_at=plan.updated_at) != plan:
+            kept = Draft(plan)
+            settings = self.ctx.config
+            kept.keys.step = settings.plan_step
+            kept.keys.magnet, kept.keys.square = settings.plan_magnet, settings.plan_square
+            self.ctx.plan_drafts[plan.id] = kept
+        kept.spots = spots
+        self._stored = plan
+        if kept is not self.draft:
+            if self.draft is not None:
+                self.draft.changed.disconnect(self._edited)
+            self.draft = kept
+            kept.changed.connect(self._edited)
+            self.canvas.set_draft(kept)
+            self.properties.set_draft(kept)
+            self._look()
 
-    def _of_connection(self, items: list[Measured]) -> list[Measured]:
-        """The runs of one connection: the cable in the living room says nothing about the Wi-Fi
-        in the bedroom."""
-        found = connections([m for m in items if m.run.room is not None or m.run.spot is not None])
-        keys = [c.key for c in found]
-        if self._connection not in keys:
-            newest = max(found, key=lambda c: c.items[0].run.started_at, default=None)
-            self._connection = newest.key if newest is not None else None
-        self.connection_combo.clear()
-        for connection in found:
-            self.connection_combo.addItem(connection.name, connection.key)
-        self.connection_combo.setCurrentIndex(
-            max(0, self.connection_combo.findData(self._connection))
-        )
-        self.connection_combo.setVisible(len(found) > 1)
-        chosen = next((c for c in found if c.key == self._connection), None)
-        return list(chosen.items) if chosen is not None else []
+    def _bars(self) -> None:
+        draft = self.draft
+        if draft is None:
+            return
+        self.top.show_plan(draft.plan, draft.floor.id, editing=self.editing)
+        self.top.undo_button.setEnabled(bool(draft.past))
+        self.top.redo_button.setEnabled(bool(draft.future))
+        self.status.show_keys(draft.keys, editing=self.editing)
+        self.status.show_ratio(self.canvas.view.ratio)
+        self.status.show_hidden(self.canvas.hidden_words)
 
-    def _connection_chosen(self, _: int) -> None:
-        self._connection = str(self.connection_combo.currentData())
-        self.refresh()
+    # --- what appears on the drawing ------------------------------------------------------------
 
-    def _show_metric(self) -> None:
-        wanted = self.metric_combo.currentData()
-        self.shown = next(m for m in METRICS if m.id == wanted)
-        metric = self.shown
-        values = [v for p in self.found if (v := p.value(metric)) is not None]
-        scale = metric.scale(values)
-        spots = []
-        for place in self.found:
-            value = place.value(metric)
-            if value is None and not place.exact:
-                continue
-            spots.append(
-                Spot(place.at, value, metric.text(value), self._tip(place), exact=place.exact)
-            )
-        painted = None
-        if self.ground is not None:
-            painted = homemap.color(self.ground, self.found, metric)
-        self.canvas.show_map(spots, painted, lambda value: metric.share(value, scale))
-        self.legend.set_ends(
-            tr("pior: {value}").format(value=metric.end(scale[0])),
-            tr("melhor: {value}").format(value=metric.end(scale[1])),
-        )
-        self.legend.setVisible(bool(values))
-        summary = ", ".join(f"{p.room or tr('ponto')}: {metric.text(p.value(metric))}"
-                            for p in self.found)  # fmt: skip
-        self.canvas.setAccessibleDescription(f"{tr(metric.name)}. {summary}" if summary else "")
-        words = []
-        if self.found and not values:
-            words.append(tr("Nenhuma destas medições tem este número."))
-        if self.missing:
-            names = ", ".join(self.missing)
-            words.append(
-                tr("Medido, mas fora da planta: {rooms}. Dê estes nomes aos cômodos em Editar a "
-                   "planta.").format(rooms=names)
-            )  # fmt: skip
-        self.left_out.setText(" ".join(words))
-        self.left_out.setVisible(bool(words))
-        self._say()
+    @property
+    def showing(self) -> shows.Showing:
+        settings = self.ctx.config
+        text = settings.plan_show if self.editing else settings.map_show
+        return shows.read(text, plan=self.editing)
 
-    def _tip(self, place: Place) -> str:
-        count = trn("{n} medição", "{n} medições", len(place.items)).format(n=len(place.items))
-        lines = [f"{place.room or tr('Ponto')} · {count}"]
-        for metric in METRICS:
-            value = place.value(metric)
-            if value is not None:
-                lines.append(f"{tr(metric.name)}: {metric.text(value)}")
-        return "\n".join(lines)
+    def _apply_showing(self) -> None:
+        showing = self.showing
+        self.canvas.set_showing(showing.quiet if self.quiet else showing)
+
+    def _open_showing(self) -> None:
+        popup = ShowPopup(self, self.ctx.tokens, self.showing, plan=self.editing)
+        popup.changed.connect(self._set_showing)
+        popup.open_under(self.top.show_button)
+
+    def _set_showing(self, showing: shows.Showing) -> None:
+        self.quiet = False
+        name = "plan_show" if self.editing else "map_show"
+        self.ctx.save_config(self.ctx.config.with_(**{name: showing.text()}))
+        self._apply_showing()
+
+    def _toggle_words(self) -> None:
+        self.quiet = not self.quiet
+        self._apply_showing()
+
+    def _key(self, name: str, value: object) -> None:
+        if self.draft is not None and getattr(self.draft.keys, name) != value:
+            setattr(self.draft.keys, name, value)
+            self.ctx.save_config(self.ctx.config.with_(**{f"plan_{name}": value}))
+            self.canvas.refresh()
+
+    # --- floors ---------------------------------------------------------------------------------
+
+    def _look(self) -> None:
+        """Where this floor was left."""
+        draft = self.draft
+        if draft is None:
+            return
+        view = self._views.get((draft.plan.id, draft.floor.id, self.editing))
+        if view is None:
+            self.canvas.fit()
+        else:
+            self.canvas.set_view(view)
+
+    def _leave_view(self) -> None:
+        draft = self.draft
+        if draft is None:
+            return
+        key = draft.plan.id, draft.floor.id, self.editing
+        if self.canvas.fitted:
+            self._views.pop(key, None)
+        else:
+            self._views[key] = self.canvas.view
+
+    def show_floor(self, floor_id: str) -> None:
+        if self.draft is None or self.running or floor_id == self.draft.floor.id:
+            return
+        self._leave_view()
+        self.canvas.set_here(None)
+        if self.against == "router":  # what is known of one floor says nothing of another
+            self.against = ""
+        self.draft.show_floor(floor_id)
+        self._look()
+        self._show_backdrop()
+        self._bars()
+        if not self.editing:
+            self._load_map()
+
+    def _add_floor(self) -> None:
+        draft = self.draft
+        if draft is None:
+            return
+        answer = dialogs.ask(
+            self, tr("Mais um andar"),
+            tr("O andar novo fica em cima dos outros. O de baixo aparece apagado, ao fundo, para "
+               "você alinhar as paredes e a escada."),
+            [(tr("Começar vazio"), None), (tr("Copiar as paredes de fora"), "primary")],
+            icon_name="layers",
+        )  # fmt: skip
+        if answer is not None:
+            self._leave_view()
+            draft.add_floor("", outer=answer == 1)
+            self._look()
+            self._show_backdrop()
+            self._bars()
+
+    def _floor_menu(self, floor_id: str, at: QPoint) -> None:
+        draft = self.draft
+        if draft is None or self.running:
+            return
+        floors = [f.id for f in draft.plan.floors]
+        index = floors.index(floor_id)
+        menu = QMenu(self)
+        menu.addAction(tr("Mudar o nome…"), partial(self._rename_floor, floor_id))
+        up = menu.addAction(tr("Subir um andar"), partial(draft.move_floor, floor_id, 1))
+        up.setEnabled(index < len(floors) - 1)
+        down = menu.addAction(tr("Descer um andar"), partial(draft.move_floor, floor_id, -1))
+        down.setEnabled(index > 0)
+        menu.addSeparator()
+        menu.addAction(tr("Apagar o andar"), partial(self._drop_floor, floor_id))
+        menu.exec(at)
+        menu.deleteLater()
+
+    def _rename_floor(self, floor_id: str) -> None:
+        draft = self.draft
+        if draft is None:
+            return
+        floor = draft.plan.floor(floor_id)
+        now = names.floor_name(floor, draft.plan.floors.index(floor))
+        name = dialogs.ask_text(self, tr("Nome do andar"), "", now, tr("Guardar"), most=MAX_NAME)
+        if name is not None:
+            draft.rename_floor(floor_id, name)
+
+    def _drop_floor(self, floor_id: str) -> None:
+        draft = self.draft
+        if draft is None:
+            return
+        name = names.floor_name(draft.plan.floor(floor_id),
+                                [f.id for f in draft.plan.floors].index(floor_id))  # fmt: skip
+        if draft.drop_floor(floor_id):
+            self._look()
+            self.ctx.did(tr("Andar “{name}” apagado").format(name=name), draft.undo)
+
+    def _rename_home(self) -> None:
+        draft = self.draft
+        if draft is None:
+            return
+        name = dialogs.ask_text(self, tr("Nome da casa"), "", draft.plan.title, tr("Guardar"),
+                                most=MAX_NAME)  # fmt: skip
+        if name:
+            draft.do_plan(replace(draft.plan, title=name))
 
     # --- before there is a plan -----------------------------------------------------------------
 
     def _show_welcome(self) -> None:
-        clear_layout(self._welcome)
+        page = self.welcome
+        page.clear()
         t = self.ctx.tokens
-        scenario = self.scenario
-        if scenario is None:
-            self._welcome.addWidget(
+        page.add(column(
+            label(tr("Mapa da casa"), "h2"),
+            label(tr("Ande com o computador, clique onde está e meça. O app pinta o resto."),
+                  "muted"), spacing=4,
+        ))  # fmt: skip
+        if self.scenario is None:
+            page.add(
                 empty_state(
                     "map",
                     tr("Nenhum cenário ainda"),
@@ -377,81 +450,66 @@ class MapPage(Page):
                     button(tr("Criar cenário"), "primary", on_click=self.create_scenario.emit),
                 )
             )
+            page.body.addStretch(1)
             return
-        draw = button(
-            tr("Desenhar a planta"),
-            "primary",
-            icon_name="pen-line",
-            tokens=t,
-            on_click=self.draw,
-        )
+        draw = button(tr("Desenhar a planta"), "primary", icon_name="pen-line", tokens=t,
+                      on_click=self.draw)  # fmt: skip
+        over = button(tr("Tenho uma imagem da planta"), icon_name="image", tokens=t,
+                      on_click=self._draw_over)  # fmt: skip
+        acts = in_row(draw, over, None)
         words = column(
             label(tr("Descubra onde a internet é boa em casa"), "h2"),
-            label(
-                tr(
-                    "Rabisque a planta: paredes, portas e o roteador. Não precisa de medidas "
-                    "certas."
-                ),
-                "muted",
-            ),
-            label(
-                tr("Depois ande com o computador e meça em cada cômodo: o mapa se pinta sozinho."),
-                "muted",
-            ),
-            row(draw, None),
-            None,
-            spacing=12,
-        )
+            label(tr("Desenhe a planta com as medidas da trena, ou no olho mesmo: dá para acertar "
+                     "depois."), "muted"),
+            label(tr("Depois ande com o computador e meça em cada cômodo: o mapa se pinta "
+                     "sozinho."), "muted"),
+            acts, None, spacing=12,
+        )  # fmt: skip
         words.insertStretch(0, 1)
-        picture = column(self._example(), label(tr("Exemplo, com números inventados"), "small"))
+        example = column(self._example(), label(tr("Exemplo, com números inventados"), "small"))
         card = Card(margins=(32, 26, 26, 22))
         line = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         line.setSpacing(32)
         line.addLayout(words, 1)
-        line.addLayout(picture, 1)
+        line.addLayout(example, 1)
         card.add(line)
-
-        def arrange(room: int) -> None:
-            line.setDirection(
-                QBoxLayout.Direction.LeftToRight
-                if room >= SIDE_BY_SIDE
-                else QBoxLayout.Direction.TopToBottom
-            )
-
-        self.fit(card, arrange)
-        self._welcome.addWidget(card)
+        side, below = QBoxLayout.Direction.LeftToRight, QBoxLayout.Direction.TopToBottom
+        page.fit(card, lambda room: line.setDirection(side if room >= SIDE_BY_SIDE else below))
+        page.add(card)
         others = [p for p in self.ctx.db.plans.list() if not p.empty]
         if others:
-            line = row(label(tr("Já desenhou esta casa?"), "muted", wrap=False), spacing=8)
+            known = in_row(label(tr("Já desenhou esta casa?"), "muted", wrap=False), spacing=8)
             for plan in others[:3]:
-                line.addWidget(
-                    link(
-                        tr("Usar a planta “{title}”").format(title=plan.title),
-                        partial(self._use_plan, plan.id),
-                    )
-                )
-            line.addStretch(1)
-            self._welcome.addLayout(self.fold(line))
+                text = tr("Usar a planta “{title}”").format(title=plan.title)
+                known.addWidget(link(text, partial(self._use_plan, plan.id)))
+            known.addStretch(1)
+            page.add(page.fold(known))
+        page.body.addStretch(1)
 
     def _example(self) -> PlanCanvas:
         plan, samples = homemap.example()
-        metric = METRICS[0]
-        picture = PlanCanvas(self.ctx.tokens)
-        picture.setMinimumHeight(300)
-        picture.setMaximumHeight(330)
-        picture.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        picture.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        picture.setAccessibleName(tr("Exemplo de mapa de uma casa"))
-        picture.show_plan(plan, editing=False)
-        ground = Ground.of(plan)
-        scale = metric.scale(())
-        spots = [Spot(s.at, s.value, metric.text(s.value), "") for s in samples]
-        picture.show_map(
-            spots,
-            heat(ground, samples) if ground is not None else None,
-            lambda value: metric.share(value, scale),
-        )
-        return picture
+        t, metric = self.ctx.tokens, METRICS[0]
+        sheet = PlanCanvas(t, live=False)
+        sheet.setMinimumHeight(300)
+        sheet.setMaximumHeight(330)
+        sheet.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        sheet.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        sheet.setAccessibleName(tr("Exemplo de mapa de uma casa"))
+        sheet.set_draft(Draft(plan))
+        grounds = Grounds.of(plan, plan.floors[0].id)
+        scale, dark = metric.scale(()), t.dark
+        layer = MapLayer(pins=[
+            Pin(str(n), s.at, metric.text(s.value), "",
+                colors.heat_color(metric.share(s.value, scale), dark=dark))
+            for n, s in enumerate(samples)
+        ])  # fmt: skip
+        if grounds is not None:
+            painted = heat(grounds.plain, samples)
+            shares = [None if v is None else metric.share(v, scale) for v in painted.values]
+            layer.picture = heat_picture(painted, shares, colors.ramp(dark=dark))
+        sheet.set_showing(shows.level("usual").with_(shows.SPOT_VALUES, True))
+        sheet.set_map(layer)
+        return sheet
 
     def draw(self) -> None:
         """A blank sheet for the home of this scenario."""
@@ -460,17 +518,18 @@ class MapPage(Page):
             return
         if self.plan is None:
             now = utc_now()
-            plan = FloorPlan(
-                id=new_id(),
-                title=tr("Casa")
-                if room_as_place(scenario)
-                else scenario.location_label or scenario.title,
-                created_at=now,
-                updated_at=now,
-            )
+            title = scenario.location_label or scenario.title
+            plan = FloorPlan(id=new_id(), title=tr("Casa") if room_as_place(scenario) else title,
+                             created_at=now, updated_at=now)  # fmt: skip
             self.ctx.db.plans.save(plan)
             self._use_plan(plan.id)
         self.edit(True)
+
+    def _draw_over(self) -> None:
+        image = self._ask_picture()
+        if image is not None:
+            self.draw()
+            self._put_backdrop(image)
 
     def _use_plan(self, plan_id: str | None) -> None:
         if self.scenario is None:
@@ -483,88 +542,571 @@ class MapPage(Page):
 
     def edit(self, on: bool) -> None:
         if self.running:
+            self._bars()
             return
+        if on != self.editing:
+            self._leave_view()
         self.editing = on
+        self.quiet = False
+        self.notice.hide()
+        self.canvas.set_here(None)
+        self.refresh()
         if on:
             blank = self.plan is None or self.plan.empty
-            self._use(Tool.ROOM if blank or self.canvas.tool is Tool.ERASE else self.canvas.tool)
-        self.ground = None
-        self.refresh()
+            self.use("room" if blank else "select")
+        else:
+            self.ctx.data_changed.emit()  # the rooms there are to choose may be others
+        self._look()
         self.canvas.setFocus()
 
-    def _use(self, tool: Tool) -> None:
-        self.canvas.set_tool(tool)
-        self._show_tools()
+    def use(self, key: str) -> None:
+        self.canvas.use(key)
+        self._tool_changed(key)
+        self.canvas.setFocus()
 
-    def _show_tools(self) -> None:
-        self.tools[self.canvas.tool].setChecked(True)
-        self.hint.setText(next(tr(hint) for tool, _, _, hint in TOOLS if tool is self.canvas.tool))
-        self.undo.setEnabled(self.canvas.can_undo)
-        self.redo.setEnabled(self.canvas.can_redo)
+    def _tool_changed(self, key: str) -> None:
+        if key in self.strip.buttons:
+            self.strip.select(key)
+            self.properties.set_tool(key)
 
-    def _edited(self, plan: FloorPlan) -> None:
-        """Saved at each stroke: a drawing is not something to lose."""
-        self.plan = replace(plan, updated_at=utc_now())
-        self.ctx.db.plans.save(self.plan)
-        self._show_tools()
+    def _edited(self) -> None:
+        """Saved at each action: a drawing is not something to lose."""
+        draft, db = self.draft, self.ctx.db
+        if draft is None or self.closed:
+            return
+        plan = replace(draft.plan, updated_at=utc_now())
+        if self._stored is None or replace(self._stored, updated_at="") != replace(
+            plan, updated_at=""
+        ):
+            db.plans.save(plan)
+            self._stored = plan
+        kept = db.runs.spots(plan.id)
+        moved = {i: at for i, (_, at) in draft.spots.items() if i in kept and kept[i][1] != at}
+        if moved:
+            db.runs.move_spots(moved)
+        self._bars()
+        self._show_backdrop()
+        if not self.editing:
+            self._load_map()
 
-    def _ask_name(self, current: str | None) -> str | None:
-        if self.scenario is None:
+    def _known_rooms(self) -> list[str]:
+        """The names to offer: of the rooms measured before, and not on the plan yet."""
+        if self.scenario is None or self.plan is None:
+            return []
+        drawn = {name.casefold() for name in self.plan.room_names()}
+        return [r for r in known_rooms(self.ctx.db, self.scenario) if r.casefold() not in drawn]
+
+    def undo(self) -> bool:
+        """Of the drawing, while it is what is in front."""
+        if self.editing and self.draft is not None:
+            self.draft.undo()
+            return True
+        return False
+
+    def _walls_table(self) -> None:
+        if self.draft is not None:
+            WallsDialog(self, self.draft).exec()
+
+    def _context_menu(self, at: QPoint) -> None:
+        menu = QMenu(self)
+        if self.editing:
+            self._fill_edit_menu(menu)
+        else:
+            self._fill_place_menu(menu)
+        if not menu.isEmpty():
+            menu.exec(at)
+        menu.deleteLater()
+
+    def _fill_edit_menu(self, menu: QMenu) -> None:
+        draft, canvas = self.draft, self.canvas
+        if draft is None:
+            return
+        chosen = bool(draft.chosen)
+
+        def add(text: str, keys: str, act: Callable[[], object], *, on: bool = True) -> QAction:
+            action = menu.addAction(f"{text}\t{keys}" if keys else text)
+            action.triggered.connect(lambda: act())
+            action.setEnabled(on)
+            return action
+
+        if chosen:
+            add(tr("Copiar"), "Ctrl+C", draft.copy)
+            add(tr("Recortar"), "Ctrl+X", draft.cut)
+            add(tr("Duplicar"), "Ctrl+D", draft.duplicate)
+        where = canvas.pointer
+        spot = None if where is None else (round(where[0]), round(where[1]))
+        add(tr("Colar"), "Ctrl+V", partial(draft.paste, spot), on=CLIP.piece is not None)
+        if chosen:
+            menu.addSeparator()
+            add(tr("Girar 90°"), "G", partial(draft.turn, 90))
+            add(tr("Espelhar para os lados"), "", partial(draft.mirror, "x"))
+            add(tr("Espelhar de cima para baixo"), "", partial(draft.mirror, "y"))
+            walls = draft.walls
+            if walls and len(walls) == len(draft.chosen):
+                menu.addSeparator()
+                if len(walls) == 1:
+                    add(tr("Dividir ao meio"), "", draft.split)
+                else:
+                    add(tr("Juntar as que seguem na mesma linha"), "", draft.join)
+            menu.addSeparator()
+            add(tr("Ver de perto"), "Z", canvas.fit_chosen)
+            add(tr("Apagar"), "Delete", draft.erase)
+        menu.addSeparator()
+        add(tr("Selecionar tudo"), "Ctrl+A", draft.everything)
+        add(tr("Ver tudo"), "0", canvas.fit)
+
+    # --- the picture under the drawing ----------------------------------------------------------
+
+    def _load_backdrops(self) -> None:
+        plan = self.plan
+        if plan is None or self._backdrops_of == plan.id:
+            return
+        self._backdrops_of = plan.id
+        self._backdrops = {}
+        for floor, kept in self.ctx.db.plans.backdrops(plan.id).items():
+            image = QImage.fromData(kept.image)
+            if not image.isNull():
+                self._backdrops[floor] = (image, kept.place)
+
+    def _show_backdrop(self) -> None:
+        if not self.editing or self.draft is None:
+            self.canvas.set_backdrop(None, None)
+            return
+        self._load_backdrops()
+        image, placing = self._backdrops.get(self.draft.floor.id, (None, None))
+        if self.canvas.backdrop != (image, placing):
+            self.canvas.set_backdrop(image, placing)
+
+    def _open_backdrop(self) -> None:
+        if self.draft is None:
+            return
+        self._load_backdrops()
+        now = self._backdrops.get(self.draft.floor.id)
+        board = QGuiApplication.clipboard().mimeData()
+        paste = self._paste_picture if board is not None and board.hasImage() else None
+        popup = BackdropPopup(
+            self, self.ctx.tokens, now[1] if now else None, open_file=self._open_picture,
+            paste=paste, tool=self._picture_tool, drop=self._drop_backdrop,
+        )  # fmt: skip
+        popup.changed.connect(self._place_backdrop)
+        popup.open_under(self.top.backdrop)
+
+    def _picture_tool(self, key: str) -> None:
+        self.canvas.use(key)
+        said = {
+            "scale": tr("Clique em dois pontos da imagem e diga quanto há entre eles. Quanto maior "
+                        "a distância, menor o erro."),
+            "corners": tr("Clique nos quatro cantos da planta na foto."),
+            "picture": tr("Arraste a imagem para o lugar. Trave de novo quando terminar."),
+        }.get(key)  # fmt: skip
+        if said is not None:
+            self.ctx.say(said)
+        self.canvas.setFocus()
+
+    def _ask_picture(self) -> QImage | None:
+        folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("Abrir a imagem da planta"), folder,
+            tr("Imagens (*.png *.jpg *.jpeg *.webp *.bmp)"),
+        )  # fmt: skip
+        return self._read_picture(Path(path)) if path else None
+
+    def _read_picture(self, path: Path) -> QImage | None:
+        try:
+            return picture.read_picture(path)
+        except picture.PictureError as exc:
+            dialogs.inform(self, tr("A imagem não foi aberta"), str(exc), error=True)
             return None
-        drawn = {r.name.casefold() for r in self.plan.rooms} if self.plan is not None else set()
-        known = [r for r in known_rooms(self.ctx.db, self.scenario) if r.casefold() not in drawn]
-        title = tr("Que cômodo é este?") if current is None else tr("Novo nome para “{name}”")
-        _, name = ask_room(self, title.format(name=current), known)
-        return name
+
+    def _open_picture(self) -> None:
+        image = self._ask_picture()
+        if image is not None:
+            self._put_backdrop(image)
+
+    def _paste_picture(self) -> bool:
+        image = QGuiApplication.clipboard().image()
+        if image.isNull():
+            return False
+        self._put_backdrop(image)
+        return True
+
+    def _put_backdrop(self, image: QImage, placing: Placing | None = None) -> None:
+        draft = self.draft
+        if draft is None:
+            return
+        try:
+            data = picture.packed(image)
+        except picture.PictureError as exc:
+            dialogs.inform(self, tr("A imagem não foi aberta"), str(exc), error=True)
+            return
+        left, top, right, bottom = self.canvas.box()
+        first = placing is None
+        place = placing or picture.placed_for(
+            image, right - left, ((left + right) / 2, (top + bottom) / 2)
+        )
+        floor = draft.floor.id
+        self.ctx.db.plans.set_backdrop(Backdrop(draft.plan.id, floor, data, place))
+        self._load_backdrops()
+        self._backdrops[floor] = (QImage.fromData(data), place)
+        self._show_backdrop()
+        if first:
+            self._picture_tool("scale")
+
+    def _place_backdrop(self, placing: Placing) -> None:
+        draft = self.draft
+        if draft is None or draft.floor.id not in self._backdrops:
+            return
+        image, _ = self._backdrops[draft.floor.id]
+        self._backdrops[draft.floor.id] = (image, placing)
+        self.ctx.db.plans.move_backdrop(draft.plan.id, draft.floor.id, placing)
+        self._show_backdrop()
+
+    def _scaled_backdrop(self, placing: Placing) -> None:
+        self._place_backdrop(placing)
+        self.use("wall")
+
+    def _straighten(self, corners: list[QPointF]) -> None:
+        if self.canvas.backdrop is None:
+            return
+        image, placing = self.canvas.backdrop
+        try:
+            made = picture.straightened(image, corners)
+        except picture.PictureError as exc:
+            self.ctx.say(str(exc))
+            return
+        self._put_backdrop(made, replace(placing, angle=0.0))
+        self._picture_tool("scale")
+
+    def _drop_backdrop(self) -> None:
+        draft = self.draft
+        if draft is None or draft.floor.id not in self._backdrops:
+            return
+        plan_id, floor = draft.plan.id, draft.floor.id
+        image, placing = self._backdrops.pop(floor)
+        self.ctx.db.plans.drop_backdrop(plan_id, floor)
+        self._show_backdrop()
+
+        def back() -> None:
+            self.ctx.db.plans.set_backdrop(Backdrop(plan_id, floor, picture.packed(image), placing))
+            self._backdrops_of = None
+            self._show_backdrop()
+
+        self.ctx.did(tr("Imagem de fundo tirada"), back)
+
+    @staticmethod
+    def _dropped(data: QMimeData) -> Path | None:
+        files = [Path(u.toLocalFile()) for u in data.urls() if u.isLocalFile()]
+        return next((p for p in files if p.suffix.lower().lstrip(".") in picture.KINDS), None)
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802 - Qt
+        if self.scenario is not None and not self.running and (
+            event.mimeData().hasImage() or self._dropped(event.mimeData())
+        ):  # fmt: skip
+            event.acceptProposedAction()
+
+    def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802 - Qt
+        data = event.mimeData()
+        path = self._dropped(data)
+        image = self._read_picture(path) if path is not None else QImage(data.imageData())
+        if image is None or image.isNull():
+            return
+        event.acceptProposedAction()
+        if not self.editing:
+            self.draw()
+        self._put_backdrop(image)
+
+    # --- the map --------------------------------------------------------------------------------
+
+    def _load_map(self) -> None:
+        """The places measured, and the question the colors answer."""
+        ctx, scenario, draft = self.ctx, self.scenario, self.draft
+        if scenario is None or draft is None:
+            return
+        plan = draft.plan
+        days = None if self.against == "time" else self.side.period_combo.currentData()
+        items = measured(ctx.db, scenario_id=scenario.id, days=days)
+        groups = connections([m for m in items if m.run.room is not None or m.run.spot is not None])
+        mine = self._of_connection(groups)
+        before = self._split(groups, mine)
+        if before is not None and self.against == "time":
+            mine = [m for m in mine if m.run.started_at >= self.since]
+        self.found, self.missing = homemap.places(plan, mine)
+        self._before = None if before is None else tuple(homemap.places(plan, before)[0])
+        if self.against == "router" and self._router_model() is None:
+            self.against = ""  # other choices, or another drawing, and the guess lost its ground
+        self._find_nodes()
+        seen = [*self.found, *(self._before or ())]
+        known = [m.id for m in METRICS if any(p.value(m) is not None for p in seen)]
+        usual = [m.id for m in METRICS if m.id != "lan"]
+        self.side.offer(known or usual, nodes=len(self._node_names) > 1)
+        self.side.period_combo.setVisible(self.against != "time")
+        self.colorist.ask(self._question())
+        self._say()
+
+    def _question(self) -> Question:
+        assert self.draft is not None  # noqa: S101 - for the type checker
+        return Question(
+            self.draft.plan, self.draft.floor.id, tuple(self.found), self.side.what,
+            self.ctx.tokens.dark, self._before, self.change, self._nodes,
+            self.router_at if self.against == "router" else None,
+        )  # fmt: skip
+
+    def _of_connection(self, groups: Sequence[Connection]) -> list[Measured]:
+        """The runs of one connection: the cable in the living room says nothing about the Wi-Fi
+        in the bedroom."""
+        keys = [c.key for c in groups]
+        if self._connection not in keys:
+            # The map is about the Wi-Fi: the cable is the same in the whole home.
+            wireless = [c for c in groups if c.items[0].run.iface_kind is Medium.WIFI]
+            newest = max(wireless or groups, key=lambda c: c.items[0].run.started_at, default=None)
+            self._connection = newest.key if newest is not None else None
+        combo = self.side.connection_combo
+        combo.clear()
+        for group in groups:
+            combo.addItem(group.name, group.key)
+        combo.setCurrentIndex(max(0, combo.findData(self._connection)))
+        combo.setVisible(len(groups) > 0)
+        combo.setEnabled(len(groups) > 1)
+        chosen = next((c for c in groups if c.key == self._connection), None)
+        return list(chosen.items) if chosen is not None else []
+
+    def _split(
+        self, groups: Sequence[Connection], mine: Sequence[Measured]
+    ) -> list[Measured] | None:
+        """The other side of the comparison, and the names of both."""
+        if self.against == "time" and self.since:
+            day = textfmt.day(parse_utc(self.since).astimezone().date())
+            self._sides = (tr("Antes de {day}").format(day=day), tr("Depois"))
+            return [m for m in mine if m.run.started_at < self.since]
+        if self.against == "connection":
+            other = next((c for c in groups if c.key == self.other_connection), None)
+            this = next((c for c in groups if c.key == self._connection), None)
+            if other is not None and this is not None and other is not this:
+                self._sides = (other.name, this.name)
+                return list(other.items)
+        if self.against != "router":
+            self.against = ""
+        return None
+
+    def _find_nodes(self) -> None:
+        """Which device of the home answered at each place: the addresses never leave this
+        computer, and here they are only "ponto 1" and "ponto 2"."""
+        newest = {p.key: p.items[0].run.id for p in self.found}
+        private = self.ctx.db.runs.private(newest.values())
+        seen = {k: private[i].bssid for k, i in newest.items() if i in private}
+        order = sorted({b for b in seen.values() if b})
+        self._nodes = {k: order.index(b) for k, b in seen.items() if b}
+        self._node_names = [tr("Aparelho {n}").format(n=n + 1) for n in range(len(order))]
+
+    def _connection_chosen(self) -> None:
+        self._connection = str(self.side.connection_combo.currentData())
+        self._load_map()
+
+    def _painted(self, painted: Painted) -> None:
+        draft, question = self.draft, painted.question
+        if draft is None or self.closed or self.editing or question.floor != draft.floor.id:
+            return
+        read = self._read(painted)
+        layer = replace(read.layer, split=self.canvas.map.split)
+        layer.hints = [s.at for s in painted.hints]
+        layer.stops = [s.at for floor, s in self.walk or () if floor == question.floor]
+        layer.done = self.walked
+        self.canvas.set_map(layer)
+        if self.found or self._before:
+            self.side.show_painted(painted, read.rooms, self._node_names, self._sides,
+                                   self._remarks(painted), read.both)  # fmt: skip
+        else:
+            self.side.show_nothing(self._nothing_yet())
+        summary = ", ".join(f"{name}: {read.text(v)}" for _, name, v in read.rooms)
+        title = metric_of(question.what).title
+        self.canvas.setAccessibleDescription(f"{title}. {summary}" if summary else "")
+
+    def _read(self, painted: Painted) -> Read:
+        return read_painted(painted, self._node_names, self._sides)
+
+    def _nothing_yet(self) -> str:
+        words = [tr("Nada medido ainda com estas escolhas. Clique na planta, no lugar em que o "
+                    "computador está, e meça.")]  # fmt: skip
+        return " ".join([*words, *self._out_of_plan()])
+
+    def _out_of_plan(self) -> list[str]:
+        if not self.missing:
+            return []
+        text = tr("Medido, mas fora da planta: {rooms}. Dê estes nomes aos cômodos em Planta.")
+        return [text.format(rooms=", ".join(self.missing))]
+
+    def _remarks(self, painted: Painted) -> list[str]:
+        words = self._out_of_plan()
+        if self.found and not painted.colors:
+            words.append(tr("Nenhuma destas medições tem este número."))
+        elif painted.weighs:
+            words.append(tr("O material das paredes entra na conta das cores."))
+        elif painted.weighs is False:
+            words.append(tr("Por enquanto, todas as paredes pesam o mesmo nas cores: com os pontos "
+                            "que há, o material não melhora o mapa."))  # fmt: skip
+        return words
+
+    def _open_air(self) -> None:
+        dialog = AirDialog(self.ctx, self)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def _go_to_room(self, room_id: str) -> None:
+        draft = self.draft
+        if draft is None:
+            return
+        room = next((r for r in draft.floor.rooms if r.id == room_id), None)
+        if room is not None:
+            x, y = room.at
+            half = 2600
+            self.canvas.show_box((x - half, y - half, x + half, y + half))
+
+    # --- two maps -------------------------------------------------------------------------------
+
+    def _compare(self, how: str) -> None:
+        if not how:
+            self.against = ""
+            self.change = False
+            self._load_map()
+            return
+        if how == "router":
+            self._try_router()
+            return
+        menu = QMenu(self)
+        if how == "connection":
+            combo = self.side.connection_combo
+            others = [(combo.itemText(i), str(combo.itemData(i))) for i in range(combo.count())
+                      if combo.itemData(i) != self._connection]  # fmt: skip
+            for name, key in others[:12]:
+                menu.addAction(name, partial(self._against_connection, key))
+            if not others:
+                menu.addAction(tr("Só há medições de uma conexão")).setEnabled(False)
+        else:
+            mine = self.scenario.id if self.scenario is not None else None
+            for event in self.ctx.db.milestones.list():
+                if event.scenario_id in (None, mine) and len(menu.actions()) < MOST_IN_MENU:
+                    text = f"{event.title} ({events.when_text(event)})"
+                    menu.addAction(text, partial(self._against_time, event.at))
+            menu.addSeparator()
+            menu.addAction(tr("Escolher a data…"), self._ask_date)
+        menu.exec(self.side.mapToGlobal(QPoint(20, self.side.height() // 2)))
+        menu.deleteLater()
+
+    def _against_connection(self, key: str) -> None:
+        self.against, self.other_connection = "connection", key
+        self._load_map()
+
+    def _against_time(self, at: str) -> None:
+        self.against, self.since = "time", at
+        self._load_map()
+
+    def _try_router(self) -> None:
+        """Only where the spots of this home say that the guess is a good one."""
+        draft = self.draft
+        if draft is None:
+            return
+        model, why = whatif.model_of(draft.plan, draft.floor.id, self.found)
+        if model is None:
+            dialogs.inform(self, tr("Ainda não dá para estimar"), why)
+            return
+        self.canvas.set_here(None)
+        self.side.choose("signal")
+        self.against, self.router_at = "router", whatif.router_of(draft.plan, draft.floor)
+        self._load_map()
+
+    def _router_model(self) -> RouterModel | None:
+        if self.draft is None:
+            return None
+        return whatif.model_of(self.draft.plan, self.draft.floor.id, self.found)[0]
+
+    def _router_to(self, at: Point) -> None:
+        if self.against == "router":
+            self.router_at = at
+            self.colorist.ask(self._question())
+
+    def _best_router(self) -> None:
+        draft = self.draft
+        if draft is None:
+            return
+        model = self._router_model()
+        ground = Ground.of(draft.plan, floor=draft.floor.id, materials=False)
+        best = None
+        if model is not None and ground is not None:
+            best = whatif.best_place(draft.plan, draft.floor.id, ground, model)
+        if best is None:
+            self.router_at = whatif.router_of(draft.plan, draft.floor)
+            self.ctx.say(tr("O roteador já está num bom lugar: mudar não melhoraria muito."))
+        else:
+            self.router_at = best
+        self.colorist.ask(self._question())
+
+    def _ask_date(self) -> None:
+        at = dialogs.ask_when(
+            self, tr("Antes e depois"),
+            tr("O que mudou, e quando? O mapa compara o que foi medido antes desta data com o que "
+               "foi medido depois."), tr("Comparar"),
+        )  # fmt: skip
+        if at is not None:
+            self._against_time(at)
+
+    def _show_change(self, on: bool) -> None:
+        self.change = on
+        self._load_map()
 
     # --- measuring ------------------------------------------------------------------------------
 
     def _here(self) -> Place | None:
-        return next((p for p in self.found if p.exact and p.at == self.canvas.here), None)
+        floor = self.draft.floor.id if self.draft is not None else ""
+        return next((p for p in self.found if p.exact and p.at == self.canvas.here
+                     and p.floor == floor), None)  # fmt: skip
 
     def _room_here(self) -> str | None:
         here = self.canvas.here
-        if here is None or self.ground is None:
+        if here is None or self.draft is None:
             return None
-        return homemap.room_at(self.ground, here)
+        return homemap.room_at(self.draft.floor, here)
 
     def _placed(self, _: Point | None) -> None:
         self._note = ""
         self._say()
 
     def _confirmed(self) -> None:
-        if self.go.isEnabled() and self.go.isVisible():
+        if self.side.go.isEnabled() and not self.running:
             self.measure()
 
+    def _progress(self) -> None:
+        self.side.progress.setValue(round(1000 * self.measuring.part))
+        self.side.place_text.setText(self.measuring.text)
+
     def _say(self, *_: object) -> None:
-        """The bar above the map: where the computer is and what to do next."""
-        if self.editing or self.plan is None or self.closed:
+        """The card beside the map: where the computer is and what to do next."""
+        if self.editing or self.draft is None or self.closed:
             return
-        busy = self.running
-        here, place = self.canvas.here, self._here()
-        self.progress.setVisible(busy)
-        self.cancel_button.setVisible(busy)
-        self.go.setVisible(not busy)
-        for each in (self.see, self.drop):
-            each.setVisible(not busy and place is not None)
+        busy, here, place = self.running, self.canvas.here, self._here()
         elsewhere = not busy and self.ctx.measuring()
-        self.go.setEnabled(here is not None and not elsewhere)
+        away = self.against == "router" and not busy
+        now = Standing(busy=busy, can=here is not None and not elsewhere,
+                       measured=place is not None, again=place is not None, away=away)  # fmt: skip
         room = self._room_here() or tr("Ponto sem cômodo")
+        if self.walk:
+            total = self.walked + len(self.walk)
+            now.walking = tr("{n} de {total}").format(n=self.walked + 1, total=total)
         if busy:
-            self.place_name.setText(tr("Medindo em: {room}").format(room=room))
-            self.place_text.setText(self._live or tr("Preparando…"))
-            return
-        self.go.setText(" " + (tr("Medir de novo") if place is not None else tr("Medir aqui")))
-        self.go.setAccessibleName(self.go.text().strip())
-        if here is None:
-            self.place_name.setText(tr("Onde o computador está?"))
-            text = tr("Clique nesse lugar da planta. Medir leva cerca de 20 segundos.")
+            now.name = tr("Medindo em: {room}").format(room=room)
+            now.text = self.measuring.text
+        elif here is None:
+            now.name = tr("Onde o computador está?")
+            now.text = tr("Clique nesse lugar da planta. Medir leva cerca de 20 segundos.")
         else:
-            self.place_name.setText(room)
-            text = self._numbers(place) if place is not None else self._about_to_measure()
+            now.name = room
+            now.text = self._numbers(place) if place is not None else self._about_to_measure()
+            if self.walk and place is None:
+                now.text = tr("Leve o computador até o ponto marcado, deixe parado e meça.")
         if elsewhere:
-            text = tr("Outra medição está em andamento. Espere ela terminar.")
-        self.place_text.setText(f"{self._note} {text}".strip())
+            now.text = tr("Outra medição está em andamento. Espere ela terminar.")
+        if not busy:
+            now.text = f"{self._note} {now.text}".strip()
+        self.side.show_standing(now)
 
     def _numbers(self, place: Place) -> str:
         parts = []
@@ -595,11 +1137,11 @@ class MapPage(Page):
         return "wifi" if wifi and len(now) > 1 and not one else "auto"
 
     def measure(self) -> None:
-        ctx, scenario, here = self.ctx, self.scenario, self.canvas.here
-        if scenario is None or here is None or ctx.measuring():
+        ctx, scenario, here, draft = self.ctx, self.scenario, self.canvas.here, self.draft
+        if scenario is None or here is None or draft is None or ctx.measuring():
             return
         room = self._room_here()
-        self._note = self._live = ""
+        self._note = ""
         arguments = run_arguments(
             scenario_id=scenario.id,
             profile=Profile.SWEEP,
@@ -607,107 +1149,172 @@ class MapPage(Page):
             via=self._via(),
             room=room,
             spot=here,
+            floor=draft.floor.id,
             simulate=ctx.simulate,
             sim_preset=ctx.sim_preset,
             sim_scale=ctx.sim_scale,
         )
         try:
-            self.process.start(arguments)
+            self.measuring.start(arguments)
         except OSError as exc:
             dialogs.inform(self, tr("A medição não começou"), str(exc), error=True)
             return
         if room is not None:
             ctx.go_to_room(scenario, room)
-        self._started = time.monotonic()
-        self._clock.start()
+        self.canvas.fit()
         self.canvas.set_busy(True)
         self._lock(True)
-        self._tick()
+        self._progress()
         self._say()
 
     def _lock(self, busy: bool) -> None:
-        for part in (self.edit_button, self.more, self.period_combo, self.connection_combo):
+        for part in (self.top.mode, self.top.tabs, self.top.more, self.top.name, self.side.choices,
+                     self.side.said):  # fmt: skip
             part.setEnabled(not busy)
-        self.cancel_button.setEnabled(True)
-
-    def _tick(self) -> None:
-        part = min(0.98, (time.monotonic() - self._started) / max(1.0, self._planned))
-        self.progress.setValue(round(1000 * part))
-
-    def _event(self, event: dict[str, Any]) -> None:
-        kind = event.get("event")
-        if kind == "run_started":
-            self._planned = float(event.get("planned_s") or self._planned)
-        elif kind == "phase_started":
-            self._live = {
-                "idle": tr("Vendo a resposta do roteador e da internet…"),
-                "download": tr("Medindo o download…"),
-                "upload": tr("Medindo o upload…"),
-            }.get(str(event.get("phase")), self._live)
-        elif kind == "throughput" and event.get("mbps") is not None:
-            down = event.get("direction") == "download"
-            text = tr("Download agora: {speed}") if down else tr("Upload agora: {speed}")
-            self._live = text.format(speed=textfmt.mbps(event["mbps"]))
-        else:
-            return
-        self._say()
+        self.side.cancel_button.setEnabled(True)
 
     def _cancel(self) -> None:
-        self.cancel_button.setEnabled(False)
-        self.process.cancel()
+        self.side.cancel_button.setEnabled(False)
+        self.measuring.cancel()
 
-    def _ended(self, code: int, errors: str) -> None:
-        if self.closed:
-            return
-        self._clock.stop()
+    def _ended(self, worked: bool, why: str) -> None:
         self.canvas.set_busy(False)
         self._lock(False)
-        status = self.process.status
-        if status in ("ok", "partial"):
+        self._note = why
+        if worked:
             self._note = tr("Pronto. Leve o computador ao próximo lugar e clique nele.")
-        elif status == "failed":
-            self._note = tr("A internet não respondeu aqui.")
-        elif status is None:
-            self._note = failure_text(code, errors)
+            if self.walk:
+                self._walk_on()
         self.ctx.data_changed.emit()
         self._say()
         self.over.emit()
 
-    # --- a spot already measured ----------------------------------------------------------------
+    # --- the whole home, one place after the other ----------------------------------------------
+
+    def guide(self, on: bool) -> None:
+        """The order of the places, room by room, from the one nearest to the router."""
+        draft = self.draft
+        self.walk, self.walked, self._note = None, 0, ""
+        if on and draft is not None and not self.running:
+            floors = [draft.floor.id, *(f.id for f in draft.plan.floors if f.id != draft.floor.id)]
+            stops = [(f, stop) for f in floors for stop in homemap.tour(draft.plan, f)]
+            if not stops:
+                self.ctx.say(tr("Feche as paredes de um cômodo na planta para o passeio saber "
+                                "aonde ir."))  # fmt: skip
+            else:
+                self.walk = stops
+                self._next_stop()
+                return
+        self.canvas.set_here(None)
+        self._load_map()
+
+    def _next_stop(self) -> None:
+        if not self.walk or self.draft is None:
+            return
+        floor, stop = self.walk[0]
+        if floor != self.draft.floor.id:
+            self.show_floor(floor)
+        self.canvas.fit()
+        self.canvas.set_here(stop.at)
+        self._load_map()
+
+    def _walk_on(self) -> None:
+        if not self.walk:
+            return
+        self.walk.pop(0)
+        self.walked += 1
+        if self.walk:
+            self._note = ""
+            self._next_stop()
+        else:
+            self.walk, self.walked = None, 0
+            self.canvas.set_here(None)
+            self._note = tr("A casa toda foi medida.")
+
+    def _skip(self) -> None:
+        self._walk_on()
+        self._load_map()
+
+    # --- a place already measured ---------------------------------------------------------------
 
     def _see_last(self) -> None:
         place = self._here()
         if place is not None:
             self.open_run.emit(place.items[0].run.id)
 
-    def _drop(self) -> None:
-        """To the trash, with the way back."""
+    def _care(self) -> None:
+        menu = QMenu(self)
+        self._fill_place_menu(menu)
+        menu.exec(self.side.care_link.mapToGlobal(QPoint(0, self.side.care_link.height() + 4)))
+        menu.deleteLater()
+
+    def _fill_place_menu(self, menu: QMenu) -> None:
         place = self._here()
-        if place is None:
+        if self.running:
             return
+        if place is None:
+            here = menu.addAction(tr("Medir aqui"), self.measure)
+            here.setEnabled(self.canvas.here is not None and self.side.go.isEnabled())
+            menu.addAction(tr("Ver tudo"), self.canvas.fit)
+            return
+        for item in place.items[:MOST_IN_MENU]:
+            speed = textfmt.mbps(item.metrics.download_mbps)
+            when = textfmt.when(item.metrics.local_time)
+            menu.addAction(tr("Abrir {when}: {speed}").format(when=when, speed=speed),
+                           partial(self.open_run.emit, item.run.id))  # fmt: skip
+        menu.addSeparator()
         ids = [m.run.id for m in place.items]
-        library.throw_away(self.ctx, ids)
-        self.refresh()
+        menu.addAction(tr("Desconsiderar este ponto"), partial(library.ignore, self.ctx, ids, True))
+        menu.addAction(tr("Apagar este ponto"), partial(library.throw_away, self.ctx, ids))
+
+    def _move_pin(self, key: str, to: Point) -> None:
+        """It was marked at the wrong place: the runs of that point go along, room and all."""
+        place = next((p for p in self.found if p.key == key), None)
+        draft = self.draft
+        if place is None or draft is None or self.running:
+            self.canvas.refresh()
+            return
+        room = homemap.room_at(draft.floor, to)
+        ids = [m.run.id for m in place.items]
+        before = library.set_room(self.ctx, ids, room, spot=to, plan_id=draft.plan.id,
+                                  floor=draft.floor.id)  # fmt: skip
+        self.canvas.set_here(to)
+        self._say()
+        self.ctx.did(tr("Ponto levado para outro lugar"),
+                     partial(library.put_rooms_back, self.ctx, before))  # fmt: skip
 
     # --- the menu -------------------------------------------------------------------------------
 
     def _fill_menu(self) -> None:
         menu = self.menu
         menu.clear()
-        table = menu.addAction(tr("Ver como tabela"), self._table)
-        table.setEnabled(bool(self.found))
-        menu.addAction(tr("Salvar como imagem…"), self._save_image)
+        plan = self.plan
+        if self.editing:
+            menu.addAction(tr("Paredes numa tabela"), self._walls_table)
+        else:
+            table = menu.addAction(tr("Ver como tabela"), self._table)
+            table.setEnabled(bool(self.found))
+        menu.addAction(tr("Salvar como imagem…"), self._save_picture)
+        copy = menu.addAction(tr("Copiar a imagem"), self._copy_picture)
+        copy.setEnabled(plan is not None and not plan.empty)
+        paper = menu.addMenu(tr("Salvar em PDF, na escala"))
+        for each in output.papers(self._figures(every=True, painted=False)):
+            paper.addAction(each.name, partial(self._save_pdf, each))
+        paper.setEnabled(bool(paper.actions()))
         menu.addSeparator()
-        others = [p for p in self.ctx.db.plans.list() if self.plan and p.id != self.plan.id]
-        for plan in [p for p in others if not p.empty][:5]:
-            menu.addAction(
-                tr("Usar a planta “{title}”").format(title=plan.title),
-                partial(self._use_plan, plan.id),
-            )
+        others = [p for p in self.ctx.db.plans.list() if plan is not None and p.id != plan.id]
+        for other in [p for p in others if not p.empty][:5]:
+            text = tr("Usar a planta “{title}”").format(title=other.title)
+            menu.addAction(text, partial(self._use_plan, other.id))
         menu.addAction(tr("Apagar a planta…"), self._delete_plan)
 
     def rows(self) -> tuple[list[str], list[list[str]]]:
-        head = [tr("Lugar"), tr("Medições"), *(tr(m.name) for m in METRICS), tr("Última")]
+        shown = [m for m in METRICS if any(p.value(m) is not None for p in self.found)]
+        several = self.plan is not None and len(self.plan.floors) > 1
+        head = [tr("Lugar"), tr("Medições"), *(m.title for m in shown), tr("Última")]
+        if several:
+            head.insert(1, tr("Andar"))
+        order = [f.id for f in self.plan.floors] if self.plan is not None else []
         body = []
         numbered = 0
         for place in self.found:
@@ -715,29 +1322,92 @@ class MapPage(Page):
             if name is None:
                 numbered += 1
                 name = tr("Ponto {n}").format(n=numbered)
-            body.append(
-                [
-                    name,
-                    str(len(place.items)),
-                    *(m.text(place.value(m)) for m in METRICS),
-                    textfmt.when(place.items[0].metrics.local_time, year=True),
-                ]
-            )
+            line = [name, str(len(place.items)), *(m.text(place.value(m)) for m in shown),
+                    textfmt.when(place.items[0].metrics.local_time, year=True)]  # fmt: skip
+            if several and self.plan is not None:
+                index = order.index(place.floor)
+                line.insert(1, names.floor_name(self.plan.floors[index], index))
+            body.append(line)
         return head, body
+
+    # --- away from the app ----------------------------------------------------------------------
+
+    def _figures(self, *, every: bool = False, painted: bool = True) -> list[output.Figure]:
+        """The floor in sight, or all of them, on light paper, with what is on the screen."""
+        draft = self.draft
+        if draft is None:
+            return []
+        plan, showing = draft.plan, self.canvas.showing
+        combo, period = self.side.connection_combo, self.side.period_combo
+        figures = []
+        for index, floor in enumerate(plan.floors):
+            if not (floor.walls if every else floor.id == draft.floor.id):
+                continue
+            title = plan.title
+            if len(plan.floors) > 1:
+                title = f"{title}, {names.floor_name(floor, index)}"
+            figure = output.Figure(plan, floor.id, title, showing=showing)
+            if painted and not self.editing and (self.found or self._before):
+                made = paint(replace(self._question(), floor=floor.id, dark=False))
+                figure.layer = replace(self._read(made).layer, split=self.canvas.map.split)
+                figure.legend = HeatLegend(LIGHT)
+                fill_legend(figure.legend, made, self._node_names)
+                when = " / ".join(self._sides) if self.against == "time" else period.currentText()
+                if self.against == "router":
+                    when = tr("estimativa com o roteador em outro lugar")
+                figure.about = ", ".join((self.side.metric_combo.currentText(),
+                                          combo.currentText(), when))  # fmt: skip
+            figures.append(figure)
+        return figures
+
+    def _ask_path(self, title: str, kinds: str, ending: str) -> tuple[Path, str] | None:
+        folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)
+        name = tr("planta-da-casa") if self.editing else tr("mapa-da-casa")
+        path, kind = QFileDialog.getSaveFileName(self, title, f"{folder}/{name}{ending}", kinds)
+        return (Path(path), kind) if path else None
+
+    def _save_picture(self) -> None:
+        solid, clear = tr("Imagem PNG (*.png)"), tr("Imagem PNG sem fundo (*.png)")
+        drawing = tr("Desenho SVG (*.svg)")
+        asked = self._ask_path(tr("Salvar como imagem"), ";;".join((solid, clear, drawing)), ".png")
+        figures = self._figures()
+        if asked is None or not figures:
+            return
+        path, kind = asked
+        if path.suffix.lower() == ".svg" or kind == drawing:
+            path, data = path.with_suffix(".svg"), output.svg(figures[0])
+        else:
+            made = output.picture(figures[0], clear=kind == clear)
+            path, data = path.with_suffix(".png"), output.png(made)
+        self._keep(path, lambda: path.write_bytes(data))
+
+    def _copy_picture(self) -> None:
+        figures = self._figures()
+        if figures:
+            QGuiApplication.clipboard().setImage(output.picture(figures[0]))
+            self.ctx.say(tr("Imagem copiada"))
+
+    def _save_pdf(self, paper: output.Paper) -> None:
+        asked = self._ask_path(tr("Salvar em PDF"), tr("Documento PDF (*.pdf)"), ".pdf")
+        if asked is None:
+            return
+        figures = self._figures(every=True)
+        for figure in figures:  # a plan on paper is to be measured
+            figure.showing = figure.showing.with_(shows.MEASURES, True)
+        path = asked[0].with_suffix(".pdf")
+        self._keep(path, lambda: output.write_pdf(figures, path, paper))
+
+    def _keep(self, path: Path, write: Callable[[], object]) -> None:
+        try:
+            write()
+        except OSError as exc:
+            dialogs.inform(self, tr("O arquivo não foi salvo"), str(exc), error=True)
+            return
+        self.ctx.say(tr("Guardado em {path}").format(path=path), tr("Abrir"),
+                     partial(desktop.open_path, path))  # fmt: skip
 
     def _table(self) -> None:
         dialogs.show_table(self, tr("Mapa da casa"), self)
-
-    def _save_image(self) -> None:
-        folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            tr("Salvar o mapa como imagem"),
-            f"{folder}/{tr('mapa-da-casa')}.png",
-            tr("Imagem PNG (*.png)"),
-        )
-        if path and not self.board.grab().save(path if path.endswith(".png") else f"{path}.png"):
-            dialogs.inform(self, tr("A imagem não foi salva"), path, error=True)
 
     def _delete_plan(self) -> None:
         plan = self.plan
@@ -753,15 +1423,18 @@ class MapPage(Page):
         ):
             return
         self.canvas.set_here(None)
+        self.editing = False
         self.ctx.db.plans.delete(plan.id)
+        self.ctx.plan_drafts.pop(plan.id, None)
+        self._backdrops_of = None
         self.ctx.data_changed.emit()
         self.refresh()
 
     def shut_down(self) -> None:
         """The window goes away. What was measured until now is kept."""
         self.closed = True
-        self._clock.stop()
-        self.process.cancel()
+        self.measuring.close()
+        self.colorist.close()
 
 
 __all__ = ["MapPage"]

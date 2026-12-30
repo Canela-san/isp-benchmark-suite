@@ -17,6 +17,7 @@ from ispbench.domain import (
     Campaign,
     Computer,
     Direction,
+    FloorPlan,
     Milestone,
     Outage,
     RunPrivate,
@@ -47,6 +48,8 @@ class Around:
     events: Sequence[Milestone] = ()
     spans: Mapping[str, Sequence[WatchSpan]] = field(default_factory=dict)
     outages: Mapping[str, Sequence[Outage]] = field(default_factory=dict)
+    plans: Mapping[str, FloorPlan] = field(default_factory=dict)
+    """The homes that were drawn."""
 
     @property
     def scene(self) -> Scene:
@@ -153,6 +156,7 @@ def table_of(db: Database, items: Sequence[Measured]) -> Table:
         events=db.milestones.list(),
         spans={s: found for s in scenarios if (found := db.outages.spans(s))},
         outages={s: falls for s in scenarios if (falls := db.outages.list(s))},
+        plans={p.id: p for p in db.plans.list() if not p.empty},
     )
     return Table(items, around)
 

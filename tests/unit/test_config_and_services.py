@@ -50,6 +50,19 @@ def test_bad_values_fall_back(tmp_path: Path) -> None:
     assert settings.trim_route_hops == 2
 
 
+def test_how_the_plan_was_left(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    mine = config.load(path).with_(
+        map_show="names,size=1.25", plan_show="measures", plan_wheel="pan", plan_letters=False,
+        plan_step=50, plan_magnet=False, plan_square=False,
+    )  # fmt: skip
+    config.save(mine, path)
+    assert config.load(path) == mine
+    path.write_text('[plan]\nwheel = "fly"\nstep = -7\n', encoding="utf-8")
+    again = config.load(path)
+    assert (again.plan_wheel, again.plan_step, again.plan_letters) == ("auto", -1, True)
+
+
 def test_dumps_escapes_strings() -> None:
     text = config.dumps({"a": {'b"c': 'quote " and \\ back', "n": 1.5, "t": True}})
     assert tomllib.loads(text) == {"a": {'b"c': 'quote " and \\ back', "n": 1.5, "t": True}}

@@ -10,6 +10,7 @@ from ispbench.gui.plots.base import Look, Plot, Spot, moves, set_motion
 from ispbench.gui.plots.cloud import CloudPlot
 from ispbench.gui.plots.curves import CurvesPlot
 from ispbench.gui.plots.heat import HeatPlot
+from ispbench.gui.plots.home import HomePlot
 from ispbench.gui.plots.lists import (
     BarsPlot,
     FallsPlot,
@@ -32,6 +33,7 @@ KINDS: dict[type, type[Plot]] = {
     data.Falls: FallsPlot,
     data.Uses: UsesPlot,
     data.Steady: SteadyPlot,
+    data.Home: HomePlot,
 }
 
 

@@ -25,7 +25,8 @@ from PySide6.QtWidgets import (
 from pytestqt.qtbot import QtBot
 
 from ispbench import config as config_module
-from ispbench.domain import Scenario
+from ispbench.domain import Medium, Scenario
+from ispbench.domain import plan_edit as edit
 from ispbench.gui import desktop, dialogs, theme
 from ispbench.gui.context import AppContext
 from ispbench.gui.main_window import MainWindow
@@ -33,7 +34,9 @@ from ispbench.gui.theme import LIGHT
 from ispbench.gui.widgets import Combo, SpeedBox
 from ispbench.netinfo import NetContext
 from ispbench.watch.autostart import MemoryAutostart
+from tests.factories import make_scenario
 from tests.gui.conftest import WIDE, settle
+from tests.homes import SWEEP, draw_home, measure_at
 
 pytestmark = pytest.mark.gui
 
@@ -88,12 +91,71 @@ def test_every_screen_fits_the_smallest_window(
     for name, screen in window.screens.items():
         window.show_screen(name)
         page = settle(window).page if name == "compare" else screen
+        page = window.map.welcome if name == "map" else page
         for _ in range(2):
             QApplication.processEvents()
         assert isinstance(page, QScrollArea)
         needed = page.widget().minimumSizeHint().width()
         if needed > page.viewport().width():
             cut.append(f"{name}: {needed} of {page.viewport().width()} px")
+    assert not cut
+
+
+@pytest.mark.parametrize("letters", ["", WIDE], ids=["usual", "wide"])
+def test_the_plan_and_the_map_fit_the_smallest_window(
+    qapp: QApplication, window: MainWindow, ctx: AppContext, letters: str,
+    request: pytest.FixtureRequest,
+) -> None:  # fmt: skip
+    request.addfinalizer(lambda: qapp.setStyleSheet(""))
+    qapp.setStyleSheet(theme.stylesheet(LIGHT) + letters)
+    ctx.db.plans.save(draw_home())
+    scenario = make_scenario(title="Casa", medium=Medium.ANY, plan_id="casa")
+    ctx.db.scenarios.add(scenario)
+    for bundle in measure_at(scenario, SWEEP):
+        ctx.db.runs.add(bundle)
+    ctx.set_active(scenario.id)
+    window.resize(window.minimumSize())
+    window.show_screen("map")
+    page, cut = window.map, []
+
+    def check(name: str, panel: QScrollArea) -> None:
+        for _ in range(3):
+            page.colorist.wait()
+            QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            QApplication.processEvents()
+        needed, there = panel.widget().minimumSizeHint().width(), panel.viewport().width()
+        if needed > there:
+            cut.append(f"{name}: {needed} of {there} px")
+        for bar in (page.top, page.status):
+            if bar.minimumSizeHint().width() > bar.width():
+                cut.append(f"{name}: {bar.objectName()} {bar.minimumSizeHint().width()}")
+
+    page.canvas.set_here((2, 2))
+    page._say()
+    for what in ("signal", "use:remote_work"):
+        page.side.choose(what)
+        check(what, page.side)
+    page._compare("router")
+    assert page.against == "router"
+    check("estimativa", page.side)
+    page._compare("")
+    page.edit(True)
+    draft = page.draft
+    assert draft is not None
+    draft.do(edit.with_thing(draft.floor, "aquarium", (3000, 7000)))
+    for key in page.strip.buttons:
+        page.use(key)
+        check(key, page.properties)
+    floor = draft.floor
+    for part in (floor.walls[0], floor.openings[0], floor.rooms[0], floor.devices[0],
+                 floor.things[0]):  # fmt: skip
+        draft.choose({part.id})
+        check(part.id, page.properties)
+    draft.everything()
+    check("tudo", page.properties)
+    draft.add_floor("")
+    page._bars()
+    check("dois andares", page.properties)
     assert not cut
 
 
@@ -111,7 +173,7 @@ def test_parts_that_come_and_go_leave_nothing_behind(
         window.map._show_welcome()
         window.outages._show_state()
         QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    for page in (window.map, window.outages):
+    for page in (window.map.welcome, window.outages):
         page._arrange_again()
         assert len(page._fits) <= 8
 

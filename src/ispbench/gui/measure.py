@@ -31,6 +31,7 @@ def run_arguments(
     via: str = "auto",
     room: str | None = None,
     spot: tuple[float, float] | None = None,
+    floor: str | None = None,
     simulate: bool = False,
     sim_preset: str | None = None,
     sim_scale: str | None = None,
@@ -52,7 +53,9 @@ def run_arguments(
     if room is not None:
         args.append(f"--room={room}")  # in one piece: a name may start with a dash
     if spot is not None:
-        args.append(f"--spot={spot[0]:.2f},{spot[1]:.2f}")
+        args.append(f"--spot={spot[0]:.3f},{spot[1]:.3f}")
+        if floor is not None:
+            args.append(f"--floor={floor}")
     if simulate:
         args.append("--simulate")
         if sim_preset:

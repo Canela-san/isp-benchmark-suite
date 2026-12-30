@@ -32,6 +32,9 @@ from ispbench.domain import (
     WatchSpan,
     new_id,
 )
+from ispbench.domain import plan_edit as edit
+from ispbench.domain.backdrop import Backdrop, Placing
+from ispbench.domain.floorplan import Floor
 from ispbench.exchange.ispbench_file import (
     ExportOptions,
     InvalidExportError,
@@ -51,6 +54,7 @@ from ispbench.storage.database import connect
 from tests.conftest import LEGACY
 from tests.factories import NOW, add_old_run, add_old_scenario, make_run, make_scenario
 from tests.homes import draw_home
+from tests.plans import make_plan
 
 EXACT = ExportOptions(trim_route_hops=0)
 
@@ -343,7 +347,7 @@ def test_a_run_whose_campaign_did_not_come_is_kept(filled: Database, tmp_path: P
         assert all(r.campaign_id is None for r in other.runs.select())
 
 
-@pytest.mark.parametrize("version", [1, 2, 3, 4, 5], ids=["0.2", "0.3", "0.4", "0.5", "0.6"])
+@pytest.mark.parametrize("version", range(1, 7), ids=[f"0.{n}" for n in range(2, 8)])
 def test_backups_of_older_versions_are_still_read(tmp_path: Path, version: int) -> None:
     """A .ispbench made before campaigns (0.2) or before the computers were known (0.3)."""
     old = tmp_path / "antigo.ispbench"
@@ -441,3 +445,23 @@ def test_the_home_goes_along_only_with_the_notes(tmp_path: Path) -> None:
         assert db.runs.get(run.id) == run
         assert db.scenarios.get(scenario.id) == scenario
         assert [p.drawing() for p in db.plans.list()] == [draw_home().drawing()]
+
+
+def test_two_floors_to_the_millimeter_and_no_picture_of_the_building(tmp_path: Path) -> None:
+    ground = edit.with_walls(Floor(id="f1"), edit.rectangle((0, 0), (3543, 2871)))
+    above = edit.with_walls(Floor(id="f2", name="Em cima"), edit.rectangle((0, 0), (3543, 1999)))
+    plan = make_plan(ground, floors=(ground, above), material="brick", thick=140)
+    scenario = make_scenario(plan_id=plan.id)
+    run = make_run(scenario.id, room="Quarto", spot=(3.417, 1.003), plan_id=plan.id, floor="f2")
+    with Database.open(tmp_path / "a.db") as db:
+        db.plans.save(plan)
+        db.plans.set_backdrop(Backdrop(plan.id, "f1", b"Rua das Flores, 12", Placing()))
+        db.scenarios.add(scenario)
+        db.runs.add(RunBundle(run=run))
+        export_file(db, tmp_path / "home.ispbench")
+    assert b"Rua das Flores" not in (tmp_path / "home.ispbench").read_bytes()
+    with Database.open(tmp_path / "b.db") as db:
+        import_file(db, tmp_path / "home.ispbench")
+        assert db.plans.get(plan.id) == plan
+        assert db.runs.get(run.id) == run
+        assert not db.plans.backdrops(plan.id)

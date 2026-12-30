@@ -10,7 +10,7 @@ from __future__ import annotations
 import base64
 import statistics
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from importlib import resources
@@ -78,6 +78,10 @@ class WatchView:
 
 
 MOST_FALLS = 15
+Maps = Callable[[Scenario, Sequence[Measured]], list[tuple[str, str]]]
+"""Pictures of the home with the colors of what was measured: ``(what it says, address of the
+picture, with it inside)``. Whoever can draw gives it: the command line has no letters to draw
+with."""
 
 
 @dataclass(slots=True)
@@ -91,6 +95,7 @@ class ScenarioSection:
     numbers: list[Number] = field(default_factory=list)
     rooms: list[RoomSide] = field(default_factory=list)
     """Each room of the home, when the runs say where they were made."""
+    maps: list[tuple[str, str]] = field(default_factory=list)
     uses: list[Verdict] = field(default_factory=list)
     games: list[Verdict] = field(default_factory=list)
     calls: list[Verdict] = field(default_factory=list)
@@ -353,6 +358,7 @@ def build(
     *,
     title: str = "Qualidade da internet",
     generated_at: datetime | None = None,
+    maps: Maps | None = None,
 ) -> str:
     sections: list[ScenarioSection] = []
     everything: list[list[RunMetrics]] = []
@@ -369,6 +375,7 @@ def build(
             found.events = []
         by_room = room_sides(internet)
         found.rooms = by_room if any(r.room for r in by_room) else []
+        found.maps = maps(side.scenario, internet) if maps is not None else []
         sections.append(found)
         everything.append([m.metrics for m in side.items])
     comparisons = []

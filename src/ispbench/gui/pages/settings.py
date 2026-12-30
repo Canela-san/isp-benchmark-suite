@@ -69,6 +69,11 @@ NOTIFY_TEXT = (
     ("all", N_("Todas as medições")),
     ("none", N_("Nunca")),
 )
+WHEEL_TEXT = (
+    ("auto", N_("Automático")),
+    ("zoom", N_("Aproxima e afasta")),
+    ("pan", N_("Move o desenho")),
+)
 SYMBOLS = {Level.OK: "✓", Level.INFO: "·", Level.WARNING: "!", Level.ERROR: "✗"}
 LICENSES = (
     ("Instrument Sans", "SIL Open Font License 1.1"),
@@ -106,6 +111,7 @@ class SettingsPage(Page):
         self.add(self._computer())
         self.add(self._measurement())
         self.add(self._campaigns())
+        self.add(self._plan())
         self.add(self._privacy())
         self.add(self._backup())
         if not self.ctx.example:
@@ -433,6 +439,22 @@ class SettingsPage(Page):
             label(used, "small"),
             row(captions[2], battery, None),
         ]
+
+    def _plan(self) -> Card:
+        card = self._section(tr("Planta e mapa"))
+        name = label(tr("Roda do mouse e touchpad"), wrap=False)
+        wheel = self._choice(tr("Roda do mouse e touchpad"),
+                             [(tr(text), key) for key, text in WHEEL_TEXT],
+                             self.ctx.config.plan_wheel, "plan_wheel")  # fmt: skip
+        name.setBuddy(wheel)
+        card.add(row(name, wheel, None))
+        note = tr(
+            "No automático, a roda do mouse aproxima e dois dedos no touchpad movem. Com Ctrl, "
+            "os dois aproximam."
+        )
+        card.add(label(note, "small"))
+        card.add(self._switch(tr("Trocar de ferramenta com uma letra (P: parede)"), "plan_letters"))
+        return card
 
     def _privacy(self) -> Card:
         card = self._section(tr("Privacidade"))

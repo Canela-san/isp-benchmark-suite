@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
 from functools import partial
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QDate, QDateTime, Qt, QTime
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -21,8 +22,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ispbench.domain.clock import format_utc
 from ispbench.gui import icons, theme
-from ispbench.gui.widgets import button, label, row
+from ispbench.gui.widgets import DateBox, button, label, row
 from ispbench.i18n import tr
 
 
@@ -179,6 +181,59 @@ def ask(
     dialog.exec()
     dialog.deleteLater()
     return clicked[0] if clicked else None
+
+
+def ask_text(
+    parent: QWidget, title: str, text: str, value: str, action: str, *, most: int = 60
+) -> str | None:
+    """One thing to write. ``None`` when the person gives up."""
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(title)
+    dialog.setAccessibleDescription(text)
+    layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(24, 22, 24, 18)
+    layout.setSpacing(12)
+    layout.addWidget(label(title, "h3"))
+    if text:
+        layout.addWidget(label(text, "muted"))
+    field = QLineEdit(value)
+    field.setAccessibleName(title)
+    field.setMaxLength(most)
+    field.selectAll()
+    layout.addWidget(field)
+    ok = button(action, "primary", on_click=dialog.accept)
+    ok.setDefault(True)
+    layout.addLayout(row(None, button(tr("Cancelar"), on_click=dialog.reject), ok))
+    dialog.setMinimumWidth(420)
+    accepted = dialog.exec() == QDialog.DialogCode.Accepted
+    written = field.text().strip()
+    dialog.deleteLater()
+    return written if accepted else None
+
+
+def ask_when(parent: QWidget, title: str, text: str, action: str) -> str | None:
+    """A moment, in UTC. ``None`` when the person gives up."""
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(title)
+    dialog.setAccessibleDescription(text)
+    layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(24, 22, 24, 18)
+    layout.setSpacing(12)
+    layout.addWidget(label(title, "h3"))
+    layout.addWidget(label(text, "muted"))
+    when = DateBox(theme.current())
+    when.setAccessibleName(title)
+    when.setMaximumDateTime(QDateTime.currentDateTime())
+    when.setDateTime(QDateTime(QDate.currentDate(), QTime(0, 0)))
+    layout.addWidget(when)
+    ok = button(action, "primary", on_click=dialog.accept)
+    ok.setDefault(True)
+    layout.addLayout(row(None, button(tr("Cancelar"), on_click=dialog.reject), ok))
+    dialog.setMinimumWidth(440)
+    accepted = dialog.exec() == QDialog.DialogCode.Accepted
+    moment = datetime.fromtimestamp(when.dateTime().toSecsSinceEpoch(), UTC)
+    dialog.deleteLater()
+    return format_utc(moment) if accepted else None
 
 
 def confirm(

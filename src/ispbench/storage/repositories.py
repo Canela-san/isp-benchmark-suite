@@ -11,6 +11,7 @@ from dataclasses import replace
 from enum import StrEnum
 from typing import Any
 
+from ispbench.domain.backdrop import Backdrop, Placing, read_placing
 from ispbench.domain.clock import utc_now
 from ispbench.domain.enums import (
     AccessTech,
@@ -268,6 +269,36 @@ class FloorPlanRepository:
             (plan.id, plan.title, plan.drawing(), plan.created_at, plan.updated_at),
         )
 
+    def backdrops(self, plan_id: str) -> dict[str, Backdrop]:
+        """The pictures under the floors of a plan."""
+        rows = self._conn.execute("SELECT * FROM floor_plan_image WHERE plan_id = ?", (plan_id,))
+        return {
+            r["floor"]: Backdrop(plan_id, r["floor"], r["image"], read_placing(r["place_json"]))
+            for r in rows
+        }
+
+    def set_backdrop(self, backdrop: Backdrop) -> None:
+        with transaction(self._conn):
+            self._conn.execute(
+                """INSERT INTO floor_plan_image (plan_id, floor, image, place_json)
+                   VALUES (?, ?, ?, ?) ON CONFLICT (plan_id, floor) DO UPDATE SET
+                   image = excluded.image, place_json = excluded.place_json""",
+                (backdrop.plan_id, backdrop.floor, backdrop.image, backdrop.place.text()),
+            )
+
+    def move_backdrop(self, plan_id: str, floor: str, place: Placing) -> None:
+        with transaction(self._conn):
+            self._conn.execute(
+                "UPDATE floor_plan_image SET place_json = ? WHERE plan_id = ? AND floor = ?",
+                (place.text(), plan_id, floor),
+            )
+
+    def drop_backdrop(self, plan_id: str, floor: str) -> None:
+        with transaction(self._conn):
+            self._conn.execute(
+                "DELETE FROM floor_plan_image WHERE plan_id = ? AND floor = ?", (plan_id, floor)
+            )
+
     def delete(self, plan_id: str) -> None:
         """The scenarios that used it stay, without a plan; the runs keep their rooms."""
         with transaction(self._conn):
@@ -463,7 +494,7 @@ class RunRepository:
         "wifi_rssi_dbm", "wifi_tx_mbps", "wifi_rx_mbps", "isp_asn", "isp_name_seen",
         "background_mbps", "computer_id", "adapter_key", "adapter_name", "router_name",
         "ignored", "flags", "context_json", "room", "spot_x", "spot_y",
-        "plan_id", "tags", "starred",
+        "plan_id", "tags", "starred", "floor",
     )  # fmt: skip
     _LISTED_NAMES = tuple(c for c in _RUN_COLUMNS if c != "context_json")
     _LISTED = ", ".join(_LISTED_NAMES)
@@ -517,7 +548,7 @@ class RunRepository:
             r.isp_asn, r.isp_name_seen, r.background_mbps, r.computer_id, r.adapter_key,
             r.adapter_name, r.router_name, int(r.ignored), _json_list(r.flags),
             json.dumps(dict(r.context), ensure_ascii=False, sort_keys=True), r.room,
-            *(r.spot or (None, None)), r.plan_id, _json_list(r.tags), int(r.starred),
+            *(r.spot or (None, None)), r.plan_id, _json_list(r.tags), int(r.starred), r.floor,
         )  # fmt: skip
         placeholders = ", ".join("?" * len(self._RUN_COLUMNS))
         execute = self._conn.execute
@@ -610,7 +641,7 @@ class RunRepository:
         return StoredContext(read)
 
     def _run_from_row(self, row: sqlite3.Row) -> Run:
-        """A row of ``_LISTED`` or ``_WHOLE``. By position: asking a row for 37 columns by name is
+        """A row of ``_LISTED`` or ``_WHOLE``. By position: asking a row for 40 columns by name is
         most of the time a year of runs takes to load."""
         values = dict(zip(self._LISTED_NAMES, row, strict=False))
         whole = len(row) > len(self._LISTED_NAMES) and "context_json" in row.keys()  # noqa: SIM118
@@ -1142,11 +1173,32 @@ class RunRepository:
         room: str | None,
         spot: tuple[float, float] | None = None,
         plan_id: str | None = None,
+        floor: str | None = None,
     ) -> int:
         """Say where runs were made. Another room is another place: the spot goes, unless given."""
         x, y = spot or (None, None)
-        what = "room = ?, spot_x = ?, spot_y = ?, plan_id = ?"
-        return self._change(run_ids, what, room, x, y, plan_id if spot else None)
+        what = "room = ?, spot_x = ?, spot_y = ?, plan_id = ?, floor = ?"
+        there = (plan_id, floor) if spot else (None, None)
+        return self._change(run_ids, what, room, x, y, *there)
+
+    def spots(self, plan_id: str) -> dict[str, tuple[str | None, tuple[float, float]]]:
+        """The floor and the place of every run made on a plan, the ones in the trash included:
+        they may come back."""
+        rows = self._conn.execute(
+            "SELECT id, floor, spot_x, spot_y FROM run WHERE plan_id = ? AND spot_x IS NOT NULL",
+            (plan_id,),
+        )
+        return {str(r["id"]): (r["floor"], (r["spot_x"], r["spot_y"])) for r in rows}
+
+    def move_spots(self, places: Mapping[str, tuple[float, float]]) -> None:
+        """The home was corrected, and what was measured in it goes along."""
+        with transaction(self._conn):
+            self._conn.executemany(
+                "UPDATE run SET spot_x = ?, spot_y = ? WHERE id = ? AND spot_x IS NOT NULL",
+                [(x, y, run_id) for run_id, (x, y) in places.items()],
+            )
+        for run_id in places:
+            self._kept.pop(run_id, None)
 
     def last_room(self, scenario_id: str) -> str | None:
         """Where the last run of a scenario was made, when it was said."""

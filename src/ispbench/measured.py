@@ -161,7 +161,7 @@ def _changeable(run: Run) -> tuple[object, ...]:
     """What people may change in a run; what was measured stays as it was."""
     return (
         run.scenario_id, run.campaign_id, run.title, run.notes, run.room, run.spot, run.plan_id,
-        run.ignored, run.flags, run.tags, run.starred,
+        run.floor, run.ignored, run.flags, run.tags, run.starred,
     )  # fmt: skip
 
 

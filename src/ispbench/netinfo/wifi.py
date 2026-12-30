@@ -91,6 +91,62 @@ class Around:
     """The loudest of the overlapping ones."""
 
 
+@dataclass(frozen=True, slots=True)
+class Heard:
+    """An access point in sight. Neither its name nor its address: only whether it is of this
+    home."""
+
+    freq_mhz: int
+    signal_dbm: float
+    mine: bool = False
+    connected: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Seen:
+    """As the system tells it. It goes no further than ``netinfo``: see ``without_names``."""
+
+    connected: bool
+    name: str
+    address: str
+    freq_mhz: int
+    signal_dbm: float
+
+
+def _same_device(one: str, other: str) -> bool:
+    """The radios of one device, and the devices of one kit, have addresses that only differ at
+    the ends."""
+    a, b = one.lower().split(":"), other.lower().split(":")
+    return len(a) == len(b) == 6 and a[1:5] == b[1:5]
+
+
+def without_names(seen: Sequence[Seen]) -> list[Heard]:
+    """Which ones are of this home, and then nothing that says whose the others are."""
+    own = [s for s in seen if s.connected]
+    return [
+        Heard(
+            s.freq_mhz, s.signal_dbm, s.connected or any(
+                (s.name and s.name == o.name) or _same_device(s.address, o.address) for o in own
+            ), s.connected,
+        )
+        for s in seen
+    ]  # fmt: skip
+
+
+def parse_nmcli_heard(text: str) -> list[Heard]:
+    """``nmcli -t -f IN-USE,SSID-HEX,BSSID,FREQ,SIGNAL dev wifi list``."""
+    seen = []
+    for line in text.splitlines():
+        match = re.fullmatch(
+            r"([* ]?):([0-9A-Fa-f]*):((?:[0-9A-Fa-f]{2}\\?:){5}[0-9A-Fa-f]{2}):(\d+) MHz:(\d+)",
+            line.strip("\n"),
+        )
+        if match:
+            seen.append(Seen(match[1] == "*", match[2], match[3].replace("\\", ""),
+                              int(match[4]), int(match[5]) / 2 - 100))  # fmt: skip
+    return without_names(seen)
+
+
 def channel_block(freq_mhz: int, width_mhz: int) -> tuple[float, int, int]:
     """Two access points with the same block share the air. In 5 and 6 GHz the channels are grouped
     in fixed blocks of 40, 80 and 160 MHz."""

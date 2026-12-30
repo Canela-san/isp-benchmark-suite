@@ -294,6 +294,9 @@ def run(
         str | None,
         typer.Option("--spot", hidden=True, help="Onde na planta, em metros: 3.5,2"),
     ] = None,
+    floor: Annotated[
+        str | None, typer.Option("--floor", hidden=True, help="Em que andar da planta.")
+    ] = None,
     provider: Annotated[
         Provider | None,
         typer.Option("--provider", help="Teste de velocidade (padrão: o da configuração)."),
@@ -400,6 +403,7 @@ def run(
                 notes=notes,
                 room=same_room(db, target.id, room),
                 spot=_spot(spot),
+                floor=floor,
                 progress=progress,
                 simulate=simulate,
                 control=control,
@@ -456,6 +460,7 @@ def measure(
     notes: str = "",
     room: str | None = None,
     spot: tuple[float, float] | None = None,
+    floor: str | None = None,
     progress: ProgressMode = ProgressMode.NONE,
     campaign_id: str | None = None,
     simulate: bool = False,
@@ -507,6 +512,7 @@ def measure(
         "notes": notes,
         "room": room,
         "spot": spot,
+        "floor": floor,
         "no_speed": no_speed,
         "sink": sink,
     }

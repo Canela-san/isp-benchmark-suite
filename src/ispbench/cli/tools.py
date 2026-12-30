@@ -234,6 +234,113 @@ def tool_ping(
         )
 
 
+SimulateOption = Annotated[bool, typer.Option("--simulate", hidden=True)]
+LOOK_S = 0.25
+"""How often the card is asked which device it is on, during a walk."""
+
+
+@tool_app.command("channels")
+def tool_channels(as_json: JsonOption = False, simulate: SimulateOption = False) -> None:
+    """Mostra os canais de Wi-Fi em volta e diz se vale trocar o do roteador."""
+    from ispbench import netinfo
+    from ispbench.analysis.air import read_air
+    from ispbench.simnet import simulated_air
+
+    context = netinfo.collect() if not simulate else None
+    if context is not None and context.wifi is None:
+        raise CliError("o computador não está no Wi-Fi, e só ele ouve as redes em volta")
+    found = simulated_air() if context is None else netinfo.heard(context)
+    if not found:
+        raise CliError("o sistema não informou as redes em volta. No Windows, isto pede a "
+                       "permissão de Localização; no Linux, o NetworkManager")  # fmt: skip
+    air = read_air(found)
+    gateway = context.gateway_v4 if context is not None else "192.168.1.1"
+    if as_json:
+        _event("done", gateway=gateway, **dataclasses.asdict(air))
+        return
+    for band in air.bands:
+        name = textfmt.number(band.band, 1 if band.band == 2.4 else 0)
+        console.print(f"[bold]{name} GHz[/]: {band.networks} redes de outras casas")
+        table = Table()
+        for title in ("Canal", "Redes", "Mais forte"):
+            table.add_column(title, justify="right")
+        for busy in band.busy:
+            here = " (o seu)" if busy.channel == band.channel else ""
+            table.add_row(f"{busy.channel}{here}", str(busy.networks),
+                          f"{textfmt.number(busy.strongest_dbm, 0)} dBm")  # fmt: skip
+        console.print(table)
+        if band.now is None:
+            continue
+        if band.best is None:
+            console.print(f"O canal {band.channel} está bom: trocar não mudaria muito.")
+        else:
+            console.print(f"Vale trocar do canal {band.channel} para o {band.best.channel}.")
+
+
+@tool_app.command("mesh")
+def tool_mesh(as_json: JsonOption = False, simulate: SimulateOption = False) -> None:
+    """Acompanha o computador pela casa: em que aparelho do Wi-Fi ele está, e quanto a conexão
+    para ao passar de um para outro."""
+    from ispbench import netinfo
+    from ispbench.analysis.air import RoamWatch
+
+    context = netinfo.collect()
+    gateway = context.gateway_v4 or context.gateway_v6
+    if not simulate and (context.wifi is None or gateway is None):
+        raise CliError("o computador não está no Wi-Fi")
+    watch = RoamWatch()
+    began = time.monotonic()
+
+    def look(turn: int) -> tuple[str | None, float | None, float | None]:
+        if simulate:
+            return _simulated_walk(turn)
+        wifi = netinfo.wifi_now(context)
+        if wifi is None:
+            return None, None, None
+        around = netinfo.heard(context, scan=False) if turn % 20 == 0 else None
+        louder = max((h.signal_dbm for h in around or () if h.mine and not h.connected),
+                     default=None)  # fmt: skip
+        return wifi.bssid, wifi.rssi_dbm, louder
+
+    async def work() -> None:
+        icmp = None if simulate else _icmp()
+        turn, louder = 0, None
+        while True:
+            start = time.monotonic()
+            bssid, signal, found = await asyncio.to_thread(look, turn)
+            louder = found if found is not None else louder
+            watch.seen(time.monotonic() - began, bssid, signal, louder)
+            if icmp is None:
+                answered, wait = True, 4.0
+            else:
+                result = await icmp.echo(str(gateway), timeout=1.0)
+                answered, wait = result.answered, (result.rtt_us or 0) / 1000
+            roam = watch.answered(time.monotonic() - began) if answered else None
+            if roam is not None and as_json:
+                _event("roam", **dataclasses.asdict(roam))
+            elif roam is not None:
+                console.print(f"Passou do aparelho {roam.before} para o {roam.after}: "
+                              f"{textfmt.ms(roam.stopped_ms)} sem resposta")  # fmt: skip
+            if as_json and not _event(
+                "row", node=watch.node, signal=signal, ms=wait if answered else None,
+                stuck=watch.stuck,
+            ):  # fmt: skip
+                return
+            turn += 1
+            await asyncio.sleep(max(0.0, LOOK_S - (time.monotonic() - start)))
+
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(work())
+
+
+def _simulated_walk(turn: int) -> tuple[str, float, float | None]:
+    """Away from a device and into the reach of another, that the computer takes long to join."""
+    step = turn % 160
+    if step < 100:
+        return "02:00:00:00:00:01", -48.0 - step * 0.32, -52.0 if step > 40 else None
+    return "02:00:00:00:00:02", -50.0 - (step - 100) * 0.1, None
+
+
 @tool_app.command("calc")
 def tool_calc(
     mbps: Annotated[float, typer.Argument(help="Velocidade em Mbps.", min=0.01)],

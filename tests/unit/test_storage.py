@@ -19,11 +19,13 @@ from ispbench.domain import (
     ThroughputKind,
     ThroughputTest,
 )
+from ispbench.domain.backdrop import Backdrop, Placing
 from ispbench.measured import measured, tidy
 from ispbench.storage import Database, SchemaTooNewError, connect
 from ispbench.storage import migrations as migrations_module
 from ispbench.storage.migrations import Migration
 from tests.factories import add_old_run, add_old_scenario, make_run, make_scenario
+from tests.homes import draw_home
 
 
 def _tables(conn: sqlite3.Connection) -> set[str]:
@@ -32,12 +34,12 @@ def _tables(conn: sqlite3.Connection) -> set[str]:
 
 
 def test_new_database_has_the_whole_schema(db: Database) -> None:
-    assert db.schema_version == migrations_module.latest_version() == 6
+    assert db.schema_version == migrations_module.latest_version() == 7
     assert {
         "scenario", "campaign", "campaign_skip", "run", "run_private", "target", "latency_series",
         "latency_sample", "throughput_test", "throughput_sample", "route_trace", "route_hop",
         "run_event", "computer", "run_summary", "watch_span", "outage", "milestone",
-        "board", "saved_filter",
+        "board", "saved_filter", "floor_plan", "floor_plan_image",
     } <= _tables(db.conn)  # fmt: skip
     assert db.migration.from_version == 0
     assert db.migration.backup is None
@@ -343,3 +345,43 @@ def test_numbers_are_computed_once_and_follow_the_run(tmp_path: Path) -> None:
     with Database.open(path) as db:
         [fresh] = measured(db)
         assert fresh.metrics.latency_ms is None
+
+
+# --- the home -------------------------------------------------------------------------------------
+
+
+def test_the_picture_under_a_plan(db: Database) -> None:
+    db.plans.save(draw_home())
+    first = Backdrop("casa", "f1", b"png", Placing(x=1000, y=2000.5, scale=4.25, angle=-3, fade=30))
+    db.plans.set_backdrop(first)
+    db.plans.set_backdrop(Backdrop("casa", "f2", b"other", Placing()))
+    assert db.plans.backdrops("casa")["f1"] == first
+    moved = Placing(x=1, y=2, scale=3, locked=False)
+    db.plans.move_backdrop("casa", "f1", moved)
+    assert db.plans.backdrops("casa")["f1"] == Backdrop("casa", "f1", b"png", moved)
+    db.plans.save(draw_home())  # changing the drawing does not lose it
+    db.plans.drop_backdrop("casa", "f2")
+    assert set(db.plans.backdrops("casa")) == {"f1"}
+    db.plans.delete("casa")
+    assert not db.conn.execute("SELECT COUNT(*) FROM floor_plan_image").fetchone()[0]
+
+
+def test_a_spot_goes_along_with_the_wall_and_knows_its_floor(db: Database) -> None:
+    scenario = make_scenario(plan_id="casa")
+    db.plans.save(draw_home())
+    db.scenarios.add(scenario)
+    placed = make_run(scenario.id, room="Sala", spot=(1.5, 2.0), plan_id="casa", floor="f2")
+    named = make_run(scenario.id, room="Sala")
+    for run in (placed, named):
+        db.runs.add(RunBundle(run=run))
+    assert db.runs.get(placed.id) == placed
+    assert db.runs.spots("casa") == {placed.id: ("f2", (1.5, 2.0))}
+    db.runs.discard([placed.id])  # it may come back
+    assert set(db.runs.spots("casa")) == {placed.id}
+    db.runs.move_spots({placed.id: (3.543, 2.0), named.id: (9.0, 9.0)})
+    moved, still = db.runs.get(placed.id), db.runs.get(named.id)
+    assert moved is not None and (moved.spot, moved.floor) == ((3.543, 2.0), "f2")
+    assert still is not None and still.spot is None
+    db.runs.set_room([placed.id], "Quarto")  # said by hand: another place, of no known spot
+    moved = db.runs.get(placed.id)
+    assert moved is not None and (moved.spot, moved.plan_id, moved.floor) == (None, None, None)

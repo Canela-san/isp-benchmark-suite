@@ -9,9 +9,11 @@ from datetime import date, datetime
 from typing import Protocol
 
 from ispbench import textfmt
+from ispbench.analysis import heatmap as homeheat
 from ispbench.analysis.compare import MetricComparison
 from ispbench.analysis.verdicts import Verdict
-from ispbench.domain import Place
+from ispbench.domain import FloorPlan, Place
+from ispbench.domain.floorplan import Point
 from ispbench.i18n import N_, tr
 
 Rows = tuple[list[str], list[list[str]]]
@@ -470,6 +472,44 @@ class Uses:
                 ),
             ]
             for use, found in self.lines
+        ]
+
+
+@dataclass(slots=True)
+class Home:
+    """A floor of a home, with what was measured in it."""
+
+    @dataclass(slots=True)
+    class Dot:
+        at: Point
+        room: str
+        value: float
+        count: int
+        row: int
+        """The newest run made there."""
+        exact: bool
+
+    plan: FloorPlan
+    floor: str
+    name: str
+    """Of the metric."""
+    unit: str
+    dots: list[Dot]
+    rooms: dict[str, float]
+    """The number of each room, by the id of its name."""
+    painted: homeheat.Heat | None = None
+    ends: tuple[float, float] = (0.0, 1.0)
+    """The worst and the best of the colors; the same for every map of the chart."""
+
+    @property
+    def empty(self) -> bool:
+        return not self.dots
+
+    def rows(self) -> Rows:
+        head = [tr("Lugar"), self.name, tr("Medições")]
+        return head, [
+            [d.room or tr("Ponto"), textfmt.unit(d.value, self.unit), str(d.count)]
+            for d in self.dots
         ]
 
 

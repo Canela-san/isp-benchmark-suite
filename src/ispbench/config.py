@@ -24,6 +24,7 @@ NOTIFY = ("problems", "all", "none")
 QUIET_DAYS = ("none", "weekdays", "every")
 WATCH_NOTIFY = ("each", "daily", "none")
 BATTERY = ("normal", "latency", "wait")
+WHEELS = ("auto", "zoom", "pan")
 BY_HAND = "manual"
 """A pause without an end: it lasts until the person resumes."""
 _CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
@@ -86,6 +87,18 @@ class Config:
     """Whose connection the outage watch looks at."""
     watch_notify: str = "each"
     """What it tells: ``each`` outage (never at night), a ``daily`` summary, or ``none``."""
+    map_show: str = ""
+    plan_show: str = ""
+    """What appears on the map and on the plan (``gui/plan/showing.py``); empty for the usual."""
+    plan_wheel: str = "auto"
+    """What the wheel does over the plan: ``zoom``, ``pan``, or ``auto`` to tell the mouse from
+    the touchpad."""
+    plan_letters: bool = True
+    """A letter alone changes the tool."""
+    plan_step: int = -1
+    """Of the grid, in millimeters; -1 to follow how close the drawing is."""
+    plan_magnet: bool = True
+    plan_square: bool = True
     battery: str = "normal"
     """What a campaign does without the charger: ``normal``, only ``latency``, or ``wait``."""
 
@@ -133,6 +146,8 @@ def _from_dict(data: dict[str, Any]) -> Config:
     quiet = str(campaigns.get("quiet_days", "none"))
     battery = str(campaigns.get("battery", "normal"))
     only = data.get("only", {})
+    plan = data.get("plan", {})
+    wheel, step = str(plan.get("wheel", "auto")), plan.get("step", -1)
     columns, home_days = app.get("history_columns", ()), app.get("home_days", 7)
     try:
         hops = max(0, int(export.get("trim_route_hops", 2)))
@@ -180,6 +195,13 @@ def _from_dict(data: dict[str, Any]) -> Config:
         monthly_limit_gb=limit if math.isfinite(limit) else 0.0,
         speed_on_metered=bool(campaigns.get("speed_on_metered", False)),
         battery=battery if battery in BATTERY else "normal",
+        map_show=str(plan.get("map_show", "")),
+        plan_show=str(plan.get("plan_show", "")),
+        plan_wheel=wheel if wheel in WHEELS else "auto",
+        plan_letters=bool(plan.get("letters", True)),
+        plan_step=step if isinstance(step, int) and -1 <= step <= 1000 else -1,
+        plan_magnet=bool(plan.get("magnet", True)),
+        plan_square=bool(plan.get("square", True)),
     )
 
 
@@ -197,6 +219,15 @@ def save(config: Config, path: Path | None = None) -> Path:
         "general": {"language": config.language, "theme": config.theme},
         "throughput": {"provider": config.provider, "ndt7_consent": config.ndt7_consent},
         "export": {"trim_route_hops": config.trim_route_hops},
+        "plan": {
+            "map_show": config.map_show,
+            "plan_show": config.plan_show,
+            "wheel": config.plan_wheel,
+            "letters": config.plan_letters,
+            "step": config.plan_step,
+            "magnet": config.plan_magnet,
+            "square": config.plan_square,
+        },
         "app": {
             "onboarded": config.onboarded,
             "active_scenario": config.active_scenario,

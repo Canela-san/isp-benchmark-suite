@@ -228,7 +228,7 @@ def known_rooms(db: Database, scenario: Scenario) -> list[str]:
     """The rooms to offer: the ones measured, the last one first, then the others of the plan."""
     names = db.runs.rooms(scenario.id)
     plan = db.plans.get(scenario.plan_id)
-    others = [room.name for room in plan.rooms] if plan is not None else []
+    others = plan.room_names() if plan is not None else []
     if (place := room_as_place(scenario)) is not None:
         others.append(place)
     known = {name.casefold() for name in names}
@@ -253,9 +253,10 @@ def set_room(
     room: str | None,
     spot: Point | None = None,
     plan_id: str | None = None,
+    floor: str | None = None,
 ) -> int:
     """Say where runs were made. Returns how many changed."""
-    return db.runs.set_room(run_ids, room, spot, plan_id)
+    return db.runs.set_room(run_ids, room, spot, plan_id, floor)
 
 
 @dataclass(frozen=True, slots=True)

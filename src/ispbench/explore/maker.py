@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-from ispbench import textfmt
+from ispbench import homemap, textfmt
 from ispbench.analysis import outages
 from ispbench.analysis import stability as steadiness
 from ispbench.analysis.cable import is_below
@@ -22,6 +22,7 @@ from ispbench.analysis.compare import (
     lowered,
     sample,
 )
+from ispbench.analysis.heatmap import heat
 from ispbench.analysis.stats import percentile
 from ispbench.analysis.student import t_point
 from ispbench.analysis.verdicts import Verdict, builtin_thresholds, verdicts
@@ -196,6 +197,8 @@ class Maker:
             return self._calendars(view, sides)
         if view.chart is Chart.WEEK_DIFFERENCE:
             return self._week_differences(view, sides)
+        if view.chart is Chart.HOME:
+            return self._homes(view, sides)
         make = self._make[view.chart]
         if view.each and view.chart in REPEATED:
             column = self.table.column(view.each)
@@ -764,6 +767,61 @@ class Maker:
 
     # --- words ----------------------------------------------------------------------------------
 
+    def _homes(self, view: View, sides: Sequence[Chosen]) -> list[data.Part]:
+        """A map of each side; a single one when the sides are the rooms of the same home."""
+        if self.board.split == "room":
+            groups = [("", sorted({i for s in sides for i in s.rows}))]
+        else:
+            groups = [(s.name if len(sides) > 1 else "", list(s.rows)) for s in sides]
+        numbers, plans = self.table.numbers(view.metric), self.table.around.plans
+        known = {self.table.items[i].run.id: i for _, rows in groups for i in rows}
+
+        def value(place: homemap.Place) -> float | None:
+            found = [v for m in place.items if (v := numbers[known[m.run.id]]) is not None]
+            return statistics.median(found) if found else None
+
+        drawn = []
+        for name, rows in groups:
+            by_plan: dict[str, list[int]] = defaultdict(list)
+            for i in rows:
+                scenario = self.table.scenario(i)
+                if scenario is not None and scenario.plan_id in plans:
+                    by_plan[scenario.plan_id or ""].append(i)
+            if by_plan:
+                plan = plans[max(by_plan, key=lambda key: len(by_plan[key]))]
+                items = [self.table.items[i] for i in reversed(by_plan[plan.id])]
+                places = [p for p in homemap.places(plan, items)[0] if value(p) is not None]
+                drawn.append((name, plan, places))
+        values = [v for _, _, places in drawn for p in places if (v := value(p)) is not None]
+        if not values:
+            return []
+        metric = metrics.named(view.metric)
+        if view.metric == "signal_dbm":
+            ends = homemap.metric_of("signal").scale(values)
+        else:
+            ends = (0.0, max(values) or 1.0)
+            ends = ends if metric.higher_is_better else (ends[1], ends[0])
+        parts = []
+        for name, plan, places in drawn:
+            for number, floor in enumerate(plan.floors):
+                here = [p for p in places if p.floor == floor.id]
+                if not here:
+                    continue
+                grounds = homemap.Grounds.of(plan, floor.id, [p.at for p in here])
+                samples = homemap.samples(plan, floor.id, places, value)
+                dots = [
+                    data.Home.Dot(p.at, p.room or "", value(p) or 0.0, len(p.items),
+                                  known[p.items[0].run.id], p.exact)
+                    for p in here
+                ]  # fmt: skip
+                level = homemap.floor_name(floor, number) if len(plan.floors) > 1 else ""
+                parts.append(data.Part(", ".join(x for x in (name, level) if x), data.Home(
+                    plan, floor.id, metric.title, metric.unit, dots,
+                    homemap.room_values(here, floor.id, plan, value),
+                    heat(grounds.best(samples), samples) if grounds is not None else None, ends,
+                )))  # fmt: skip
+        return parts[:MOST_REPEATED]
+
     def _failed(self, view: View, sides: Sequence[Chosen]) -> int:
         """A test that failed has no number, but it must not vanish."""
         if view.chart in WITHOUT_METRIC or view.metric not in metrics.FAILED_TESTS:
@@ -792,6 +850,13 @@ class Maker:
             return tr("Nenhuma destas medições mediu perda ou jitter.")
         if view.chart is Chart.FALLS:
             return tr("Ligue o vigia em Quedas: ele anota cada vez que a internet cai.")
+        if view.chart is Chart.HOME and not any(
+            (s := self.table.scenario(i)) is not None and s.plan_id in self.table.around.plans
+            for side in sides for i in side.rows
+        ):  # fmt: skip
+            return tr(
+                "Desenhe a casa em Mapa e meça em cada cômodo: ela aparece aqui com as cores."
+            )
         if view.chart is Chart.WITHIN:
             return tr("Nenhuma destas medições guardou a velocidade segundo a segundo.")
         rows = [i for side in sides for i in side.rows]

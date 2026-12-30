@@ -5,19 +5,27 @@ from __future__ import annotations
 
 import asyncio
 import math
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
-from ispbench.domain import FloorPlan, Medium, Profile, RunBundle, Scenario
-from ispbench.domain.clock import format_utc
-from ispbench.domain.floorplan import (
-    Point,
-    RoomLabel,
-    door_at,
-    rectangle,
-    settle,
-    with_walls,
+from ispbench.analysis.metrics import RunMetrics
+from ispbench.domain import (
+    FloorPlan,
+    Medium,
+    Profile,
+    Run,
+    RunBundle,
+    RunStatus,
+    Scenario,
+    Trigger,
 )
+from ispbench.domain import plan_edit as edit
+from ispbench.domain import plan_shapes as shapes
+from ispbench.domain.clock import format_utc
+from ispbench.domain.floorplan import Floor, Point, to_mm
+from ispbench.homemap import Place, room_at
+from ispbench.measured import Measured, Seen
 from ispbench.runner.core import Runner
 from ispbench.runner.profiles import PROFILES
 from ispbench.simnet import SimConfig, SimLink, SimNetwork
@@ -35,13 +43,16 @@ ROUTER: Point = (1.0, 0.7)
 
 
 def draw_home(plan_id: str = "casa", title: str = "Casa") -> FloorPlan:
-    plan = FloorPlan(id=plan_id, title=title, created_at=NOW, updated_at=NOW)
-    names = []
-    for name, (a, b) in ROOMS.items():
-        plan = with_walls(plan, settle(plan, rectangle(a, b)))
-        names.append(RoomLabel(name, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)))
-    doors = tuple(d for at in DOORS if (d := door_at(plan, at)) is not None)
-    return replace(plan, doors=doors, rooms=tuple(names), router=ROUTER)
+    floor = Floor(id="f1")
+    for name, corners in ROOMS.items():
+        a, b = (to_mm(p) for p in corners)
+        floor = edit.with_walls(floor, edit.settle(floor, edit.rectangle(a, b)))
+        floor = edit.with_room(floor, ((a[0] + b[0]) // 2, (a[1] + b[1]) // 2), name)
+    for at in map(to_mm, DOORS):
+        wall = min(floor.walls, key=lambda w: shapes.off_line(at, *floor.ends(w)))
+        floor = edit.with_opening(floor, wall.id, "door", math.dist(floor.ends(wall)[0], at))
+    floor = edit.with_device(floor, "router", to_mm(ROUTER))
+    return FloorPlan(id=plan_id, title=title, floors=(floor,), created_at=NOW, updated_at=NOW)
 
 
 def config_at(spot: Point, seed: int = 0) -> SimConfig:
@@ -94,3 +105,20 @@ SWEEP: list[tuple[Point | None, str | None]] = [
     ((6.7, 7.0), "Escritório"),
     ((8.6, 5.0), "Escritório"),
 ]
+
+
+def spots_with_signal(plan: FloorPlan, signal: Callable[[Point], float]) -> list[Place]:
+    """Three spots in each room, with a signal and nothing else."""
+    floor = plan.floors[0]
+    found = []
+    for (left, top), (right, bottom) in ROOMS.values():
+        for x, y in ((0.2, 0.25), (0.75, 0.4), (0.4, 0.8)):
+            at = (left + x * (right - left), top + y * (bottom - top))
+            name = f"{at[0]:.2f}-{at[1]:.2f}"
+            run = Run(id=name, scenario_id="s", profile=Profile.SWEEP, trigger=Trigger.MANUAL,
+                      status=RunStatus.OK, started_at=NOW, local_tz="UTC", app_version="0",
+                      method_version=1, iface_kind=Medium.WIFI)  # fmt: skip
+            metrics = RunMetrics(name, "s", NOW, datetime(2026, 12, 1, tzinfo=UTC), 1)
+            item = Measured(run, metrics, Seen(signal_dbm=signal(at)))
+            found.append(Place(at, room_at(floor, at), True, (item,), floor.id))
+    return found

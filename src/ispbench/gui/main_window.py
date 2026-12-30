@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections import Counter
 from functools import partial
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenu,
     QStackedWidget,
     QToolButton,
     QVBoxLayout,
@@ -61,6 +62,7 @@ NAV = (
     ("lan", "router", N_("Rede local")),
     ("tools", "wrench", N_("Ferramentas")),
 )
+SIDE_WIDTH, NARROW_WIDTH = 248, 68
 FINDER_RUNS = 400
 """How many of the last runs can be found by name."""
 
@@ -108,10 +110,10 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        sidebar = QFrame()
+        sidebar = self.sidebar = QFrame()
         sidebar.setObjectName("appSidebar")  # "sidebar" is the name of a part of QFileDialog
-        sidebar.setFixedWidth(248)
-        side = QVBoxLayout(sidebar)
+        sidebar.setFixedWidth(SIDE_WIDTH)
+        side = self._side = QVBoxLayout(sidebar)
         side.setContentsMargins(18, 22, 18, 18)
         side.setSpacing(4)
         logo = QLabel()
@@ -128,15 +130,25 @@ class MainWindow(QMainWindow):
         find.setCursor(Qt.CursorShape.PointingHandCursor)
         find.clicked.connect(self.open_finder)
         for keys, act in ((QKeySequence("Ctrl+K"), self.open_finder),
+                          (QKeySequence("F11"), self.toggle_full),
                           (QKeySequence(QKeySequence.StandardKey.Undo), self.undo)):  # fmt: skip
             QShortcut(keys, self).activated.connect(act)
         side.addLayout(row(logo, brand, None, find, spacing=10))
         side.addSpacing(22)
-        side.addWidget(label(tr("Cenário ativo"), "small"))
+        switch_name = label(tr("Cenário ativo"), "small")
+        side.addWidget(switch_name)
         self.switch = NameCombo(on_dark=True)
         self.switch.setAccessibleName(tr("Cenário ativo"))
         self.switch.activated.connect(self._switch_scenario)
         side.addWidget(self.switch)
+        self.switch_small = QToolButton()
+        self.switch_small.setProperty("nav", True)
+        self.switch_small.setIcon(icons.icon("map-pin", t.sidebar_text, 18))
+        self.switch_small.setIconSize(icons.size(18))
+        self.switch_small.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.switch_small.clicked.connect(self._open_switch)
+        self.switch_small.hide()
+        side.addWidget(self.switch_small)
         side.addSpacing(18)
 
         self.pages = QStackedWidget()
@@ -154,6 +166,7 @@ class MainWindow(QMainWindow):
         self.map.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
         self.map.create_scenario.connect(self._create_scenario)
         self.map.over.connect(self.measurement_over.emit)
+        self.map.spread.connect(lambda _: self._make_room())
         self.campaigns = CampaignsPage(self.ctx)
         self.campaigns.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
         self.campaigns.create_scenario.connect(self._create_scenario)
@@ -223,7 +236,10 @@ class MainWindow(QMainWindow):
         last = (len(entries) + 1) % 10  # after 9 comes 0, as on the keyboard
         side.addWidget(self._nav_button("settings", "settings", tr("Configurações"), last))
         side.addSpacing(8)
-        side.addWidget(label(tr("Versão {v}").format(v=__version__), "small"))
+        version = label(tr("Versão {v}").format(v=__version__), "small")
+        side.addWidget(version)
+        self._words_of_side: tuple[QWidget, ...] = (brand, find, switch_name, self.switch, version)
+        self.narrow = False
         layout.addWidget(sidebar)
         content = QVBoxLayout()
         content.setSpacing(0)
@@ -234,6 +250,46 @@ class MainWindow(QMainWindow):
         self._fill_switch()
         self.show_screen("home")
         return shell
+
+    def _make_room(self) -> None:
+        """The drawing of the home takes the window: the menu keeps only its pictures."""
+        current = self.pages.currentWidget()
+        narrow = current is self.map and self.map.stack.currentWidget() is self.map.board
+        self.sidebar.setVisible(not (narrow and self.isFullScreen()))
+        if narrow == self.narrow:
+            return
+        self.narrow = narrow
+        for each in self._words_of_side:
+            each.setVisible(not narrow)
+        self.switch_small.setVisible(narrow)
+        self.sidebar.setFixedWidth(NARROW_WIDTH if narrow else SIDE_WIDTH)
+        edge = 12 if narrow else 18
+        self._side.setContentsMargins(edge, 22, edge, 18)
+        style = Qt.ToolButtonStyle
+        for each in (*self.nav_buttons.values(), self.live):
+            each.setMinimumWidth(NARROW_WIDTH - 24 if narrow else 212)
+            each.setToolButtonStyle(
+                style.ToolButtonIconOnly if narrow else style.ToolButtonTextBesideIcon
+            )
+
+    def toggle_full(self) -> None:
+        self.setWindowState(self.windowState() ^ Qt.WindowState.WindowFullScreen)
+        self._make_room()
+
+    def _open_switch(self) -> None:
+        """The scenarios, while the menu has only its pictures."""
+        menu = QMenu(self)
+        for index in range(self.switch.count()):
+            action = menu.addAction(self.switch.itemText(index))
+            action.setCheckable(True)
+            action.setChecked(index == self.switch.currentIndex())
+            action.triggered.connect(partial(self._switch_to, index))
+        menu.exec(self.switch_small.mapToGlobal(QPoint(self.switch_small.width() + 8, 0)))
+        menu.deleteLater()
+
+    def _switch_to(self, index: int, *_: object) -> None:
+        self.switch.setCurrentIndex(index)
+        self._switch_scenario(index)
 
     def _example_bar(self) -> QWidget:
         """Always in sight: nobody should take these numbers for their own."""
@@ -257,6 +313,8 @@ class MainWindow(QMainWindow):
         """Of the screen, when it has a way back of its own; else the last thing done anywhere."""
         current = self.pages.currentWidget()
         if current is self.compare and self.compare.undo():
+            return
+        if current is self.map and self.map.undo():
             return
         if not self.ctx.undo():
             self.ctx.say(tr("Não há nada para desfazer"))
@@ -425,6 +483,7 @@ class MainWindow(QMainWindow):
         if nav is not None:
             nav.setChecked(True)
         self._show_live(key)
+        self._make_room()
         widget.setFocus()
 
     def _show_rules(self) -> None:

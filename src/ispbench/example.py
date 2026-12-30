@@ -1,8 +1,10 @@
 """A made-up home to try the charts with, before having data of one's own (docs/plano/13, 13.7).
 
 Six weeks: three with "Operadora A", a new contract, three with "Operadora B". B is faster and gets
-slow in the evening, more so when it rains; A answers sooner and holds. It goes in a database of its
-own, so it never mixes with what the person measured. The same day always gives the same numbers.
+slow in the evening, more so when it rains; A answers sooner and holds. The home is drawn, and each
+run by Wi-Fi was made at a place of it, so that the map has something to show. It goes in a
+database of its own, so it never mixes with what the person measured. The same day always gives the
+same numbers.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from ispbench.domain import (
     Computer,
     Direction,
     EventKind,
+    FloorPlan,
     LatencySeries,
     Medium,
     Milestone,
@@ -45,7 +48,10 @@ from ispbench.domain import (
     new_id,
 )
 from ispbench.domain import flags as run_flags
+from ispbench.domain import plan_edit as edit
+from ispbench.domain import plan_shapes as shapes
 from ispbench.domain.clock import format_utc
+from ispbench.domain.floorplan import Floor
 from ispbench.i18n import tr
 from ispbench.storage import Database
 from ispbench.targets import DNS_PUBLIC, DNS_SYSTEM, DNS_SYSTEM_NEW, GATEWAY, ISP_EDGE
@@ -66,14 +72,48 @@ COMPUTER = Computer(
 )  # fmt: skip
 
 
-def _rooms() -> tuple[tuple[str, float, float], ...]:
-    """The room, its signal and how much of the speed gets there."""
+PLAN = "e" * 32
+_Spots = tuple[tuple[float, float, float], ...]
+
+
+def _rooms() -> tuple[tuple[str, float, float, _Spots], ...]:
+    """The room, its signal, how much of the speed gets there, and the places where the computer
+    is: ``(x, y, how much better or worse than the middle of the room)``."""
     return (
-        (tr("Sala"), -44.0, 0.95),
-        (tr("Escritório"), -56.0, 0.80),
-        (tr("Quarto"), -67.0, 0.50),
-        (tr("Cozinha"), -74.0, 0.27),
+        (tr("Sala"), -44.0, 0.95, ((2.0, 2.0, 2.0), (3.6, 1.0, -1.0), (1.1, 3.2, -1.0))),
+        (tr("Escritório"), -56.0, 0.80, ((5.0, 1.3, 2.0), (6.6, 3.0, -2.0))),
+        (tr("Quarto"), -67.0, 0.50, ((8.1, 1.2, 2.0), (9.8, 2.7, -2.0))),
+        (tr("Cozinha"), -74.0, 0.27, ((7.2, 6.2, 2.0), (9.7, 6.9, -2.0))),
     )
+
+
+def draw_home(at: str) -> FloorPlan:
+    """The home of the example, with the router in the living room."""
+    floor = Floor(id="f1")
+    rooms = (
+        (tr("Sala"), (0, 0), (4200, 4000)), (tr("Escritório"), (4200, 0), (7400, 4000)),
+        (tr("Quarto"), (7400, 0), (10_600, 4000)), (tr("Corredor"), (0, 4000), (10_600, 5000)),
+        (tr("Banheiro"), (0, 5000), (2600, 7600)), (tr("Lavanderia"), (2600, 5000), (6400, 7600)),
+        (tr("Cozinha"), (6400, 5000), (10_600, 7600)),
+    )  # fmt: skip
+    for _, a, b in rooms:
+        floor = edit.with_walls(floor, edit.rectangle(a, b))
+    for name, a, b in rooms:
+        floor = edit.with_room(floor, ((a[0] + b[0]) // 2, (a[1] + b[1]) // 2), name)
+    for kind, x, y in (
+        ("door", 0, 2300), ("door", 3300, 4000), ("door", 5000, 4000), ("door", 8200, 4000),
+        ("door", 1800, 5000), ("door", 5900, 5000), ("door", 7200, 5000),
+        ("window", 2100, 0), ("window", 5800, 0), ("window", 9000, 0), ("window", 10_600, 6300),
+    ):  # fmt: skip
+        wall = min(floor.walls, key=lambda w: shapes.off_line((x, y), *floor.ends(w)))
+        floor = edit.with_opening(floor, wall.id, kind, math.dist(floor.ends(wall)[0], (x, y)))
+    for kind, place in (
+        ("sofa", (2400, 3400)), ("desk", (6500, 700)), ("bed", (9400, 1300)),
+        ("fridge", (10_100, 5450)), ("table", (8600, 6700)),
+    ):  # fmt: skip
+        floor = edit.with_thing(floor, kind, place)
+    floor = edit.with_device(floor, "router", (600, 500))
+    return FloorPlan(id=PLAN, title=tr("Casa"), floors=(floor,), created_at=at, updated_at=at)
 
 
 class _Isp:
@@ -142,6 +182,7 @@ def _speed(
 def _run(
     rng: random.Random, scenario: Scenario, isp: _Isp, moment: datetime, days_ago: int,
     room: tuple[str, float, float] | None, new_router: bool, port: float = 1000.0,
+    spot: tuple[float, float] | None = None,
 ) -> RunBundle:  # fmt: skip
     down, up, ms, wet = isp.at(moment, days_ago)
     jitter, loss, home_ms = 0.6 + 0.02 * ms, 0.02 + 0.5 * wet, 0.5
@@ -219,6 +260,7 @@ def _run(
         link_mbps=port if cable else None, isp_name_seen=scenario.isp_name,
         computer_id=COMPUTER.id, adapter_name="Realtek RTL8111" if cable else "Qualcomm QCA6174",
         router_name="TP-Link AX55" if new_router else tr("Roteador da operadora"), room=name,
+        spot=spot, plan_id=PLAN if spot else None,
         tags=(tr("chuva"),) if wet else (), flags=tuple(flags),
         context={"netinfo": {"on_battery": False}}, **values,
     )  # fmt: skip
@@ -251,7 +293,7 @@ def fill(db: Database, now: datetime | None = None, *, per_day: int = PER_DAY) -
         return Scenario(
             id=new_id(), title=f"Operadora {letter} · {tr('Casa')}", isp_name=f"Operadora {letter}",
             access_tech=tech, plan_down_mbps=down, plan_up_mbps=up, medium=Medium.ANY,
-            location_label=tr("Casa"), created_at=made, updated_at=made,
+            location_label=tr("Casa"), plan_id=PLAN, created_at=made, updated_at=made,
         )  # fmt: skip
 
     a = home("A", AccessTech.FIBER, 500.0, 250.0)
@@ -268,11 +310,15 @@ def fill(db: Database, now: datetime | None = None, *, per_day: int = PER_DAY) -
         ago = (today - moment).total_seconds() / 86_400
         port = 100.0 if CABLE_AT[1] < ago < CABLE_AT[0] else 1000.0
         bundles.append(_run(rng, scenario, isp, moment, days_ago, None, new_router, port))
-        room = rooms[(step + days_ago) % len(rooms)]  # not the same room at the same time
+        # Not the same room at the same time.
+        name, signal, reach, spots = rooms[(step + days_ago) % len(rooms)]
+        x, y, better = spots[step // len(rooms) % len(spots)]
+        there = name, signal + better, reach * (1 + 0.03 * better)
         later = moment + timedelta(minutes=2)
-        bundles.append(_run(rng, scenario, isp, later, days_ago, room, new_router))
+        bundles.append(_run(rng, scenario, isp, later, days_ago, there, new_router, spot=(x, y)))
     bundles.sort(key=lambda bundle: bundle.run.started_at)
     bundles[-3] = replace(bundles[-3], run=replace(bundles[-3].run, starred=True))
+    db.plans.save(draw_home(made))
     db.scenarios.add(a)
     db.scenarios.add(b)
     db.runs.add_many(bundles)
@@ -321,4 +367,4 @@ def create(path: Path, *, per_day: int = PER_DAY) -> Path:
     return path
 
 
-__all__ = ["create", "fill"]
+__all__ = ["create", "draw_home", "fill"]

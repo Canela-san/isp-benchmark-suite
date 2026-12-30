@@ -1,366 +1,478 @@
-"""The floor plan of a home: walls, doors, the names of the rooms and the router, in meters.
+"""The floor plan of a home: its floors, and on each one the walls, what opens in them, the rooms
+they close and the things that stand there (docs/plano/14-planta-e-mapa.md).
 
-Only data and geometry, no drawing: the screen that draws it and the map that colors it
-(``analysis.heatmap``) both start from here.
+Everything is in whole **millimeters**: what the person types is what is kept, and no sum changes
+it. Walls share their corners: moving a corner moves every wall that ends there, and that is what
+lets a plan be corrected without opening gaps. No wall crosses another except at a corner (see
+``plan_edit.woven``).
+
+Only data here: the shapes it makes are in ``plan_shapes``, and the ways to change it in
+``plan_edit``. The map of the home (``analysis.heatmap``) works in meters.
 """
 
 from __future__ import annotations
 
 import json
 import math
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, replace
-from itertools import pairwise
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 Point = tuple[float, float]
-"""Meters to the right and down from the corner of the drawing."""
+"""Meters to the right and down from the corner of the drawing: where a run was made."""
+Mm = tuple[int, int]
+"""The same place in the drawing, in millimeters."""
 
-GRID_M = 0.25
-"""Walls start and end on a grid this fine: a hand-drawn plan, not an engineering one."""
-DOOR_M = 0.8
-MAX_PARTS = 2000
-MAX_M = 1000.0
+MAX_PARTS = 4000
+MAX_FLOORS = 12
+MAX_MM = 1_000_000
 MAX_NAME = 60
-_STRAIGHT_DEG = 14.0
-"""A line closer than this to horizontal or vertical was meant to be."""
-_BEND_M = 0.45
-"""A stroke that strays less than this from a straight line is one."""
-_CLOSE_M = 0.8
-_MAGNET_M = 0.45
+MAX_TEXT = 400
+THICK = 150
+"""A wall of brick with plaster on both sides, the usual one here."""
+SLAB = "concrete"
+
+MATERIALS = (
+    "", "drywall", "wood", "brick", "brick2", "block", "concrete", "concrete2", "reinforced",
+    "glass", "metal",
+)  # fmt: skip
+"""What a wall is made of; the first is "do not know"."""
+LEAVES = ("", "wood", "glass", "metal", "low_e")
+"""What a door or a window is made of. ``low_e``: the metallized glass that saves energy."""
+DOORS = ("door", "double", "sliding", "folding", "gap")
+WINDOWS = ("window",)
+OPENINGS = (*DOORS, *WINDOWS)
+WIDTHS = {"door": 800, "double": 1400, "sliding": 1600, "folding": 800, "gap": 900, "window": 1200}
+DEVICES = ("router", "repeater", "socket", "computer")
+THINGS = (
+    "bed", "single_bed", "sofa", "table", "desk", "wardrobe", "stove", "sink", "toilet", "shower",
+    "stairs", "fridge", "mirror", "aquarium", "box",
+)  # fmt: skip
+SIZES: Mapping[str, Mm] = {
+    "bed": (1580, 1980), "single_bed": (880, 1880), "sofa": (2100, 900), "table": (1400, 900),
+    "desk": (1200, 600), "wardrobe": (1800, 600), "stove": (600, 600), "sink": (1200, 550),
+    "toilet": (400, 650), "shower": (900, 900), "stairs": (900, 2700), "fridge": (700, 700),
+    "mirror": (1200, 60), "aquarium": (1000, 400), "box": (600, 600),
+}  # fmt: skip
+SLABS = ("concrete", "wood", "")
+MEASURES = ("axis", "inside", "outside")
 
 
 @dataclass(frozen=True, slots=True)
-class Segment:
-    a: Point
-    b: Point
-
-    @property
-    def length(self) -> float:
-        return math.dist(self.a, self.b)
-
-    @property
-    def middle(self) -> Point:
-        return (self.a[0] + self.b[0]) / 2, (self.a[1] + self.b[1]) / 2
+class Wall:
+    id: str
+    a: str
+    b: str
+    """The corners it goes between."""
+    thick: int = THICK
+    material: str = ""
+    """Empty: that of the whole home."""
 
 
 @dataclass(frozen=True, slots=True)
-class RoomLabel:
+class Opening:
+    """A door or a window. It belongs to its wall: goes along with it, and never out of it."""
+
+    id: str
+    wall: str
+    kind: str
+    at: int
+    """From the corner ``a`` of the wall to where it starts."""
+    width: int
+    far_hinge: bool = False
+    """The leaf turns on the end closer to ``b``."""
+    other_side: bool = False
+    """It opens to the right of who goes from ``a`` to ``b``, instead of to the left."""
+    material: str = ""
+
+    @property
+    def is_window(self) -> bool:
+        return self.kind in WINDOWS
+
+    @property
+    def middle(self) -> float:
+        return self.at + self.width / 2
+
+
+@dataclass(frozen=True, slots=True)
+class Room:
+    """A name for the place some walls close: the one ``inside`` is in."""
+
+    id: str
     name: str
-    at: Point
+    inside: Mm
+    label: Mm | None = None
+    """Where the name is written, when the person moved it."""
+
+    @property
+    def at(self) -> Mm:
+        return self.label or self.inside
+
+
+@dataclass(frozen=True, slots=True)
+class Device:
+    id: str
+    kind: str
+    at: Mm
+    name: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Thing:
+    """Furniture, to know where one is; some of it also stands in the way of the signal."""
+
+    id: str
+    kind: str
+    at: Mm
+    """Its center."""
+    size: Mm
+    angle: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class Note:
+    id: str
+    text: str
+    at: Mm
+
+
+@dataclass(frozen=True, slots=True)
+class Dimension:
+    """A measure that stays on the drawing."""
+
+    id: str
+    a: Mm
+    b: Mm
+    off: int = 0
+    """How far beside the two points its line is drawn."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Floor:
+    id: str
+    name: str = ""
+    corners: Mapping[str, Mm] = field(default_factory=dict)
+    walls: tuple[Wall, ...] = ()
+    openings: tuple[Opening, ...] = ()
+    rooms: tuple[Room, ...] = ()
+    devices: tuple[Device, ...] = ()
+    things: tuple[Thing, ...] = ()
+    notes: tuple[Note, ...] = ()
+    dimensions: tuple[Dimension, ...] = ()
+    slab: str = SLAB
+    """What is between this floor and the one below."""
+
+    @property
+    def empty(self) -> bool:
+        return not (self.walls or self.rooms or self.devices or self.things or self.notes)
+
+    def wall(self, wall_id: str) -> Wall | None:
+        return next((w for w in self.walls if w.id == wall_id), None)
+
+    def ends(self, wall: Wall) -> tuple[Mm, Mm]:
+        return self.corners[wall.a], self.corners[wall.b]
+
+    def length(self, wall: Wall) -> float:
+        """Along its middle, from corner to corner."""
+        return math.dist(*self.ends(wall))
+
+    @property
+    def routers(self) -> tuple[Device, ...]:
+        """What the Wi-Fi comes out of."""
+        return tuple(d for d in self.devices if d.kind in ("router", "repeater"))
+
+    @property
+    def placed(self) -> list[Placed]:
+        return [*self.devices, *self.things, *self.notes]
+
+    def ids(self) -> set[str]:
+        return {
+            *self.corners,
+            *(p.id for group in PARTS for p in getattr(self, group)),
+        }
+
+    def new_id(self, letter: str) -> str:
+        """The next name with this letter: ``w12``."""
+        taken = [int(i[1:]) for i in self.ids() if i[:1] == letter and i[1:].isdecimal()]
+        return f"{letter}{max(taken, default=0) + 1}"
+
+
+Placed = Device | Thing | Note
+"""What stands at one place, by itself."""
+PARTS = ("walls", "openings", "rooms", "devices", "things", "notes", "dimensions")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class FloorPlan:
     id: str
     title: str
-    walls: tuple[Segment, ...] = ()
-    doors: tuple[Segment, ...] = ()
-    """Each lies on a wall: there, what crosses the wall is not stopped by it."""
-    rooms: tuple[RoomLabel, ...] = ()
-    router: Point | None = None
+    floors: tuple[Floor, ...] = (Floor(id="f1"),)
+    thick: int = THICK
+    """Of the next wall."""
+    material: str = ""
+    """Of the walls that do not say theirs."""
+    measure: str = "inside"
+    """How the person measures a wall: a tape goes from face to face, inside the room."""
     created_at: str
     updated_at: str
 
     def __post_init__(self) -> None:
         if not self.title.strip():
             raise ValueError("a floor plan needs a title")
-        if len(self.walls) + len(self.doors) + len(self.rooms) > MAX_PARTS:
-            raise ValueError("the floor plan has too many parts")
-        points = [p for s in (*self.walls, *self.doors) for p in (s.a, s.b)]
-        points += [r.at for r in self.rooms] + ([self.router] if self.router else [])
-        if not all(math.isfinite(v) and abs(v) <= MAX_M for p in points for v in p):
-            raise ValueError("the floor plan has a point out of place")
-        if any(not r.name.strip() or len(r.name) > MAX_NAME for r in self.rooms):
-            raise ValueError("a room needs a name")
+        if not self.floors or len(self.floors) > MAX_FLOORS:
+            raise ValueError("a floor plan has from one to a dozen floors")
+        if len({f.id for f in self.floors}) != len(self.floors):
+            raise ValueError("two floors with the same id")
+        _check_sizes((self.thick,))
+        for floor in self.floors:
+            _check(floor)
 
     @property
     def empty(self) -> bool:
-        return not (self.walls or self.rooms or self.router)
+        return all(f.empty for f in self.floors)
+
+    def floor(self, floor_id: str | None) -> Floor:
+        """The one asked for, or the first: runs made before there were floors do not say one."""
+        return next((f for f in self.floors if f.id == floor_id), self.floors[0])
+
+    def with_floor(self, floor: Floor) -> FloorPlan:
+        return replace(self, floors=tuple(floor if f.id == floor.id else f for f in self.floors))
+
+    def room_names(self) -> list[str]:
+        """Without repeating the ones written twice."""
+        found: dict[str, str] = {}
+        for room in (r for f in self.floors for r in f.rooms):
+            found.setdefault(room.name.casefold(), room.name)
+        return list(found.values())
 
     def drawing(self) -> str:
-        """The drawing as stored: short keys, centimetres of precision."""
-
-        def flat(segments: Iterable[Segment]) -> list[list[float]]:
-            return [[_cm(v) for v in (*s.a, *s.b)] for s in segments]
-
-        return json.dumps(
-            {
-                "version": 1,
-                "walls": flat(self.walls),
-                "doors": flat(self.doors),
-                "rooms": [{"name": r.name, "at": [_cm(v) for v in r.at]} for r in self.rooms],
-                "router": None if self.router is None else [_cm(v) for v in self.router],
-            },
-            ensure_ascii=False,
-        )
+        """The drawing as stored. What is as usual is left out."""
+        data = {
+            "version": 2,
+            "unit": "mm",
+            "thick": self.thick,
+            "material": self.material,
+            "measure": self.measure,
+            "floors": [_written(f) for f in self.floors],
+        }
+        return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
-def _cm(value: float) -> float:
-    return round(value, 2)
+# --- what is accepted -----------------------------------------------------------------------------
 
 
-def _point(value: Any) -> Point:
+def _check(floor: Floor) -> None:
+    parts = [p for group in PARTS for p in getattr(floor, group)]
+    if len(parts) + len(floor.corners) > MAX_PARTS:
+        raise ValueError("the floor plan has too many parts")
+    ids = [*floor.corners, *(p.id for p in parts)]
+    if len(set(ids)) != len(ids):
+        raise ValueError("two parts of the floor plan with the same id")
+    if len(floor.name) > MAX_NAME:
+        raise ValueError("the name of the floor is too long")
+    places = [
+        *floor.corners.values(),
+        *(p.at for p in floor.placed),
+        *(p for r in floor.rooms for p in (r.inside, r.at)),
+        *(p for d in floor.dimensions for p in (d.a, d.b)),
+    ]
+    if any(abs(v) > MAX_MM for p in places for v in p):
+        raise ValueError("the floor plan has a point out of place")
+    if any(w.a not in floor.corners or w.b not in floor.corners or w.a == w.b
+           for w in floor.walls):  # fmt: skip
+        raise ValueError("a wall goes from one corner to another")
+    walls = {w.id for w in floor.walls}
+    if any(o.wall not in walls for o in floor.openings):
+        raise ValueError("a door needs a wall")
+    _check_sizes(w.thick for w in floor.walls)
+    _check_sizes(o.width for o in floor.openings)
+    _check_sizes(v for t in floor.things for v in t.size)
+    if any(abs(v) > MAX_MM for v in (*(o.at for o in floor.openings),
+                                     *(d.off for d in floor.dimensions))):  # fmt: skip
+        raise ValueError("the floor plan has a point out of place")
+    if any(not r.name.strip() or len(r.name) > MAX_NAME for r in floor.rooms):
+        raise ValueError("a room needs a name")
+    if any(len(d.name) > MAX_NAME for d in floor.devices):
+        raise ValueError("the name of a device is too long")
+    if any(not n.text.strip() or len(n.text) > MAX_TEXT for n in floor.notes):
+        raise ValueError("a note needs a text")
+
+
+def _check_sizes(sizes: Iterable[int]) -> None:
+    if any(not 1 <= size <= MAX_MM for size in sizes):
+        raise ValueError("the floor plan has a size out of place")
+
+
+# --- written and read -----------------------------------------------------------------------------
+
+
+def _written(floor: Floor) -> dict[str, Any]:
+    def spare(data: dict[str, Any]) -> dict[str, Any]:
+        return {k: list(v) if isinstance(v, tuple) else v for k, v in data.items()
+                if v is not None and v is not False and v != ""}  # fmt: skip
+
+    return {
+        "id": floor.id,
+        "name": floor.name,
+        "slab": floor.slab,
+        "corners": {k: list(v) for k, v in floor.corners.items()},
+        "walls": [
+            spare({"id": w.id, "from": w.a, "to": w.b, "thick": w.thick, "material": w.material})
+            for w in floor.walls
+        ],
+        "openings": [
+            spare({"id": o.id, "wall": o.wall, "kind": o.kind, "at": o.at, "width": o.width,
+                   "far_hinge": o.far_hinge, "other_side": o.other_side, "material": o.material})
+            for o in floor.openings
+        ],
+        "rooms": [
+            spare({"id": r.id, "name": r.name, "inside": r.inside, "label": r.label})
+            for r in floor.rooms
+        ],
+        "devices": [
+            spare({"id": d.id, "kind": d.kind, "at": d.at, "name": d.name}) for d in floor.devices
+        ],
+        "things": [
+            spare({"id": t.id, "kind": t.kind, "at": t.at, "size": t.size, "angle": t.angle})
+            for t in floor.things
+        ],
+        "notes": [{"id": n.id, "text": n.text, "at": list(n.at)} for n in floor.notes],
+        "dimensions": [
+            {"id": d.id, "a": list(d.a), "b": list(d.b), "off": d.off} for d in floor.dimensions
+        ],
+    }  # fmt: skip
+
+
+def _mm(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"not in millimeters: {value!r}")
+    return value
+
+
+def _place(value: Any) -> Mm:
     x, y = value
-    return float(x), float(y)
+    return _mm(x), _mm(y)
 
 
-def _segments(rows: Any) -> tuple[Segment, ...]:
-    return tuple(Segment(_point(r[:2]), _point(r[2:])) for r in rows)
+def _one_of(value: Any, choices: Sequence[str]) -> str:
+    """A word this version does not know is as good as none."""
+    return value if value in choices else choices[0]
+
+
+def _read(data: Mapping[str, Any]) -> Floor:
+    return Floor(
+        id=str(data["id"]),
+        name=str(data.get("name", "")),
+        slab=_one_of(data.get("slab", ""), SLABS),
+        corners={str(k): _place(v) for k, v in data["corners"].items()},
+        walls=tuple(
+            Wall(str(w["id"]), str(w["from"]), str(w["to"]), _mm(w.get("thick", THICK)),
+                 _one_of(w.get("material", ""), MATERIALS))
+            for w in data["walls"]
+        ),
+        openings=tuple(
+            Opening(str(o["id"]), str(o["wall"]), _one_of(o["kind"], OPENINGS), _mm(o["at"]),
+                    _mm(o["width"]), bool(o.get("far_hinge")), bool(o.get("other_side")),
+                    _one_of(o.get("material", ""), LEAVES))
+            for o in data.get("openings", ())
+        ),
+        rooms=tuple(
+            Room(str(r["id"]), str(r["name"]), _place(r["inside"]),
+                 _place(r["label"]) if r.get("label") else None)
+            for r in data.get("rooms", ())
+        ),
+        devices=tuple(
+            Device(str(d["id"]), d["kind"] if d["kind"] in DEVICES else "socket",
+                   _place(d["at"]), str(d.get("name", "")))
+            for d in data.get("devices", ())
+        ),
+        things=tuple(
+            Thing(str(t["id"]), t["kind"] if t["kind"] in THINGS else "box", _place(t["at"]),
+                  _place(t["size"]), _mm(t.get("angle", 0)) % 360)
+            for t in data.get("things", ())
+        ),
+        notes=tuple(
+            Note(str(n["id"]), str(n["text"]), _place(n["at"])) for n in data.get("notes", ())
+        ),
+        dimensions=tuple(
+            Dimension(str(d["id"]), _place(d["a"]), _place(d["b"]), _mm(d.get("off", 0)))
+            for d in data.get("dimensions", ())
+        ),
+    )  # fmt: skip
 
 
 def from_drawing(
     plan_id: str, title: str, text: str, created_at: str, updated_at: str
 ) -> FloorPlan:
-    """The plan of a stored drawing. ``ValueError`` when the text is not one."""
+    """The plan of a stored drawing, of any version. ``ValueError`` when the text is not one."""
+    from ispbench.domain import plan_edit
+
     try:
         data = json.loads(text)
-        if data["version"] != 1:
-            raise ValueError(f"unknown drawing version: {data['version']!r}")
-        router = data.get("router")
+        version = data["version"]
+        if version == 1:
+            floor = plan_edit.from_loose(
+                [_loose(w) for w in data["walls"]],
+                [_loose(d) for d in data["doors"]],
+                [(str(r["name"]), to_mm(_loose_point(r["at"]))) for r in data["rooms"]],
+                None if data.get("router") is None else to_mm(_loose_point(data["router"])),
+            )
+            # That screen said the length of the line itself: the numbers stay the ones they saw.
+            return FloorPlan(id=plan_id, title=title, floors=(floor,), measure="axis",
+                             created_at=created_at, updated_at=updated_at)  # fmt: skip
+        if version != 2:
+            raise ValueError(f"unknown drawing version: {version!r}")
         return FloorPlan(
             id=plan_id,
             title=title,
-            walls=_segments(data["walls"]),
-            doors=_segments(data["doors"]),
-            rooms=tuple(RoomLabel(str(r["name"]), _point(r["at"])) for r in data["rooms"]),
-            router=None if router is None else _point(router),
+            floors=tuple(_read(f) for f in data["floors"][: MAX_FLOORS + 1]),
+            thick=_mm(data.get("thick", THICK)),
+            material=_one_of(data.get("material", ""), MATERIALS),
+            measure=_one_of(data.get("measure", ""), ("inside", "axis", "outside")),
             created_at=created_at,
             updated_at=updated_at,
         )
-    except (KeyError, TypeError, IndexError) as exc:
+    except (KeyError, TypeError, IndexError, AttributeError, OverflowError) as exc:
         raise ValueError(f"not a floor plan: {exc}") from exc
 
 
-# --- from a hand-drawn stroke to walls ------------------------------------------------------------
+def _loose_point(value: Any) -> Point:
+    x, y = (float(v) for v in value)
+    if not all(math.isfinite(v) and abs(v) <= MAX_MM / 1000 for v in (x, y)):
+        raise ValueError("the floor plan has a point out of place")
+    return x, y
 
 
-def snap(point: Point, step: float = GRID_M) -> Point:
-    return round(point[0] / step) * step, round(point[1] / step) * step
+def _loose(row: Any) -> tuple[Mm, Mm]:
+    """A wall of the first version: two loose ends in meters."""
+    return to_mm(_loose_point(row[:2])), to_mm(_loose_point(row[2:]))
 
 
-def _off_line(p: Point, a: Point, b: Point) -> float:
-    """How far ``p`` is from the stretch between ``a`` and ``b``."""
-    return math.dist(p, _nearest_on(p, a, b))
+# --- millimeters and meters -----------------------------------------------------------------------
 
 
-def _nearest_on(p: Point, a: Point, b: Point) -> Point:
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    size = dx * dx + dy * dy
-    if size == 0:
-        return a
-    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / size))
-    return a[0] + t * dx, a[1] + t * dy
+def to_mm(point: Point) -> Mm:
+    return round(point[0] * 1000), round(point[1] * 1000)
 
 
-def _corners(path: Sequence[Point]) -> list[Point]:
-    """The few points that keep the shape of a stroke (Ramer-Douglas-Peucker)."""
-    if len(path) < 3:
-        return list(path)
-    keep = {0, len(path) - 1}
-    pending = [(0, len(path) - 1)]
-    while pending:
-        start, end = pending.pop()
-        worst, far = 0, 0.0
-        for index in range(start + 1, end):
-            off = _off_line(path[index], path[start], path[end])
-            if off > far:
-                worst, far = index, off
-        if far > _BEND_M:
-            keep.add(worst)
-            pending += [(start, worst), (worst, end)]
-    return [path[i] for i in sorted(keep)]
+def to_m(point: Sequence[float]) -> Point:
+    return point[0] / 1000, point[1] / 1000
 
 
-def straighten(path: Sequence[Point]) -> list[Point]:
-    """The walls someone meant with a stroke of the mouse: its corners, with nearly level lines
-    made level and the ends on the grid. A stroke that comes back to its start closes."""
-    corners = _corners(path)
-    if len(corners) < 2:
-        return []
-    closed = len(corners) > 3 and math.dist(corners[0], corners[-1]) <= _CLOSE_M
-    if closed:
-        corners[-1] = corners[0]
-    level = math.tan(math.radians(_STRAIGHT_DEG))
-    for index in range(1, len(corners)):
-        (ax, ay), (bx, by) = corners[index - 1], corners[index]
-        dx, dy = abs(bx - ax), abs(by - ay)
-        if dy <= dx * level:
-            by = ay
-        elif dx <= dy * level:
-            bx = ax
-        corners[index] = (bx, by)
-    if closed:
-        # The last side has to end where the first one starts: move the corner before it.
-        (px, py), (sx, sy) = corners[-2], corners[0]
-        ex, ey = corners[-1]
-        if (ex, ey) != (sx, sy):
-            corners[-2] = (px + sx - ex, py) if abs(ex - px) < abs(ey - py) else (px, py + sy - ey)
-            corners[-1] = (sx, sy)
-    found: list[Point] = []
-    for corner in map(snap, corners):
-        if not found or corner != found[-1]:
-            found.append(corner)
-    return found if len(found) > 1 else []
-
-
-def settle(plan: FloorPlan, corners: Sequence[Point]) -> list[Point]:
-    """New walls moved a little to meet the ones there are: beside one, onto it; ending near one,
-    against it. A gap a hand leaves without noticing would join two rooms on the map."""
-    points = [list(c) for c in corners]
-    closed = len(points) > 2 and points[0] == points[-1]
-    if closed:
-        points[-1] = points[0]  # the same corner, not a copy of it
-    for a, b in pairwise(points):
-        for axis in (0, 1):
-            if a[axis] == b[axis]:
-                a[axis] = b[axis] = _wall_line(plan, axis, a, b)
-    if not closed and len(points) > 1:
-        for end, other in ((points[0], points[1]), (points[-1], points[-2])):
-            _reach(plan, end, other)
-    return [(p[0], p[1]) for p in points]
-
-
-def _wall_line(plan: FloorPlan, axis: int, a: Sequence[float], b: Sequence[float]) -> float:
-    """Where the wall beside the line from ``a`` to ``b`` is, or the line itself with none."""
-    along = 1 - axis
-    low, high = sorted((a[along], b[along]))
-    best, near = a[axis], _MAGNET_M
-    for wall in plan.walls:
-        if wall.a[axis] != wall.b[axis]:
-            continue
-        start, end = sorted((wall.a[along], wall.b[along]))
-        off = abs(wall.a[axis] - a[axis])
-        if min(high, end) - max(low, start) > -_MAGNET_M and off <= near:
-            best, near = wall.a[axis], off
-    return best
-
-
-def _reach(plan: FloorPlan, end: list[float], other: list[float]) -> None:
-    here = (end[0], end[1])
-    meets = [_nearest_on(here, w.a, w.b) for w in plan.walls]
-    target = min(meets, key=lambda p: math.dist(p, here), default=None)
-    if target is None or math.dist(target, here) > _MAGNET_M:
-        return
-    for axis in (0, 1):
-        if end[axis] == other[axis]:
-            other[axis] = target[axis]  # a level wall stays level
-        end[axis] = target[axis]
-
-
-def rectangle(a: Point, b: Point) -> list[Point]:
-    """The four walls of a room from two opposite corners, back to the first."""
-    (ax, ay), (bx, by) = snap(a), snap(b)
-    if ax == bx or ay == by:
-        return []
-    return [(ax, ay), (bx, ay), (bx, by), (ax, by), (ax, ay)]
-
-
-def with_walls(plan: FloorPlan, corners: Sequence[Point]) -> FloorPlan:
-    """The plan with a wall between each corner and the next, except what was already wall."""
-    walls = list(plan.walls)
-    for a, b in pairwise(corners):
-        new = Segment(a, b)
-        if new.length > 0 and not any(_covers(old, new) for old in walls):
-            walls = [old for old in walls if not _covers(new, old)]
-            walls.append(new)
-    return replace(plan, walls=tuple(walls))
-
-
-def _covers(long: Segment, short: Segment) -> bool:
-    return all(_off_line(p, long.a, long.b) < 0.01 for p in (short.a, short.b))
-
-
-# --- doors, and what is under the pointer ---------------------------------------------------------
-
-
-def door_at(plan: FloorPlan, point: Point, reach: float = 0.6) -> Segment | None:
-    """A door on the wall nearest to ``point``, or ``None`` with no wall there."""
-    near = min(plan.walls, key=lambda w: _off_line(point, w.a, w.b), default=None)
-    if near is None or _off_line(point, near.a, near.b) > reach or near.length == 0:
-        return None
-    width = min(DOOR_M, near.length)
-    center = math.dist(near.a, _nearest_on(point, near.a, near.b))
-    start = max(0.0, min(near.length - width, center - width / 2))
-    return Segment(_along(near, start), _along(near, start + width))
-
-
-@dataclass(frozen=True, slots=True)
-class Part:
-    kind: str
-    """``wall``, ``door``, ``room`` or ``router``."""
-    index: int = 0
-
-
-def part_at(plan: FloorPlan, point: Point, reach: float = 0.4) -> Part | None:
-    """What is drawn at ``point``. A door comes before the wall it is on."""
-    if plan.router is not None and math.dist(plan.router, point) <= reach:
-        return Part("router")
-    for index, room in enumerate(plan.rooms):
-        # A name is wider than tall.
-        if abs(room.at[0] - point[0]) <= 0.9 and abs(room.at[1] - point[1]) <= 0.35:
-            return Part("room", index)
-    for kind, segments in (("door", plan.doors), ("wall", plan.walls)):
-        off = [_off_line(point, s.a, s.b) for s in segments]
-        if off and min(off) <= reach:
-            return Part(kind, off.index(min(off)))
-    return None
-
-
-def without(plan: FloorPlan, part: Part) -> FloorPlan:
-    def rest[T](items: tuple[T, ...]) -> tuple[T, ...]:
-        return items[: part.index] + items[part.index + 1 :]
-
-    if part.kind == "router":
-        return replace(plan, router=None)
-    if part.kind == "room":
-        return replace(plan, rooms=rest(plan.rooms))
-    if part.kind == "door":
-        return replace(plan, doors=rest(plan.doors))
-    walls = rest(plan.walls)
-    # A door without its wall would be a hole in the air.
-    doors = tuple(d for d in plan.doors if any(_covers(w, d) for w in walls))
-    return replace(plan, walls=walls, doors=doors)
-
-
-def standing(plan: FloorPlan) -> list[Segment]:
-    """The walls as they are seen: without the stretch each door takes."""
-    found: list[Segment] = []
-    for wall in plan.walls:
-        size = wall.length
-        gaps = sorted(
-            sorted((math.dist(wall.a, d.a), math.dist(wall.a, d.b)))
-            for d in plan.doors
-            if _covers(wall, d)
-        )
-        done = 0.0
-        for start, end in [*gaps, [size, size]]:
-            if start - done > 0.01:
-                found.append(Segment(_along(wall, done), _along(wall, start)))
-            done = max(done, end)
-    return found
-
-
-def _along(wall: Segment, distance: float) -> Point:
-    part = distance / wall.length
-    return (
-        wall.a[0] + (wall.b[0] - wall.a[0]) * part,
-        wall.a[1] + (wall.b[1] - wall.a[1]) * part,
-    )
-
-
-def nearest_room(plan: FloorPlan, point: Point) -> str | None:
-    """The closest name: for a plan whose walls do not close a room around ``point``."""
-    best = min(plan.rooms, key=lambda r: math.dist(r.at, point), default=None)
-    return best.name if best else None
-
-
-def bounds(
-    plan: FloorPlan, others: Iterable[Point] = ()
-) -> tuple[float, float, float, float] | None:
+def bounds(floor: Floor, others: Iterable[Mm] = ()) -> tuple[int, int, int, int] | None:
     """``(left, top, right, bottom)`` of everything drawn, and of ``others``."""
-    points = [p for w in plan.walls for p in (w.a, w.b)]
-    points += [r.at for r in plan.rooms] + ([plan.router] if plan.router else []) + list(others)
+    points = [
+        *(floor.corners[c] for w in floor.walls for c in (w.a, w.b)),
+        *(r.at for r in floor.rooms),
+        *(d.at for d in floor.devices),
+        *(n.at for n in floor.notes),
+        *(p for d in floor.dimensions for p in (d.a, d.b)),
+        *others,
+    ]
+    for thing in floor.things:
+        half = max(thing.size) // 2
+        points += [(thing.at[0] - half, thing.at[1] - half),
+                   (thing.at[0] + half, thing.at[1] + half)]  # fmt: skip
     if not points:
         return None
     xs, ys = [p[0] for p in points], [p[1] for p in points]
@@ -368,24 +480,38 @@ def bounds(
 
 
 __all__ = [
-    "DOOR_M",
-    "GRID_M",
+    "DEVICES",
+    "DOORS",
+    "LEAVES",
+    "MATERIALS",
+    "MAX_FLOORS",
+    "MAX_MM",
     "MAX_NAME",
+    "MAX_PARTS",
+    "MAX_TEXT",
+    "MEASURES",
+    "OPENINGS",
+    "PARTS",
+    "SIZES",
+    "SLABS",
+    "THICK",
+    "THINGS",
+    "WIDTHS",
+    "WINDOWS",
+    "Device",
+    "Dimension",
+    "Floor",
     "FloorPlan",
-    "Part",
+    "Mm",
+    "Note",
+    "Opening",
+    "Placed",
     "Point",
-    "RoomLabel",
-    "Segment",
+    "Room",
+    "Thing",
+    "Wall",
     "bounds",
-    "door_at",
     "from_drawing",
-    "nearest_room",
-    "part_at",
-    "rectangle",
-    "settle",
-    "snap",
-    "standing",
-    "straighten",
-    "with_walls",
-    "without",
+    "to_m",
+    "to_mm",
 ]

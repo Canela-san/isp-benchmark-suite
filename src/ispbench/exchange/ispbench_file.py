@@ -116,7 +116,7 @@ def anonymize(bundle: RunBundle, options: ExportOptions) -> RunBundle:
     run, computer = bundle.run, bundle.computer
     if not options.include_notes:
         run = dataclasses.replace(
-            run, title=None, notes="", room=None, spot=None, plan_id=None, tags=()
+            run, title=None, notes="", room=None, spot=None, plan_id=None, floor=None, tags=()
         )
         if computer is not None:  # its name is also something the person wrote
             computer = dataclasses.replace(computer, name=None)

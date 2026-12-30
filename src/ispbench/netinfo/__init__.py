@@ -18,22 +18,25 @@ from ispbench.domain import Medium
 from ispbench.egress import Link, through
 from ispbench.netinfo.hardware import Adapter
 from ispbench.netinfo.radio import Radio
-from ispbench.netinfo.wifi import Around, WifiInfo
+from ispbench.netinfo.wifi import Around, Heard, WifiInfo
 
 __all__ = [
     "Adapter",
     "Around",
+    "Heard",
     "Link",
     "NetContext",
     "WifiInfo",
     "collect",
     "collect_all",
+    "heard",
     "interface_bytes",
     "links",
     "look_around",
     "metered",
     "neighbor_mac",
     "radio",
+    "wifi_now",
 ]
 
 VPN_NAME_PREFIXES = (
@@ -203,6 +206,40 @@ def look_around(context: NetContext) -> Around | None:
         from ispbench.netinfo.linux import look_around_linux
 
         return look_around_linux(context.interface, context.wifi)
+    else:
+        return None
+
+
+def wifi_now(context: NetContext) -> WifiInfo | None:
+    """Only which access point the card is on and how loud it is: light enough to ask several times
+    in a second."""
+    if context.interface is None:
+        return None
+    if sys.platform == "win32":
+        from ispbench.netinfo.windows import wifi_now_windows
+
+        return wifi_now_windows(context.interface)
+    elif sys.platform == "linux":
+        from ispbench.netinfo.linux import wifi_now_linux
+
+        return wifi_now_linux(context.interface)
+    else:
+        return None
+
+
+def heard(context: NetContext, *, scan: bool = True) -> list[Heard] | None:
+    """Every Wi-Fi in sight, without saying whose. ``scan`` makes the card listen to every channel
+    for some seconds; without it, this is what the system already knew."""
+    if context.interface is None or context.wifi is None:
+        return None
+    if sys.platform == "win32":
+        from ispbench.netinfo.windows import heard_windows
+
+        return heard_windows(context.wifi, scan=scan)
+    elif sys.platform == "linux":
+        from ispbench.netinfo.linux import heard_linux
+
+        return heard_linux(context.interface, scan=scan)
     else:
         return None
 

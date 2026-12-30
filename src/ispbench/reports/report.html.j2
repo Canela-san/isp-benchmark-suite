@@ -113,7 +113,10 @@ footer dd { margin: 0; }
   section.scenario:first-of-type { break-before: auto; }
   .week-card, .numbers, .verdicts li, table tr { break-inside: avoid; }
 }
-</style>
+    .maps { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; margin: 12px 0; }
+    .maps figure { margin: 0; break-inside: avoid; }
+    .maps img { display: block; width: 100%; max-height: 640px; object-fit: contain; border: 1px solid #E3E7EE; border-radius: 12px; background: #fff; }
+  </style>
 </head>
 <body>
 <div class="sheet">
@@ -155,6 +158,16 @@ footer dd { margin: 0; }
       <tr><td>{{ r.room or "Sem cômodo" }}</td><td>{{ r["items"]|length }}</td><td>{{ r.download_mbps|mbps }}</td><td>{{ r.upload_mbps|mbps }}</td><td>{{ r.latency_ms|ms }}</td><td>{{ (r.signal_dbm|number(0)|replace("-", "−") ~ " dBm") if r.signal_dbm is not none else "—" }}</td></tr>
       {% endfor %}
     </table>
+    {% endif %}
+
+    {% if s.maps %}
+    <h3>Mapa da casa</h3>
+    <div class="maps">
+      {% for text, address in s.maps %}
+      <figure><img src="{{ address }}" alt="{{ text }}"></figure>
+      {% endfor %}
+    </div>
+    <p class="fine">Os pontos foram medidos; a cor entre eles é uma estimativa. Onde faltou medir há só linhas finas.</p>
     {% endif %}
 
     <h3>Para cada uso</h3>

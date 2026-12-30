@@ -128,11 +128,15 @@ def _media(table: Table, home: str) -> Board:
 
 def _rooms(table: Table, home: str) -> Board:
     where = home_of(table, home)
+    scenario = table.around.scenarios.get(where)
+    drawn = scenario is not None and scenario.plan_id in table.around.plans
+    homes = (View(Chart.HOME, "signal_dbm"), View(Chart.HOME, "download_mbps")) if drawn else ()
     return _inside(
         Board(
             split="room",
             views=(
                 *MAIN,
+                *homes,
                 View(Chart.BARS, "download_mbps", by="room"),
                 View(Chart.BARS, "signal_dbm", by="room"),
                 View(Chart.SCATTER, "download_mbps", other="signal_dbm"),

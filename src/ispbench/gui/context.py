@@ -32,6 +32,7 @@ from ispbench.storage import Database, copies
 from ispbench.watch.autostart import Autostart, MemoryAutostart, system_autostart
 
 if TYPE_CHECKING:
+    from ispbench.gui.plan.draft import Draft
     from ispbench.simnet import SimNetwork
 
 WATCH_MS = 5000
@@ -73,6 +74,8 @@ class AppContext(QObject):
             self.scheduler = lambda: demo
             self.autostart = lambda: demo_watch
         self._undo: list[tuple[str, Callable[[], object]]] = []
+        self.plan_drafts: dict[str, Draft] = {}
+        """What was done to each plan since the app opened: leaving the screen loses nothing."""
         self.measuring: Callable[[], bool] = lambda: False
         """Whether this window is measuring; the main window says."""
         with contextlib.suppress(sqlite3.OperationalError):

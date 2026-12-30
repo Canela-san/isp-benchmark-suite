@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 from ctypes import wintypes
+from dataclasses import replace
 
 import psutil
 
@@ -23,11 +24,14 @@ from ispbench.netinfo import NetContext, is_vpn_name
 from ispbench.netinfo.radio import Radio
 from ispbench.netinfo.wifi import (
     Around,
+    Heard,
+    Seen,
     WifiInfo,
     channel_of,
     crowding,
     freq_of,
     standard_from_windows_phy,
+    without_names,
 )
 
 # Imported only on Windows (netinfo.collect); the assert also makes mypy skip this file elsewhere.
@@ -447,6 +451,21 @@ def look_around_windows(wifi: WifiInfo) -> Around | None:
     permission, like the signal does."""
     if wifi.freq_mhz is None:
         return None
+    seen = _scan(scan=True)
+    if seen is None:
+        return None
+    others = [(s.freq_mhz, s.signal_dbm) for s in seen if s.address != wifi.bssid]
+    return crowding(others, wifi.freq_mhz, wifi.width_mhz)
+
+
+def heard_windows(wifi: WifiInfo, *, scan: bool) -> list[Heard] | None:
+    seen = _scan(scan=scan)
+    if seen is None:
+        return None
+    return without_names([replace(s, connected=s.address == wifi.bssid) for s in seen])
+
+
+def _scan(*, scan: bool) -> list[Seen] | None:
     try:
         wlan = ctypes.WinDLL("wlanapi")
     except OSError:
@@ -459,12 +478,11 @@ def look_around_windows(wifi: WifiInfo) -> Around | None:
         guid = _connected_interface(wlan, handle)
         if guid is None:
             return None
-        if wlan.WlanScan(handle, ctypes.byref(guid), None, None, None) == 0:
+        if scan and wlan.WlanScan(handle, ctypes.byref(guid), None, None, None) == 0:
             time.sleep(SCAN_SECONDS)
-        others = _in_sight(wlan, handle, guid, wifi.bssid)
+        return _in_sight(wlan, handle, guid)
     finally:
         wlan.WlanCloseHandle(handle, None)
-    return None if others is None else crowding(others, wifi.freq_mhz, wifi.width_mhz)
 
 
 def _connected_interface(wlan: ctypes.WinDLL, handle: wintypes.HANDLE) -> GUID | None:
@@ -482,10 +500,8 @@ def _connected_interface(wlan: ctypes.WinDLL, handle: wintypes.HANDLE) -> GUID |
         wlan.WlanFreeMemory(interfaces)
 
 
-def _in_sight(
-    wlan: ctypes.WinDLL, handle: wintypes.HANDLE, guid: GUID, own: str | None
-) -> list[tuple[int, float]] | None:
-    """Frequency (MHz) and signal (dBm) of every access point but our own."""
+def _in_sight(wlan: ctypes.WinDLL, handle: wintypes.HANDLE, guid: GUID) -> list[Seen] | None:
+    """Every access point, with what tells the ones of this home from the others."""
     entries = ctypes.POINTER(WLAN_BSS_LIST)()
     result = wlan.WlanGetNetworkBssList(
         handle, ctypes.byref(guid), None, _BSS_TYPE_ANY, wintypes.BOOL(False), None,
@@ -499,9 +515,14 @@ def _in_sight(
             ctypes.POINTER(WLAN_BSS_ENTRY * entries.contents.dwNumberOfItems),
         ).contents
         return [
-            (round(e.ulChCenterFrequency / 1000), float(e.lRssi))
+            Seen(
+                False,
+                bytes(e.dot11Ssid.ucSSID[: e.dot11Ssid.uSSIDLength]).hex(),
+                _mac(e.dot11Bssid),
+                round(e.ulChCenterFrequency / 1000),
+                float(e.lRssi),
+            )
             for e in array
-            if _mac(e.dot11Bssid) != own
         ]
     finally:
         wlan.WlanFreeMemory(entries)
@@ -538,6 +559,14 @@ def links_windows() -> list[Link]:
         Link(a.name, a.kind, a.index, own(a, socket.AF_INET), own(a, socket.AF_INET6))
         for a in usable
     ]
+
+
+def wifi_now_windows(name: str) -> WifiInfo | None:
+    try:
+        card = next((a for a in _adapters() if a.name == name), None)
+    except OSError:
+        return None
+    return None if card is None else wifi_info(card.description)
 
 
 def radio_windows(name: str) -> Radio | None:

@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 from ispbench.analysis.metrics import run_metrics
 from ispbench.cli import app
 from ispbench.domain import FloorPlan, Medium, Profile, RunBundle, Scenario
-from ispbench.domain.floorplan import RoomLabel
+from ispbench.domain.floorplan import Floor, Room
 from ispbench.environment import Trait, signal_of
 from ispbench.runner.core import Runner
 from ispbench.runner.profiles import PROFILES
@@ -55,8 +55,9 @@ def test_a_room_as_it_is_written() -> None:
 
 def test_the_last_room_comes_first_and_the_plan_offers_the_others(home: Scenario) -> None:
     with Database.open(":memory:") as db:
-        rooms = (RoomLabel("quarto", (1, 1)), RoomLabel("Cozinha", (5, 1)))
-        plan = FloorPlan(id="p", title="Casa", rooms=rooms, created_at=NOW, updated_at=NOW)
+        rooms = (Room("r1", "quarto", (1000, 1000)), Room("r2", "Cozinha", (5000, 1000)))
+        floors = (Floor(id="f1", rooms=rooms),)
+        plan = FloorPlan(id="p", title="Casa", floors=floors, created_at=NOW, updated_at=NOW)
         db.plans.save(plan)
         scenario = replace(home, plan_id="p")
         db.scenarios.add(scenario)

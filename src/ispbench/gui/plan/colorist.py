@@ -1,0 +1,298 @@
+"""The map, worked out away from the screen: the colors of a floor and what they say. While it
+does, the plan keeps following the pointer; the colors of a question that already changed are
+thrown away."""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+
+from PySide6.QtCore import QObject, Signal
+from PySide6.QtGui import QColor
+
+from ispbench import homemap, whatif
+from ispbench.analysis.heatmap import Heat, heat
+from ispbench.domain import FloorPlan
+from ispbench.domain import plan_shapes as shapes
+from ispbench.domain.floorplan import Point
+from ispbench.gui.plan import colors
+from ispbench.gui.plan.drawing import HeatPicture, heat_picture
+from ispbench.homemap import Grounds, Place, Reading, Suggestion
+from ispbench.whatif import Guess
+
+log = logging.getLogger(__name__)
+BRIEF_S = 0.05
+"""Most homes are ready in this time, and then nothing flickers."""
+NODE_COLORS = {
+    False: ("#F4893D", "#2B6CB0", "#7A3E8E", "#2F855A"),
+    True: ("#F6914A", "#56B4E9", "#B794F4", "#33C29A"),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Question:
+    """What to paint."""
+
+    plan: FloorPlan
+    floor: str
+    found: tuple[Place, ...]
+    what: str
+    """A metric, ``use:calls``, or ``nodes``."""
+    dark: bool
+    before: tuple[Place, ...] | None = None
+    """The other side of a comparison."""
+    change: bool = False
+    """The difference, instead of one beside the other."""
+    nodes: Mapping[str, int] = field(default_factory=dict)
+    """Which device of the home answered each place, by its key."""
+    router: Point | None = None
+    """What if it were here? Then nothing on the map is measured: it is a guess."""
+
+
+@dataclass(slots=True)
+class Painted:
+    question: Question
+    picture: HeatPicture | None = None
+    other: HeatPicture | None = None
+    reading: Reading | None = None
+    before: Reading | None = None
+    hints: list[Suggestion] = field(default_factory=list)
+    scale: tuple[float, float] = (0.0, 1.0)
+    """The worst and the best end of the colors."""
+    colors: dict[str, QColor] = field(default_factory=dict)
+    """Of each place, by its key."""
+    old_colors: dict[str, QColor] = field(default_factory=dict)
+    """Of the other side: the same place may have been measured before and after."""
+    weighs: bool | None = None
+    """Whether the materials of the walls count; ``None`` when nobody said any."""
+    better_pct: float | None = None
+    worse_pct: float | None = None
+    """How much of what is known on both sides got better, or worse, by enough to matter."""
+    guess: Guess | None = None
+
+
+def use_in(what: str) -> str:
+    """``calls`` for ``use:calls``; nothing for a number."""
+    return what.removeprefix("use:") if what.startswith("use:") else ""
+
+
+def _value(question: Question) -> Callable[[Place], float | None]:
+    if question.what == "nodes":
+        return lambda place: question.nodes.get(place.key)
+    if use := use_in(question.what):
+        rule = homemap.use_of(use)
+        return lambda place: homemap.use_level(place, rule)
+    metric = homemap.metric_of(question.what)
+    return lambda place: place.value(metric)
+
+
+def paint(question: Question) -> Painted:
+    """Everything the screen shows of a floor."""
+    done = Painted(question)
+    spots = [p.at for p in (*question.found, *(question.before or ())) if p.floor == question.floor]
+    grounds = Grounds.of(question.plan, question.floor, spots)
+    if grounds is None:
+        return done
+    value, metric = _value(question), homemap.metric_of(question.what)
+    use, dark = use_in(question.what), question.dark
+    if question.router is not None:
+        return _guessed(done, grounds, question.router)
+    if question.what == "nodes":
+        return _by_node(done, grounds, value)
+    here = [p for p in question.found if p.floor == question.floor]
+    values = [v for p in (*question.found, *(question.before or ()))
+              if (v := value(p)) is not None]  # fmt: skip
+    done.scale = (0.0, 3.0) if use else metric.scale(values)
+    worst, best = done.scale
+
+    def share(number: float | None) -> float | None:
+        return None if number is None else max(0.0, min(1.0, (number - worst) / (best - worst)))
+
+    table = _zones(dark) if use else colors.ramp(dark=dark)
+    top = len(table) - 1
+    for places, shades in ((question.found, done.colors), (question.before or (), done.old_colors)):
+        for place in places:
+            part = share(value(place))
+            if part is not None:
+                shades[place.key] = table[round(part * top)]
+
+    def colored(found: Sequence[Place]) -> Heat | None:
+        known = homemap.samples(question.plan, question.floor, found, value)
+        return heat(grounds.best(known), known) if known else None
+
+    def picture(painted: Heat | None) -> HeatPicture | None:
+        if painted is None:
+            return None
+        return heat_picture(painted, [share(v) for v in painted.values], table)
+
+    now = colored(question.found)
+    less = metric.less_is_better and not use
+    matters = 0.5 if use else metric.matters(values)
+    done.reading = homemap.read(grounds, question.found, now, value, zones=bool(use),
+                                less_is_better=less, apart=matters)  # fmt: skip
+    known = homemap.samples(question.plan, question.floor, question.found, value)
+    done.weighs = grounds.weighs(known) if known else None
+    if question.before is None:
+        done.picture = picture(now)
+        if shapes.closes(question.plan.floor(question.floor)):
+            hint = homemap.metric_of("signal") if use else metric
+            done.hints = homemap.suggestions(grounds, here, hint)
+        return done
+    then = colored(question.before)
+    done.before = homemap.read(grounds, question.before, then, value, zones=bool(use),
+                               less_is_better=less, apart=matters)  # fmt: skip
+    if then is not None and now is not None:
+        change = homemap.difference(then, now)
+        _changes(done, grounds, change, -matters if less else matters)
+        if question.change:
+            far = max(matters * 2, *(abs(v) for v, c in zip(change.values, change.certainty,
+                                                           strict=True)
+                                     if v is not None and c >= homemap.KNOWN), matters)  # fmt: skip
+            sign = -1 if less else 1
+            shares = [None if v is None else 0.5 + sign * v / far / 2 for v in change.values]
+            done.picture = heat_picture(change, shares, colors.ramp(dark=dark, change=True))
+            done.scale = (-far * sign, far * sign)
+            return done
+    if question.change:
+        return done  # one of the sides has nothing: there is no difference to paint
+    done.picture, done.other = picture(now), picture(then)
+    return done
+
+
+def _guessed(done: Painted, grounds: Grounds, router: Point) -> Painted:
+    question, metric = done.question, homemap.metric_of("signal")
+    model, _ = whatif.model_of(question.plan, question.floor, question.found)
+    done.scale = metric.scale(())
+    if model is None:
+        return done
+    made, done.guess = whatif.guess(question.plan, question.floor, grounds.plain, model, router)
+    shares = [None if v is None else metric.share(v, done.scale) for v in made.values]
+    done.picture = heat_picture(made, shares, colors.ramp(dark=question.dark))
+    return done
+
+
+def _zones(dark: bool) -> list[QColor]:
+    """Three colors instead of a scale, changing where the level of a use does."""
+    return [colors.zone_color(homemap.zone(i / 255 * 3), dark=dark) for i in range(256)]
+
+
+def _changes(done: Painted, grounds: Grounds, change: Heat, matters: float) -> None:
+    better = worse = total = 0
+    sign = 1 if matters > 0 else -1
+    for index in grounds.plain.cells_inside:
+        value = change.values[index]
+        if value is None or change.certainty[index] < homemap.KNOWN:
+            continue
+        total += 1
+        better += sign * value >= abs(matters)
+        worse += sign * value <= -abs(matters)
+    if total:
+        done.better_pct, done.worse_pct = 100 * better / total, 100 * worse / total
+
+
+def _by_node(done: Painted, grounds: Grounds, value: Callable[[Place], float | None]) -> Painted:
+    """Each place with the color of the device that answers the nearest spot."""
+    question = done.question
+    known = homemap.samples(question.plan, question.floor, question.found, value)
+    if not known:
+        return done
+    ground = grounds.plain
+    ways = [(ground.ways(ground.cell(s.at), s.away), s.value) for s in known]
+    painted = heat(ground, known)
+    nearest = [
+        min(ways, key=lambda way: way[0][i])[1] if v is not None else None
+        for i, v in enumerate(painted.values)
+    ]
+    count = max(1, len(set(question.nodes.values())) - 1)
+    table = [QColor(c) for c in NODE_COLORS[question.dark]][: count + 1]
+    done.picture = heat_picture(painted, [None if v is None else v / count for v in nearest], table,
+                                blend=False)  # fmt: skip
+    for place in question.found:
+        node = value(place)
+        if node is not None:
+            done.colors[place.key] = table[int(node) % len(table)]
+    done.reading = homemap.read(grounds, question.found, painted, value)
+    return done
+
+
+class Colorist(QObject):
+    painted = Signal(object)
+    """A ``Painted``, always of the last question."""
+    _done = Signal(int, object)
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._wake = threading.Condition()
+        self._question: Question | None = None
+        self._number = 0
+        self._closing = False
+        self._idle = threading.Event()
+        self._idle.set()
+        self._last: tuple[int, Painted] | None = None
+        self._thread: threading.Thread | None = None
+        self._done.connect(self._deliver)
+
+    def ask(self, question: Question) -> None:
+        with self._wake:
+            if self._closing:
+                return
+            self._number += 1
+            self._question = question
+            self._idle.clear()
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._work, name="ispbench-map", daemon=True)
+                self._thread.start()
+            self._wake.notify()
+        if self._idle.wait(BRIEF_S):
+            self.flush()
+
+    def flush(self) -> None:
+        """Deliver what is ready now, without waiting for the event loop."""
+        last, self._last = self._last, None
+        if last is not None:
+            self._deliver(*last)
+
+    def wait(self, timeout_s: float = 20.0) -> bool:
+        done = self._idle.wait(timeout_s)
+        self.flush()
+        return done
+
+    def close(self) -> None:
+        with self._wake:
+            self._closing = True
+            self._question = None
+            self._wake.notify()
+        if self._thread is not None:
+            self._thread.join(timeout=10)
+
+    def _work(self) -> None:
+        while True:
+            with self._wake:
+                while self._question is None and not self._closing:
+                    self._idle.set()
+                    self._wake.wait()
+                if self._closing:
+                    self._idle.set()
+                    return
+                question, number = self._question, self._number
+                self._question = None
+            assert question is not None  # noqa: S101 - for the type checker
+            try:
+                found = paint(question)
+            except ValueError, ArithmeticError, LookupError:
+                log.exception("the map was not painted")
+                found = Painted(question)
+            self._last = (number, found)
+            self._done.emit(number, found)
+
+    def _deliver(self, number: int, found: Painted) -> None:
+        if self._last is not None and self._last[0] == number:
+            self._last = None
+        if number == self._number and not self._closing:
+            self._number += 1  # delivered once, whoever arrives first
+            self.painted.emit(found)
+
+
+__all__ = ["NODE_COLORS", "Colorist", "Painted", "Question", "paint", "use_in"]

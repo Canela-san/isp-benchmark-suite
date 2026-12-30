@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from ispbench.domain import Computer, Direction, Medium, ThroughputKind, WifiStandard
 from ispbench.domain.clock import utc_now
 from ispbench.egress import Link, current
-from ispbench.netinfo import Adapter, Around, NetContext, WifiInfo
+from ispbench.netinfo import Adapter, Around, Heard, NetContext, WifiInfo
 from ispbench.netinfo.hardware import CpuTime, Moment, digest
 from ispbench.netinfo.radio import Radio
 from ispbench.netinfo.router import Router
@@ -225,6 +225,19 @@ def address_of(host: str, version: int = 4) -> str:
     if version == 6:
         return f"2001:db8::{digest[0]:x}{digest[1]:02x}"
     return f"203.0.113.{digest[0] % 250 + 1}"
+
+
+def simulated_air() -> list[Heard]:
+    """A home with neighbors on both sides: the 2.4 GHz is full, and the 5 GHz shares the usual
+    first channels with a loud one."""
+    near = ((2412, -58), (2412, -71), (2437, -49), (2437, -66), (2437, -74), (2437, -80),
+            (2442, -83), (2462, -86), (5180, -61), (5180, -78), (5200, -72), (5260, -88),
+            (5745, -84))  # fmt: skip
+    return [
+        Heard(2437, -46, mine=True),
+        Heard(5180, -52, mine=True, connected=True),
+        *(Heard(freq, float(signal)) for freq, signal in near),
+    ]
 
 
 class SimNetwork:

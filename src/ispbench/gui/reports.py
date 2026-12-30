@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import QStandardPaths
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import QFileDialog, QWidget
 from ispbench.domain import Scenario
 from ispbench.gui import desktop, dialogs
 from ispbench.gui.context import AppContext
+from ispbench.gui.plan.report import maps_of
 from ispbench.i18n import tr, using
 
 
@@ -48,7 +50,7 @@ def save_report(parent: QWidget, ctx: AppContext, scenarios: Sequence[Scenario])
 
     try:
         with using("pt_BR"):
-            html = build(ctx.db, scenarios)
+            html = build(ctx.db, scenarios, maps=partial(maps_of, ctx.db))
         path.write_text(html, encoding="utf-8")
     except OSError as exc:
         dialogs.inform(parent, tr("Não deu para salvar o relatório"), str(exc), error=True)

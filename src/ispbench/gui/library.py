@@ -205,22 +205,25 @@ def move(ctx: AppContext, parent: QWidget, run_ids: Sequence[str]) -> Scenario |
     return target
 
 
-Place = tuple[str | None, Point | None, str | None]
-"""A room, a spot and the plan the spot is on."""
+Place = tuple[str | None, Point | None, str | None, str | None]
+"""A room, a spot, the plan the spot is on and the floor of it."""
 
 
-def set_room(ctx: AppContext, run_ids: Sequence[str], room: str | None) -> dict[str, Place]:
+def set_room(
+    ctx: AppContext, run_ids: Sequence[str], room: str | None, *, spot: Point | None = None,
+    plan_id: str | None = None, floor: str | None = None,
+) -> dict[str, Place]:  # fmt: skip
     """Say where runs were made. Returns where they were before, for ``put_rooms_back``."""
     runs = [run for i in run_ids if (run := ctx.db.runs.get(i)) is not None]
-    before = {run.id: (run.room, run.spot, run.plan_id) for run in runs}
-    set_room_of(ctx.db, run_ids, room)
+    before = {run.id: (run.room, run.spot, run.plan_id, run.floor) for run in runs}
+    set_room_of(ctx.db, run_ids, room, spot, plan_id, floor)
     ctx.data_changed.emit()
     return before
 
 
 def put_rooms_back(ctx: AppContext, before: Mapping[str, Place]) -> None:
-    for run_id, (room, spot, plan_id) in before.items():
-        set_room_of(ctx.db, [run_id], room, spot, plan_id)
+    for run_id, place in before.items():
+        set_room_of(ctx.db, [run_id], *place)
     ctx.data_changed.emit()
 
 
