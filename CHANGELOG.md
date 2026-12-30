@@ -4,6 +4,10 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+## [0.7.0] - 2026-12-30
+
+Uma tela de análise para comparar operadoras, cabo, Wi-Fi e cômodos sem misturar as coisas, um vigia que anota cada queda e uma comparação que só conclui quando há dados para isso. Reúne o que estava previsto para a 0.6.0 e a 0.7.0.
+
 ### Adicionado
 
 - **Tela Análise,** no lugar de Comparar, com uma aba para cada pergunta: **Uma conexão**, **Operadoras**, **Cabo e Wi-Fi** e **Cômodos**. Todas começam por latência, download e upload ao longo do dia, com uma linha ou até seis no mesmo gráfico, e no topo já dizem quem tem a menor latência, o maior download, o maior upload e a conexão mais estável ([detalhes](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#análise)).
@@ -31,7 +35,7 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 - **Microcortes:** 25 pacotes por segundo durante 20 segundos (10 no teste rápido), ao mesmo tempo para o roteador e para dois servidores da internet, mostram os cortes de um décimo de segundo ou mais que travam chamadas e jogos, e de que lado eles foram. Só conta o corte que aparece nos dois servidores.
 - **Serviços:** quanto YouTube, Netflix, WhatsApp, Instagram, Twitch e Steam demoram para atender, e quais atendem de longe. A lista é sua: dá para trocar ou desligar em Configurações.
 - **Wi-Fi e cabo por dentro:** ruído, canal ocupado por outros, reenvios e a velocidade que o rádio combinou durante o teste. No cabo, um aviso quando a porta baixa de velocidade no meio da medição. O que a placa não informa fica vazio, nunca zero.
-- **Eventos:** anote "Troquei o roteador" numa data e ela marca os gráficos. Em Comparar, **Antes e depois de um evento** diz se a internet melhorou. Quando o app nota que o roteador, a placa ou o Wi-Fi mudou, um clique no resultado anota a mudança com a data certa. Na linha de comando: `ispbench event`.
+- **Eventos:** anote "Troquei o roteador" numa data e ela marca os gráficos. Em Análise, **Antes e depois** diz se a internet melhorou. Quando o app nota que o roteador, a placa ou o Wi-Fi mudou, um clique no resultado anota a mudança com a data certa. Na linha de comando: `ispbench event`.
 - O relatório e o arquivo `.ispbench` levam também as quedas que o vigia viu, os serviços, os microcortes e os eventos.
 - **Editar uma campanha** sem recriar: horários, duração, título, cômodo e testes de velocidade. O que ela já mediu continua dela, e uma campanha terminada volta a andar se ganhar mais dias. Na linha de comando: `ispbench campaign edit`.
 - **Pausar todas as campanhas** por 1 hora, por 3 horas, até amanhã ou até você voltar. Elas retomam sozinhas. Na linha de comando: `ispbench campaign pause` e `resume`, sem dizer qual.
@@ -45,11 +49,10 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 - Com várias métricas comparadas ao mesmo tempo, a margem de erro é corrigida para o conjunto. Uma diferença que só aparecia por sorte deixa de aparecer.
 - Salvar, exportar e importar não abrem mais uma janela só para dizer que deu certo: um aviso curto aparece embaixo e some sozinho.
 - As telas trocam com uma transição curta, que respeita a opção de menos movimento do sistema.
-- O banco passa também para a versão 6 (etiquetas, painéis, filtros com nome e quedas da porta do cabo).
 - **A comparação conta dias, e não medições.** Medições do mesmo dia se parecem, e com 48 por dia a margem de erro saía estreita demais: duas operadoras iguais podiam aparecer como diferentes. Agora cada dia pesa igual, são precisos pelo menos 5 dias de cada lado para concluir e, quando ainda não dá, o app estima quantos dias faltam. Em simulações com operadoras idênticas, o erro ficou em no máximo 7%.
 - Em `ispbench compare --json`, `median_a` e `median_b` viraram `value_a` e `value_b` (a média das medianas de cada dia), com `days_a`, `days_b` e `days_needed` ao lado.
 - **Tudo abre mais rápido:** os números de cada medição são calculados uma vez e guardados prontos. Um ano de medições a cada 30 minutos abre em 1 segundo; antes levava 14. As sondas de cada medição ficam compactadas e ocupam cerca de um décimo do espaço. As medições antigas são arrumadas em segundo plano na primeira vez que o app abre.
-- O banco passa para a versão 5 (resumos prontos, vigia e eventos), com cópia de segurança antes. Os arquivos `.ispbench` das versões anteriores continuam sendo lidos; os novos precisam desta versão.
+- O banco passa para a versão 6, com cópia de segurança antes. Os arquivos `.ispbench` das versões anteriores continuam sendo lidos; os novos precisam desta versão.
 - O título sugerido para uma campanha diz a frequência, como "Claro · Casa · a cada hora".
 - O tempo em que uma campanha ficou pausada aparece como pausa, e não como computador desligado.
 - "Ping" e "latência" eram dois nomes para a mesma coisa. Agora é sempre latência.
@@ -220,7 +223,8 @@ A base do aplicativo: instala, abre, verifica o computador e importa as mediçõ
 
 - Os dados de medição (`datasets/` e `relatórios/`) saíram de todo o histórico do Git, porque tinham IP público, coordenadas e o nome da máquina.
 
-[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.5.0...HEAD
+[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.5.0...v0.7.0
 [0.5.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.2.1...v0.3.0

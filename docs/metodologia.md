@@ -21,7 +21,7 @@ Enquanto você está na mesma casa, com a mesma operadora, o cenário é um só.
 
 - **Os números do Início são de um cômodo de cada vez,** o da última medição ou o que você escolher, com a opção "Casa toda". A média da casa depende de onde se mediu mais, então ela descreve menos do que parece.
 - **Corrigir depois.** No Histórico, marque as medições e clique em **Cômodo…**; no resultado, mude o campo "Onde".
-- **Comparar.** Em Comparar, escolha "Cômodos". Quando os dois lados de outra comparação foram medidos em cômodos diferentes, o app avisa.
+- **Comparar.** Em Análise, abra a aba **Cômodos**. Quando os dois lados de outra comparação foram medidos em cômodos diferentes, o app avisa.
 
 Há cinco perfis:
 
@@ -163,7 +163,7 @@ Uma campanha mede de meia em meia hora, e uma queda de dois minutos cabe entre d
 
 ## Eventos
 
-Trocar o roteador, mudar de plano ou receber o técnico explica um gráfico um mês depois. Um evento é uma anotação com data. Ele aparece nos gráficos e no relatório e, em **Comparar > Antes e depois de um evento**, separa as medições do cenário em dois lados. A conta é a mesma de [qualquer comparação](#comparar): pelo menos 5 dias de cada lado para concluir.
+Trocar o roteador, mudar de plano ou receber o técnico explica um gráfico um mês depois. Um evento é uma anotação com data. Ele aparece nos gráficos e no relatório e, em **Análise > Mais análises > Antes e depois**, separa as medições do cenário em dois lados. A conta é a mesma de [qualquer comparação](#quem-é-melhor): pelo menos 5 dias de cada lado para concluir.
 
 ## Rede local
 
@@ -218,7 +218,7 @@ Cada medição guarda o cenário em que foi feita, para uma pesquisa futura pode
 
 O que o sistema ou o roteador não informam fica sem registro, nunca adivinhado. Um contador da placa que nunca saiu do zero depois de mil pacotes é um que ela não usa, e também fica sem registro. Muitos roteadores não dizem o modelo; o app então reconhece a troca pelo endereço físico dele, que só fica neste computador.
 
-- **Filtrar.** O Histórico filtra por computador, placa de rede, tipo de conexão e rede, e a tela Comparar põe lado a lado dois computadores, duas placas ou duas redes.
+- **Filtrar.** O Histórico filtra por computador, placa de rede, tipo de conexão e rede, e a tela Análise põe lado a lado dois computadores, duas placas ou duas redes.
 - **O que mudou.** O resultado mostra o que está diferente da medição anterior do mesmo cenário.
 - **Mudança de cenário.** Dentro de uma mesma conexão, trocar de roteador, computador, placa, rede, operadora ou DNS, ou mudar a largura do canal, faz outra situação: juntar as duas numa média só não descreve nenhuma. O Início avisa e oferece separar as medições novas em outro cenário. Mudar só de canal não conta, porque o Wi-Fi faz isso sozinho.
 - **Mover.** Uma medição passada para outro cenário mantém os números e é conferida de novo contra o cenário que a recebe (cabo ou Wi-Fi, e a banda).

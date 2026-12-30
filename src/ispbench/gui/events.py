@@ -64,7 +64,7 @@ class EventDialog(QDialog):
         layout.addWidget(
             label(
                 tr(
-                    "Ele marca os gráficos, e em Comparar você vê como a internet era antes e como "
+                    "Ele marca os gráficos, e em Análise você vê como a internet era antes e como "
                     "ficou depois."
                 ),
                 "muted",
