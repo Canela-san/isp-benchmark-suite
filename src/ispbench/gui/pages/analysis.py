@@ -1031,7 +1031,9 @@ class AnalysisPage(QWidget):
                     "{far} a menos que {name}")  # fmt: skip
                 detail = more.format(far=far, name=one.second)
             case Outcome.SAME:
-                detail = tr("igual a {name} ({value})").format(name=one.second, value=other)
+                detail = tr("diferença pequena; {name} tem {value}").format(
+                    name=one.second, value=other
+                )
             case Outcome.FEW_DATA:
                 detail = tr("poucos dias; {name} tem {value}").format(name=one.second, value=other)
             case _:
