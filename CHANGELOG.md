@@ -4,6 +4,8 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+## [0.8.0] - 2026-12-30
+
 A planta da casa virou um editor de planta baixa, com medidas ao milímetro, e o mapa passou a dizer o que fazer.
 
 ### Adicionado
@@ -258,7 +260,8 @@ A base do aplicativo: instala, abre, verifica o computador e importa as mediçõ
 
 - Os dados de medição (`datasets/` e `relatórios/`) saíram de todo o histórico do Git, porque tinham IP público, coordenadas e o nome da máquina.
 
-[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.7.0...HEAD
+[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.5.0...v0.7.0
 [0.5.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.3.0...v0.4.0

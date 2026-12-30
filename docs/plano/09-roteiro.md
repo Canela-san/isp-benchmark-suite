@@ -220,7 +220,7 @@ A planta de hoje é um rabisco preso a uma grade de 25 cm, sem zoom, sem medidas
 
 **Pronto quando:** uma parede de 3,543 m continua com 3,543 m depois de salvar, fechar, abrir e exportar; uma casa de oito cômodos, com as medidas da trena, sai em até 15 minutos por quem nunca usou um programa de planta; nenhum texto cobre outro com 40 pontos medidos; e as plantas das versões anteriores abrem iguais, com cada ponto no lugar. A lista inteira está em [14.17](14-planta-e-mapa.md#1417-como-saber-que-ficou-bom).
 
-**Situação: pronta em 30 de dezembro de 2026; falta o teste com pessoas.** Os blocos A a I estão no app. Dos critérios de pronto:
+**Situação: lançada em 30 de dezembro de 2026; falta o teste com pessoas.** Os blocos A a I estão no app. Dos critérios de pronto:
 
 - 3,543 m continua 3,543 m depois de salvar, fechar, abrir, exportar e importar ✔;
 - depois de milhares de edições sorteadas, os cômodos fechados continuam fechados, nenhuma porta fica sem parede, e desfazer tudo devolve o começo ✔;
