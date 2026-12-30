@@ -6,6 +6,7 @@ from __future__ import annotations
 from functools import partial
 
 from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -17,6 +18,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QPlainTextEdit,
     QProgressBar,
+    QPushButton,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -50,12 +52,14 @@ from ispbench.environment import (
     connection_of,
     scene,
 )
-from ispbench.gui import charts, dialogs, library
+from ispbench.gui import charts, dialogs, icons, library
 from ispbench.gui.context import AppContext
 from ispbench.gui.dns_help import notice_card
 from ispbench.gui.events import note as note_event
 from ispbench.gui.pages.lan import lan_sentence
+from ispbench.gui.palette import star_color
 from ispbench.gui.rooms import RoomCombo
+from ispbench.gui.tags import TagsLine
 from ispbench.gui.timeline import CutStrip
 from ispbench.gui.widgets import (
     CARD_MARGINS,
@@ -323,7 +327,9 @@ class RunPage(Page):
         )
         menu.addSeparator()
         menu.addAction(tr("Apagar medição"), self._discard)
-        actions += [more(menu, tr("Mais ações para esta medição"), t), again]
+        actions += [
+            self._star(run), more(menu, tr("Mais ações para esta medição"), t), again,
+        ]  # fmt: skip
         layout = header(title, subtitle, *actions)
         if run.status in STATUS_PILLS:
             pill = label(tr(STATUS_PILLS[run.status]), "pill-accent", wrap=False)
@@ -374,7 +380,7 @@ class RunPage(Page):
 
     def _set_ignored(self, ignored: bool) -> None:
         if self.run_id is not None:
-            library.set_ignored(self.ctx, [self.run_id], ignored)
+            library.ignore(self.ctx, [self.run_id], ignored)
             self._again()
 
     def _move(self) -> None:
@@ -384,7 +390,7 @@ class RunPage(Page):
     def _discard(self) -> None:
         if self.run_id is not None:
             run_id = self.run_id
-            library.discard(self.ctx, [run_id])
+            library.throw_away(self.ctx, [run_id])
             self.deleted.emit(run_id)
 
     def _diagnosis(self, found: Diagnosis) -> QWidget:
@@ -868,6 +874,25 @@ class RunPage(Page):
         card.add(label(" · ".join(technical), "small", selectable=True))
         return card
 
+    def _star(self, run: Run) -> QPushButton:
+        on, t = run.starred, self.ctx.tokens
+        name = tr("Tirar das favoritas") if on else tr("Marcar como favorita")
+        star = self.star = button("", "ghost")
+        star.setIcon(
+            QIcon(icons.pixmap("star", star_color(t) if on else t.text_muted, 20, full=on))
+        )
+        star.setIconSize(icons.size(20))
+        star.setFixedWidth(44)
+        star.setAccessibleName(name)
+        star.setToolTip(name)
+        star.clicked.connect(partial(self._set_star, not on))
+        return star
+
+    def _set_star(self, on: bool) -> None:
+        if self.run_id is not None:
+            library.star(self.ctx, [self.run_id], on)
+            self._again()
+
     def _changes(self, found: list[Change], at: str) -> QFrame:
         box = QFrame()
         box.setProperty("role", "quiet")
@@ -892,7 +917,7 @@ class RunPage(Page):
         t = self.ctx.tokens
         run = bundle.run
         card = Card()
-        card.add(label(tr("Título e notas"), "h3"))
+        card.add(label(tr("Título, notas e etiquetas"), "h3"))
         title = self.title_edit = QLineEdit(run.title or "")
         title.setPlaceholderText(tr("Ex.: Depois de trocar o roteador"))
         title.setAccessibleName(tr("Título da medição"))
@@ -907,8 +932,11 @@ class RunPage(Page):
             saved.setText(tr("Salvo."))
             self.ctx.data_changed.emit()
 
+        tags = self.tags = TagsLine(t, run.tags, self.ctx.db.runs.tags())
+        tags.changed.connect(lambda tag, on: library.put_tag(self.ctx, [run.id], tag, on))
         card.add(title)
         card.add(notes)
+        card.add(tags)
         card.add(
             row(
                 button(tr("Salvar"), on_click=save),

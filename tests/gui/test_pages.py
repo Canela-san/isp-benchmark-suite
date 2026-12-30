@@ -164,13 +164,10 @@ def test_export_then_import(
     )
     window.settings._export()
     assert target.with_suffix(".ispbench").exists()
-    assert answers.told[-1][0] == "Exportado"
-    assert "10 medições de 2 cenários" in answers.told[-1][1]
+    assert window.toast.text.text() == "10 medições de 2 cenários em backup.ispbench"
     window.settings._import()
-    assert answers.told[-1] == (
-        "Importado",
-        "0 medições novas (10 já existiam), 0 cenários novos.",
-    )
+    said = "0 medições novas (10 já existiam), 0 cenários novos."
+    assert window.toast.text.text() == said and not answers.told
 
 
 def test_a_damaged_file_is_refused(

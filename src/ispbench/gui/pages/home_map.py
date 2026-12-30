@@ -122,8 +122,6 @@ class MapPage(Page):
         for each in (self.edit_button, self.more, self.done_button):
             top.setAlignment(each, Qt.AlignmentFlag.AlignBottom)
         self.add(top)
-        self.notice = library.NoticeBar(t)
-        self.add(self.notice)
 
         self.welcome = QWidget()
         self._welcome = QVBoxLayout(self.welcome)
@@ -487,7 +485,6 @@ class MapPage(Page):
         if self.running:
             return
         self.editing = on
-        self.notice.hide()
         if on:
             blank = self.plan is None or self.plan.empty
             self._use(Tool.ROOM if blank or self.canvas.tool is Tool.ERASE else self.canvas.tool)
@@ -603,7 +600,6 @@ class MapPage(Page):
             return
         room = self._room_here()
         self._note = self._live = ""
-        self.notice.hide()
         arguments = run_arguments(
             scenario_id=scenario.id,
             profile=Profile.SWEEP,
@@ -685,17 +681,12 @@ class MapPage(Page):
             self.open_run.emit(place.items[0].run.id)
 
     def _drop(self) -> None:
-        """To the trash, with the way back in the bar."""
+        """To the trash, with the way back."""
         place = self._here()
         if place is None:
             return
         ids = [m.run.id for m in place.items]
-        library.discard(self.ctx, ids)
-        self.refresh()
-        self.notice.say(library.discarded_text(len(ids)), partial(self._put_back, ids))
-
-    def _put_back(self, ids: list[str]) -> None:
-        library.restore(self.ctx, ids)
+        library.throw_away(self.ctx, ids)
         self.refresh()
 
     # --- the menu -------------------------------------------------------------------------------

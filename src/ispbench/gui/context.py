@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from ispbench import config as config_module
-from ispbench import detect, paths
+from ispbench import detect, example, paths
+from ispbench.analysis.compare import lowered
 from ispbench.campaigns import service
 from ispbench.campaigns.schedule import MemoryScheduler, Scheduler, SchedulerError, system_scheduler
 from ispbench.detect import Provider
@@ -23,6 +24,7 @@ from ispbench.domain import Computer, Scenario
 from ispbench.gui.connected import Connected
 from ispbench.gui.theme import Tokens
 from ispbench.gui.toast import Said
+from ispbench.i18n import tr
 from ispbench.measured import tidy, untidy
 from ispbench.netinfo import Adapter, NetContext
 from ispbench.services import empty_old_trash
@@ -44,15 +46,21 @@ class AppContext(QObject):
     said = Signal(object)
     """A ``toast.Said``: a short notice for the window to show."""
 
-    def __init__(self, tokens: Tokens, settings: config_module.Config, db_path: Path) -> None:
+    def __init__(
+        self, tokens: Tokens, settings: config_module.Config, db_path: Path, *,
+        example: bool = False,
+    ) -> None:  # fmt: skip
+        """``example``: with made-up data. Nothing of the person's changes: neither the choices,
+        nor the campaigns, nor the watch, and a test measures a simulated network."""
         super().__init__()
+        self.example = example
         self.tokens = tokens
         self.config = settings
         self._config_at = self._config_time()
         self.db_path = db_path
         self.db = Database.open(db_path)
         # A demo or a test measures a simulated network instead of the real one.
-        self.simulate = os.environ.get("ISPBENCH_SIMULATE", "") not in ("", "0")
+        self.simulate = example or os.environ.get("ISPBENCH_SIMULATE", "") not in ("", "0")
         self.sim_preset = os.environ.get("ISPBENCH_SIM_PRESET") or None
         self.sim_scale = os.environ.get("ISPBENCH_SIM_SCALE") or None
         self.connected = Connected(self._read_connections, self._ask_provider)
@@ -64,7 +72,7 @@ class AppContext(QObject):
             demo, demo_watch = MemoryScheduler(), MemoryAutostart()
             self.scheduler = lambda: demo
             self.autostart = lambda: demo_watch
-        self._undo: list[Callable[[], object]] = []
+        self._undo: list[tuple[str, Callable[[], object]]] = []
         self.measuring: Callable[[], bool] = lambda: False
         """Whether this window is measuring; the main window says."""
         with contextlib.suppress(sqlite3.OperationalError):
@@ -72,7 +80,8 @@ class AppContext(QObject):
         self._rooms: dict[str, str | None] = {}
         self._tidying: threading.Thread | None = None
         self._closing = threading.Event()
-        self._tidy()
+        if not example:
+            self._tidy()
         self._seen = self._data_version()
         self._watch = QTimer(self)
         self._watch.setInterval(WATCH_MS)
@@ -88,19 +97,35 @@ class AppContext(QObject):
 
     def did(self, text: str, undo: Callable[[], object]) -> None:
         """Something that can be taken back, by the notice or with Ctrl+Z."""
-        self._undo.append(undo)
+        self._undo.append((text, undo))
         del self._undo[:-MOST_UNDO]
         self.say(text, "", self.undo)
 
     def undo(self) -> bool:
         if not self._undo:
             return False
-        self._undo.pop()()
+        text, undo = self._undo.pop()
+        undo()
+        self.say(tr("Desfeito: {what}").format(what=lowered(text.rstrip("."))))
         return True
 
     @classmethod
     def create(cls, tokens: Tokens) -> AppContext:
         return cls(tokens, config_module.load(), paths.database_path())
+
+    @classmethod
+    def of_example(cls, tokens: Tokens, mine: config_module.Config) -> AppContext:
+        """Made again each time, in a folder of its own: whatever was changed there is gone."""
+        path = paths.data_dir() / "exemplo" / "exemplo.db"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        for old in path.parent.glob("exemplo.db*"):
+            old.unlink()
+        example.create(path)
+        settings = config_module.Config(
+            onboarded=True, language=mine.language, theme=mine.theme,
+            history_columns=mine.history_columns,
+        )  # fmt: skip
+        return cls(tokens, settings, path, example=True)
 
     # --- changes made by others -----------------------------------------------------------------
 
@@ -136,7 +161,7 @@ class AppContext(QObject):
         if self.measuring():
             return  # our own run writes at the end, and the window refreshes then
         chosen_at = self._config_time()
-        config_changed = chosen_at is not None and chosen_at != self._config_at
+        config_changed = chosen_at is not None and chosen_at != self._config_at and not self.example
         if config_changed:
             self.config, self._config_at = config_module.load(), chosen_at
         if config_changed or self._data_version() != self._seen:
@@ -151,6 +176,11 @@ class AppContext(QObject):
 
     def save_config(self, settings: config_module.Config) -> None:
         self.config = settings
+        if self.example:  # only the look of the app goes along, back to the person's data
+            config_module.save(
+                config_module.load().with_(language=settings.language, theme=settings.theme)
+            )
+            return
         config_module.save(settings)
         self._config_at = self._config_time()
 
@@ -236,7 +266,7 @@ class AppContext(QObject):
             with contextlib.suppress(SchedulerError):
                 service.unschedule_all(self.db, self.scheduler(), scenario_id)
         others = [s for s in self.db.scenarios.list() if s.id != scenario_id]
-        if scenario_id is None or not others:  # nothing left to watch
+        if (scenario_id is None or not others) and not self.example:  # nothing left to watch
             with contextlib.suppress(SchedulerError):
                 self.autostart().remove()
             paths.watch_state_path().unlink(missing_ok=True)
@@ -247,3 +277,8 @@ class AppContext(QObject):
         if self._tidying is not None:
             self._tidying.join(timeout=5)
         self.db.close()
+        if self.example:
+            with contextlib.suppress(OSError):
+                for left in self.db_path.parent.glob(f"{self.db_path.name}*"):
+                    left.unlink()
+                self.db_path.parent.rmdir()

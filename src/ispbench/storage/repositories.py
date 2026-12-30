@@ -1120,8 +1120,13 @@ class RunRepository:
     def set_starred(self, run_ids: Iterable[str], starred: bool) -> int:
         return self._change(run_ids, "starred = ?", int(starred))
 
-    def set_tags(self, run_id: str, tags: Sequence[str]) -> None:
-        self._change([run_id], "tags = ?", _json_list(tags))
+    def set_tags(self, tags: Mapping[str, Sequence[str]]) -> None:
+        """Of several runs, all or none."""
+        with transaction(self._conn):
+            self._conn.executemany(
+                "UPDATE run SET tags = ? WHERE id = ?",
+                [(_json_list(found), run_id) for run_id, found in tags.items()],
+            )
 
     def tags(self) -> builtins.list[str]:
         """Every tag in use, the most used first."""

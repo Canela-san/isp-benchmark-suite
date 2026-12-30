@@ -785,9 +785,9 @@ class Maker:
         if not sides:
             return tr("Nenhuma medição passa por estes filtros.")
         if view.chart in (Chart.DIFFERENCE, Chart.WEEK_DIFFERENCE) and len(sides) < 2:
-            return tr("Este gráfico compara lados, e só há um. Escolha outro em Separar por.")
+            return tr("Este gráfico compara linhas, e só há uma. Ligue outra em Linhas.")
         if view.chart is Chart.WEEK_DIFFERENCE:
-            return tr("Os lados não foram medidos em nenhuma hora da semana em comum.")
+            return tr("As linhas não têm nenhuma hora da semana em comum.")
         if view.chart is Chart.STABILITY:
             return tr("Nenhuma destas medições mediu perda ou jitter.")
         if view.chart is Chart.FALLS:

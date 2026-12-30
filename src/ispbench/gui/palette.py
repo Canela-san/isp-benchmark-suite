@@ -30,6 +30,11 @@ CLOSE = 8.0
 """Under this distance, in OKLab times 100, two colors are easily taken for one another."""
 
 
+def star_color(t: Tokens) -> str:
+    """A golden that is seen on both backgrounds."""
+    return shade(t, COLORS[1])
+
+
 def shade(t: Tokens, color: str) -> str:
     """The step of a side's color for the theme. One the person chose stays as it is."""
     try:

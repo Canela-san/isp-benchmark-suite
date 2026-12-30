@@ -4,6 +4,7 @@ be thrown away, set aside or moved, and what was thrown away waits in the trash.
 from __future__ import annotations
 
 import unicodedata
+from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime
 from functools import partial
@@ -33,6 +34,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QGridLayout,
     QHeaderView,
     QLineEdit,
@@ -47,15 +49,22 @@ from PySide6.QtWidgets import (
 )
 
 from ispbench import textfmt
+from ispbench.analysis.stability import stability
+from ispbench.config import Config
 from ispbench.domain import Medium, RunStatus
 from ispbench.domain import flags as run_flags
 from ispbench.environment import Scene, Trait, connection_of
+from ispbench.explore import Filter
+from ispbench.explore.table import table_of
 from ispbench.gui import dialogs, icons, library, reports
-from ispbench.gui.choosers import Chip
+from ispbench.gui.choosers import Chip, Popup
 from ispbench.gui.context import AppContext
 from ispbench.gui.events import EventsDialog
+from ispbench.gui.lines_bar import Segments
 from ispbench.gui.pages.run import PROFILE_NAMES
+from ispbench.gui.palette import star_color
 from ispbench.gui.rooms import ask_room
+from ispbench.gui.tags import TagsPopup
 from ispbench.gui.theme import Tokens
 from ispbench.gui.widgets import (
     Combo,
@@ -103,15 +112,56 @@ STATES = (
     ("ignored", N_("Desconsideradas")),
     ("bad", N_("Com falha ou interrompidas")),
     ("flagged", N_("Com avisos")),
+    ("starred", N_("Favoritas")),
 )
 UNKNOWN = "?"
 """Runs from before the app looked at the computer, or of a system that did not say."""
 SORT_ROLE = Qt.ItemDataRole.UserRole + 1
 RUN_ROLE = Qt.ItemDataRole.UserRole + 2
-PICK, WHEN, SCENARIO, LINK, ROOM, COMPUTER, PROFILE, DOWN, UP, LATENCY, LOSS, STATE = range(12)
-NUMBERS = (DOWN, UP, LATENCY, LOSS)
+COLUMNS = (
+    ("pick", ""),
+    ("when", N_("Quando")),
+    ("scenario", N_("Cenário")),
+    ("link", N_("Conexão")),
+    ("room", N_("Cômodo")),
+    ("computer", N_("Computador")),
+    ("profile", N_("Perfil")),
+    ("down", N_("Download")),
+    ("up", N_("Upload")),
+    ("latency", N_("Latência")),
+    ("loss", N_("Perda")),
+    ("state", N_("Situação")),
+    ("star", N_("Favorita")),
+    ("tags", N_("Etiquetas")),
+    ("steady", N_("Estabilidade")),
+    ("jitter", N_("Jitter")),
+    ("bloat", N_("Bufferbloat")),
+    ("signal", N_("Sinal")),
+    ("channel", N_("Canal")),
+    ("rate", N_("Taxa do Wi-Fi")),
+    ("port", N_("Porta do cabo")),
+    ("isp", N_("Operadora")),
+    ("router", N_("Roteador")),
+)
+"""``(key, name)`` of each, by its place in the model. The order on the screen is another one."""
+(PICK, WHEN, SCENARIO, LINK, ROOM, COMPUTER, PROFILE, DOWN, UP, LATENCY, LOSS, STATE, STAR, TAGS,
+ STEADY, JITTER, BLOAT, SIGNAL, CHANNEL, RATE, PORT, ISP, ROUTER) = range(len(COLUMNS))  # fmt: skip
+KEYS = tuple(key for key, _ in COLUMNS)
+NUMBERS = (DOWN, UP, LATENCY, LOSS, STEADY, JITTER, BLOAT, SIGNAL, CHANNEL, RATE, PORT)
 """Columns of numbers: aligned to the right, header included."""
-LEAST_WANTED = (PROFILE, LOSS, LATENCY, UP)
+USUAL = ("star", "when", "scenario", "link", "room", "computer", "profile", "down", "up", "latency",
+         "loss", "tags", "state")  # fmt: skip
+"""What is shown while the person does not choose, as far as it fits and has something to say."""
+SETS = (
+    ("", N_("Essencial"), ()),
+    ("wifi", N_("Wi-Fi"), ("star", "when", "scenario", "room", "link", "signal", "channel", "rate",
+                           "down", "up", "latency", "steady", "state")),
+    ("all", N_("Completo"), ("star", "when", "scenario", "isp", "link", "room", "down", "up",
+                             "latency", "jitter", "loss", "bloat", "steady", "signal", "channel",
+                             "rate", "port", "router", "computer", "profile", "tags", "state")),
+)  # fmt: skip
+"""Ready choices of columns: ``(key, name, columns)``. The first leaves it to the app."""
+LEAST_WANTED = (PROFILE, LOSS, TAGS, LATENCY, UP)
 """What leaves the table first when the window is narrow."""
 NAME_WIDTH = 150
 ONE_LINE = 860
@@ -168,39 +218,87 @@ class _PickBox(QStyledItemDelegate):
             painter.drawPixmap(box.adjusted(2, 2, -2, -2).toRect(), check)
 
 
+class _Star(QStyledItemDelegate):
+    """A star that is on is full; the others are faint, enough to say they can be clicked."""
+
+    def __init__(self, tokens: Tokens, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.tokens = tokens
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
+        super().paint(painter, option, index)
+        t, on = self.tokens, bool(index.data(SORT_ROLE))
+        if on or option.state & QStyle.StateFlag.State_MouseOver:
+            star = icons.pixmap("star", star_color(t) if on else t.outline, 15, full=on)
+            center = QRectF(option.rect).center()
+            painter.drawPixmap(round(center.x() - 7.5), round(center.y() - 7.5), star)
+
+
 class _Table(QTableView):
     activated_run = Signal(str)
     delete_pressed = Signal()
+    star_pressed = Signal()
 
     def __init__(self) -> None:
         super().__init__()
-        self.several_computers = False
-        self.rooms = False
-        """Whether some run says in which room it was made."""
+        self.empty: frozenset[int] = frozenset()
+        """Columns where no run has anything to say, or all say the same."""
+        self.chosen: tuple[str, ...] = ()
+        """The columns the person asked for, in order; none for the usual ones."""
 
     def fit_columns(self) -> None:
-        """Show the columns that fit with the names still readable; the result has them all."""
-        empty = {COMPUTER: not self.several_computers, ROOM: not self.rooms}
-        shown = [c for c in range(STATE + 1) if not empty.get(c)]
+        """The usual columns that fit with the names still readable; the result has them all. The
+        ones the person chose are all there, and the table scrolls when they do not fit."""
         header = self.horizontalHeader()
+        wanted = [KEYS.index(k) for k in self.chosen or USUAL if k in KEYS]
+        if not self.chosen:
+            wanted = [c for c in wanted if c not in self.empty]
+        shown = [PICK, *wanted]
         needed = {
             c: NAME_WIDTH
             if c in (SCENARIO, COMPUTER)
             else header.minimumSectionSize()
-            if c == PICK
+            if c in (PICK, STAR)
             else max(header.sectionSizeHint(c), self.sizeHintForColumn(c))
             for c in shown
         }
-        for column in LEAST_WANTED:
-            if sum(needed.values()) <= self.viewport().width():
+        room = self.viewport().width()
+        for column in () if self.chosen else LEAST_WANTED:
+            if sum(needed.values()) <= room:
                 break
             needed.pop(column, None)
-        for column in range(STATE + 1):
+        for column in range(len(COLUMNS)):
             self.setColumnHidden(column, column not in needed)
+        header.blockSignals(True)
+        for place, column in enumerate(shown):
+            header.moveSection(header.visualIndex(column), place)
+        header.blockSignals(False)
+        # A name takes what is left; without anything left, it keeps a width that can be read.
+        tight = sum(needed.values()) > room
+        modes = QHeaderView.ResizeMode
+        for column in (SCENARIO, COMPUTER):
+            header.setSectionResizeMode(column, modes.Interactive if tight else modes.Stretch)
+            if tight:
+                header.resizeSection(column, NAME_WIDTH)
+        if not {SCENARIO, COMPUTER} & needed.keys():
+            header.setStretchLastSection(True)
+        else:
+            header.setStretchLastSection(False)
+
+    def order(self) -> tuple[str, ...]:
+        """The columns on the screen, from left to right."""
+        header = self.horizontalHeader()
+        places = [header.logicalIndex(v) for v in range(header.count())]
+        return tuple(KEYS[c] for c in places if c != PICK and not self.isColumnHidden(c))
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 - Qt
         super().resizeEvent(event)
-        if self.model() is not None and self.model().columnCount() > STATE:
+        if self.model() is not None and self.model().columnCount() == len(COLUMNS):
             self.fit_columns()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt
@@ -212,6 +310,9 @@ class _Table(QTableView):
         if event.key() == Qt.Key.Key_Delete and self.selectionModel().hasSelection():
             self.delete_pressed.emit()
             return
+        if event.key() == Qt.Key.Key_F and self.selectionModel().hasSelection():
+            self.star_pressed.emit()
+            return
         if event.key() == Qt.Key.Key_Escape and self.selectionModel().hasSelection():
             self.clearSelection()
             return
@@ -220,7 +321,10 @@ class _Table(QTableView):
     def selectionCommand(  # noqa: N802 - Qt
         self, index: QModelIndex | QPersistentModelIndex, event: QEvent | None = None
     ) -> QItemSelectionModel.SelectionFlag:
-        """A click on the box adds or takes out that row; anywhere else, Qt's own rules."""
+        """A click on the box adds or takes out that row, and one on the star is only about the
+        star; anywhere else, Qt's own rules."""
+        if index.isValid() and index.column() == STAR and isinstance(event, QMouseEvent):
+            return QItemSelectionModel.SelectionFlag.NoUpdate
         if index.isValid() and index.column() == PICK and isinstance(event, QMouseEvent):
             pressed = event.type() in (
                 QEvent.Type.MouseButtonPress,
@@ -249,7 +353,7 @@ class HistoryPage(Page):
         self.title = label("", "h2")
         self.subtitle = label("", "muted")
         self.report = button(
-            tr("Gerar relatório"), icon_name="file-text", tokens=t, on_click=self._report
+            tr("Gerar relatório"), icon_name="file-text", tokens=t, on_click=self.make_report
         )
         self.events = button(
             tr("Eventos"),
@@ -277,8 +381,6 @@ class HistoryPage(Page):
             top.setAlignment(widget, Qt.AlignmentFlag.AlignBottom)
         self.add(top)
 
-        self.notice = library.NoticeBar(t)
-        self.add(self.notice)
         self.only: tuple[frozenset[str], str] | None = None
         """A few runs sent here by a chart, and what they are."""
         self.only_line = QWidget()
@@ -357,11 +459,20 @@ class HistoryPage(Page):
         for value, text in STATES:
             self.state_filter.addItem(tr(text), value)
         self._panel_cells.append(_named(tr("Situação"), self.state_filter))
+        self.tag_filter = NameCombo()
+        self.tag_filter.setAccessibleName(tr("Filtrar por: {what}").format(what=tr("Etiqueta")))
+        self._panel_cells.append(_named(tr("Etiqueta"), self.tag_filter))
+        self.saved_filter = NameCombo()
+        self.saved_filter.setAccessibleName(tr("Filtros guardados"))
+        self.saved_filter.setToolTip(tr("Os que você guardou na tela Análise."))
+        self._panel_cells.append(_named(tr("Filtros guardados"), self.saved_filter))
         self.panel.hide()
         for each in (
             self.scenario_filter,
             self.period_filter,
             self.state_filter,
+            self.tag_filter,
+            self.saved_filter,
             *self.trait_filters.values(),
         ):
             each.currentIndexChanged.connect(lambda _: self._fill())
@@ -376,20 +487,21 @@ class HistoryPage(Page):
             line.addWidget(widget, int(narrow), column if narrow else column + 1)
         for column in range(4):
             line.setColumnStretch(column, int(column == 0 or (narrow and column == 1)))
-        per_line = 3 if narrow else len(self._panel_cells)
+        per_line = 3 if narrow else 4
         for number, cell in enumerate(self._panel_cells):
             self._panel_grid.addWidget(cell, number // per_line, number % per_line)
         for column in range(len(self._panel_cells)):
             self._panel_grid.setColumnStretch(column, int(column < per_line))
 
     def _build_table(self) -> None:
-        self.model = QStandardItemModel(0, STATE + 1, self)
+        self.model = QStandardItemModel(0, len(COLUMNS), self)
         self.proxy = QSortFilterProxyModel(self)
         self.proxy.setSourceModel(self.model)
         self.proxy.setSortRole(SORT_ROLE)
         self.table = _Table()
         self.table.setModel(self.proxy)
         self.table.setItemDelegateForColumn(PICK, _PickBox(self.ctx.tokens, self.table))
+        self.table.setItemDelegateForColumn(STAR, _Star(self.ctx.tokens, self.table))
         self.table.setSortingEnabled(True)
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -405,6 +517,14 @@ class HistoryPage(Page):
         self.table.doubleClicked.connect(self._open)
         self.table.activated_run.connect(self._activated)
         self.table.delete_pressed.connect(self.discard_selected)
+        self.table.star_pressed.connect(self.star_selected)
+        self.table.clicked.connect(self._star_one)
+        header = self.table.horizontalHeader()
+        header.setSectionsMovable(True)
+        header.setFirstSectionMovable(False)
+        header.sectionMoved.connect(lambda *_: self._keep_columns(self.table.order()))
+        header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        header.customContextMenuRequested.connect(lambda _: self.pick_columns())
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._menu)
         self.table.setMinimumHeight(420)
@@ -414,10 +534,13 @@ class HistoryPage(Page):
         t = self.ctx.tokens
         self.count = label("", "small")
         self.pick_all = link(tr("Marcar todas"), self.table.selectAll)
+        self.columns = link(tr("Colunas"), self.pick_columns)
+        self.columns.setToolTip(tr("O que a tabela mostra. Arraste um título para mudar a ordem."))
         self.trash_link = link("", lambda: self.show_trash(True))
         self.tools: dict[str, QPushButton] = {
             "room": button(tr("Cômodo…"), on_click=self.room_of_selected),
             "move": button(tr("Mover…"), on_click=self.move_selected),
+            "tags": button(tr("Etiquetas…"), on_click=self.tags_of_selected),
             "ignore": button(tr("Desconsiderar"), on_click=self.ignore_selected),
             "restore": button(
                 tr("Restaurar"),
@@ -437,13 +560,14 @@ class HistoryPage(Page):
         }
         self.tools["room"].setToolTip(tr("Diz em que cômodo as marcadas foram feitas."))
         self.tools["move"].setToolTip(tr("Passa as marcadas para outro cenário."))
+        self.tools["tags"].setToolTip(tr("Uma palavra para achar e filtrar depois."))
         self.tools["ignore"].setToolTip(
             tr("Continuam aqui, mas saem das médias, dos veredictos e das comparações.")
         )
         holder = QWidget()
         tools = list(self.tools.values())
-        what = self.fold(row(row(*tools[:2]), row(*tools[2:], self.trash_link)))
-        line = row(row(self.count, self.pick_all, None), what)
+        what = self.fold(row(row(*tools[:3]), row(*tools[3:], self.trash_link)))
+        line = row(row(self.count, self.pick_all, None), what, self.columns)
         line.setStretch(0, 1)
         holder.setLayout(line)
         self.fold(line)
@@ -462,19 +586,22 @@ class HistoryPage(Page):
             self.scenario_filter.addItem(scenario.title, scenario.id)
         self.scenario_filter.setCurrentIndex(max(0, self.scenario_filter.findData(chosen)))
         self.scenario_filter.blockSignals(False)
+        tags = [(tag, tag) for tag in self.ctx.db.runs.tags()]
+        _offer(self.tag_filter, tr("Todas"), tags)
+        _offer(
+            self.saved_filter, tr("Nenhum"), [(f.name, f.id) for f in self.ctx.db.filters.list()]
+        )
         self._fill()
 
     def show_trash(self, on: bool) -> None:
         self.in_trash = on
-        self.notice.hide()
         self.table.clearSelection()
         self._fill()
 
     def discarded(self, run_ids: Sequence[str]) -> None:
-        """Runs were just thrown away, here or on a result: say so and offer the way back."""
-        ids = list(run_ids)
+        """Runs were just thrown away on another screen: this one shows that they are gone."""
+        del run_ids
         self.show_trash(False)
-        self.notice.say(library.discarded_text(len(ids)), partial(library.restore, self.ctx, ids))
 
     def show_only(self, run_ids: Sequence[str], what: str) -> None:
         """The runs behind a piece of a chart."""
@@ -502,7 +629,7 @@ class HistoryPage(Page):
             layout.addWidget(chip)
 
     def clear_filters(self) -> None:
-        for combo in (self.scenario_filter, self.state_filter, *self.trait_filters.values()):
+        for combo in (self.scenario_filter, *self._in_panel()):
             combo.blockSignals(True)
             combo.setCurrentIndex(0)
             combo.blockSignals(False)
@@ -519,14 +646,16 @@ class HistoryPage(Page):
         ctx.save_config(ctx.config.with_medium(scenario_id, medium))
         self._fill()
 
+    def _in_panel(self) -> tuple[NameCombo, ...]:
+        return (self.state_filter, self.tag_filter, self.saved_filter,
+                *self.trait_filters.values())  # fmt: skip
+
     def _toggle_panel(self) -> None:
         self.panel.setVisible(self.panel.isHidden())
         self._label_more()
 
     def _label_more(self) -> None:
-        active = sum(
-            1 for c in (self.state_filter, *self.trait_filters.values()) if c.currentIndex() > 0
-        )
+        active = sum(1 for c in self._in_panel() if c.currentIndex() > 0)
         text = tr("Mais filtros") if self.panel.isHidden() else tr("Menos filtros")
         if active:
             text += f" ({active})"
@@ -574,12 +703,14 @@ class HistoryPage(Page):
             "ignored": run.ignored,
             "bad": bad,
             "flagged": bool(_marks(item)),
+            "starred": run.starred,
         }[self.state_filter.currentData() or ""]
         if not state:
             return False
         if words:
             names = [known[1] for trait in Trait if (known := where.of(run, trait))]
-            parts = (scenario, run.title, run.notes, run.router_name, run.isp_name_seen, *names)
+            parts = (scenario, run.title, run.notes, run.router_name, run.isp_name_seen, *run.tags,
+                     *names)  # fmt: skip
             text = _plain(" ".join(p for p in parts if p))
             return all(word in text for word in words)
         return True
@@ -606,6 +737,9 @@ class HistoryPage(Page):
         if not self.in_trash:
             self._fill_traits(items, where)
             words = _plain(self.search.text()).split()
+            items = self._kept_by_saved(items)
+            if tag := self.tag_filter.currentData():
+                items = [m for m in items if tag in m.run.tags]
             items = [
                 m for m in items if self._passes(m, where, titles.get(m.run.scenario_id, ""), words)
             ]
@@ -617,6 +751,32 @@ class HistoryPage(Page):
         self._fill_table(items, titles, where, since)
         self._show_mode(len(items))
         self._picked()
+
+    def _kept_by_saved(self, items: list[Measured]) -> list[Measured]:
+        """What passes by the filters with a name, made on the analysis screen."""
+        saved = self.ctx.db.filters.get(self.saved_filter.currentData() or "")
+        if saved is None or not items:
+            return items
+        try:
+            wanted = tuple(Filter.from_dict(d) for d in saved.data.get("filters", ()))
+        except ValueError, TypeError, AttributeError:
+            return items
+        table = table_of(self.ctx.db, items)
+        kept = {table.items[i].run.id for i in table.rows(wanted)}
+        return [m for m in items if m.run.id in kept]
+
+    # --- the columns ----------------------------------------------------------------------------
+
+    def _keep_columns(self, columns: tuple[str, ...]) -> None:
+        self.ctx.save_config(self.ctx.config.with_(history_columns=columns))
+        self.table.chosen = columns
+        self.table.fit_columns()
+
+    def pick_columns(self, _: object = None) -> ColumnsPopup:
+        popup = ColumnsPopup(self, self.ctx.tokens, self.table.order(), self.ctx.config)
+        popup.changed.connect(lambda found: self._keep_columns(tuple(found)))
+        popup.open_under(self.columns)
+        return popup
 
     def _show_mode(self, shown: int) -> None:
         """Which of the pieces of the screen are there: the history's or the trash's."""
@@ -657,26 +817,18 @@ class HistoryPage(Page):
         this_year = datetime.now().astimezone().year
         header_view = self.table.horizontalHeader()
         order = (header_view.sortIndicatorSection(), header_view.sortIndicatorOrder())
-        if not WHEN <= order[0] <= STATE or self.model.columnCount() == 0:
+        if not WHEN <= order[0] < len(COLUMNS) or self.model.columnCount() == 0:
             order = (WHEN, Qt.SortOrder.DescendingOrder)
         # Filled away from the view: with it attached, every row and header re-measures the columns.
         self.table.setModel(None)
         self.model.clear()
-        self.model.setHorizontalHeaderLabels(
-            [
-                "",
-                tr("Quando"),
-                tr("Cenário"),
-                tr("Conexão"),
-                tr("Cômodo"),
-                tr("Computador"),
-                tr("Perfil"),
-                tr("Download"),
-                tr("Upload"),
-                tr("Latência"),
-                tr("Perda"),
-                tr("Apagada") if self.in_trash else tr("Situação"),
-            ]
+        names = [tr(name) if name else "" for _, name in COLUMNS]
+        names[STAR] = ""
+        if self.in_trash:
+            names[STATE] = tr("Apagada")
+        self.model.setHorizontalHeaderLabels(names)
+        self.model.setHeaderData(
+            STAR, Qt.Orientation.Horizontal, tr("Favorita"), Qt.ItemDataRole.ToolTipRole
         )
         for column in range(self.model.columnCount()):
             side = Qt.AlignmentFlag.AlignRight if column in NUMBERS else Qt.AlignmentFlag.AlignLeft
@@ -714,6 +866,9 @@ class HistoryPage(Page):
                 (textfmt.ms(m.latency_ms), m.latency_ms if m.latency_ms is not None else 1e9),
                 (textfmt.pct(m.loss_pct), m.loss_pct if m.loss_pct is not None else 1e9),
                 (state, order_of_state),
+                ("", int(run.starred)),
+                (", ".join(run.tags), ", ".join(run.tags) or "\uffff"),
+                *_others(item),
             ]
             tip = "\n".join(
                 [
@@ -744,12 +899,19 @@ class HistoryPage(Page):
         header_view.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header_view.setSectionResizeMode(SCENARIO, QHeaderView.ResizeMode.Stretch)
         header_view.setSectionResizeMode(PICK, QHeaderView.ResizeMode.Fixed)
+        header_view.setSectionResizeMode(STAR, QHeaderView.ResizeMode.Fixed)
         header_view.setMinimumSectionSize(36)
         header_view.resizeSection(PICK, 36)
+        header_view.resizeSection(STAR, 36)
         header_view.setSectionResizeMode(COMPUTER, QHeaderView.ResizeMode.Stretch)
         # With a single computer, its name on every row would only take room.
-        self.table.several_computers = len(where.computers) > 1
-        self.table.rooms = any(m.run.room for m in items)
+        empty = {
+            COMPUTER: len(where.computers) < 2,
+            ROOM: not any(m.run.room for m in items),
+            TAGS: not any(m.run.tags for m in items),
+        }
+        self.table.empty = frozenset(c for c, nothing in empty.items() if nothing)
+        self.table.chosen = self.ctx.config.history_columns
         self.table.fit_columns()
         self.table.sortByColumn(*order)
         self._pick(picked)
@@ -787,7 +949,9 @@ class HistoryPage(Page):
             text = trn("{n} medição", "{n} medições", total).format(n=total)
         self.count.setText(text)
         self.pick_all.setVisible(total > 1 and len(ids) < total)
-        shown = {"restore", "purge"} if self.in_trash else {"room", "move", "ignore", "delete"}
+        shown = (
+            {"restore", "purge"} if self.in_trash else {"room", "move", "tags", "ignore", "delete"}
+        )
         for name, action in self.tools.items():
             action.setVisible(bool(ids) and name in shown)
         thrown = self.ctx.db.runs.trash_count()
@@ -824,6 +988,8 @@ class HistoryPage(Page):
                 menu.addSeparator()
             menu.addAction(tr("Dizer o cômodo…"), self.room_of_selected)
             menu.addAction(tr("Mover para outro cenário…"), self.move_selected)
+            menu.addAction(tr("Etiquetas…"), self.tags_of_selected)
+            menu.addAction(tr("Favorita, ou não mais"), self.star_selected)
             menu.addAction(self.tools["ignore"].text(), self.ignore_selected)
             menu.addSeparator()
             menu.addAction(tr("Apagar"), self.discard_selected)
@@ -837,27 +1003,36 @@ class HistoryPage(Page):
         if self.in_trash:
             self.purge_selected()
             return
-        library.discard(self.ctx, ids)
-        self.discarded(ids)
+        library.throw_away(self.ctx, ids)
 
     def ignore_selected(self) -> None:
         ids = self.selected()
         if not ids:
             return
-        ignored = not self._all_ignored(ids)
-        library.set_ignored(self.ctx, ids, ignored)
-        text = (
-            trn(
-                "{n} medição não conta mais nas médias nem nas comparações.",
-                "{n} medições não contam mais nas médias nem nas comparações.",
-                len(ids),
-            )
-            if ignored
-            else trn("{n} medição voltou a contar.", "{n} medições voltaram a contar.", len(ids))
-        )
-        self.notice.say(
-            text.format(n=len(ids)), partial(library.set_ignored, self.ctx, ids, not ignored)
-        )
+        library.ignore(self.ctx, ids, not self._all_ignored(ids))
+
+    def star_selected(self) -> None:
+        ids = self.selected()
+        runs = [run for i in ids if (run := self.ctx.db.runs.get(i))]
+        if runs:
+            library.star(self.ctx, ids, not all(run.starred for run in runs))
+
+    def _star_one(self, index: QModelIndex) -> None:
+        if index.column() == STAR and not self.in_trash:
+            run_id = str(index.data(RUN_ROLE))
+            library.star(self.ctx, [run_id], not index.data(SORT_ROLE))
+
+    def tags_of_selected(self) -> TagsPopup | None:
+        ids = self.selected()
+        runs = [run for i in ids if (run := self.ctx.db.runs.get(i))]
+        if not runs:
+            return None
+        counts = Counter(tag for run in runs for tag in run.tags)
+        share = {tag: n / len(runs) for tag, n in counts.items()}
+        popup = TagsPopup(self, self.ctx.db.runs.tags(), share)
+        popup.changed.connect(lambda tag, on: library.put_tag(self.ctx, ids, tag, on))
+        popup.open_under(self.tools["tags"])
+        return popup
 
     def room_of_selected(self) -> None:
         ids = self.selected()
@@ -886,14 +1061,14 @@ class HistoryPage(Page):
                 n=n, room=room
             )
         )
-        self.notice.say(text, partial(library.put_rooms_back, self.ctx, before))
+        self.ctx.did(text, partial(library.put_rooms_back, self.ctx, before))
 
     def move_selected(self) -> None:
         ids = self.selected()
         before = {i: run.scenario_id for i in ids if (run := self.ctx.db.runs.get(i))}
         target = library.move(self.ctx, self, ids)
         if target is not None:
-            self.notice.say(
+            self.ctx.did(
                 library.moved_text(len(ids), target),
                 partial(library.move_back, self.ctx, before),
             )
@@ -901,7 +1076,7 @@ class HistoryPage(Page):
     def restore_selected(self) -> None:
         ids = self.selected()
         library.restore(self.ctx, ids)
-        self.notice.say(
+        self.ctx.did(
             trn(
                 "{n} medição voltou ao histórico.", "{n} medições voltaram ao histórico.", len(ids)
             ).format(n=len(ids)),
@@ -927,12 +1102,98 @@ class HistoryPage(Page):
         self.ctx.db.runs.purge(run_ids=run_ids)
         self.ctx.data_changed.emit()
 
-    def _report(self) -> None:
+    def make_report(self) -> None:
         chosen = self.scenario_filter.currentData()
         scenarios = self.ctx.db.scenarios.list(include_archived=bool(chosen))
         if chosen:
             scenarios = [s for s in scenarios if s.id == chosen]
-        reports.save_report(self, self.ctx.db, scenarios[:4])
+        reports.save_report(self, self.ctx, scenarios[:4])
+
+
+def _offer(combo: NameCombo, nothing: str, entries: Sequence[tuple[str, str]]) -> None:
+    """Fill a filter again, keeping what was chosen."""
+    chosen = combo.currentData()
+    combo.blockSignals(True)
+    combo.clear()
+    combo.addItem(nothing, None)
+    for name, value in entries:
+        combo.addItem(name, value)
+    combo.setCurrentIndex(max(0, combo.findData(chosen)))
+    combo.setEnabled(bool(entries))
+    combo.blockSignals(False)
+
+
+class ColumnsPopup(Popup):
+    """Which columns the table has: a ready set, or one by one."""
+
+    changed = Signal(object)
+
+    def __init__(self, parent: QWidget, tokens: Tokens, shown: Sequence[str], config: Config
+                 ) -> None:  # fmt: skip
+        super().__init__(parent, tr("Colunas"))
+        now = config.history_columns
+        which = next((key for key, _, columns in SETS if columns == now), "own")
+        self.sets = Segments(tokens, tr("Colunas"), [(k, tr(n), "") for k, n, _ in SETS], which)
+        self.sets.chosen.connect(self._set)
+        self.body.addWidget(self.sets)
+        self.boxes: dict[str, QCheckBox] = {}
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(6)
+        self.order = [k for k in shown if k in KEYS]
+        choices = [(k, n) for k, n in COLUMNS if n and k != "when"]
+        half = (len(choices) + 1) // 2
+        for index, (key, name) in enumerate(choices):
+            box = self.boxes[key] = QCheckBox(tr(name))
+            box.setChecked(key in self.order)
+            box.toggled.connect(partial(self._turn, key))
+            grid.addWidget(box, index % half, index // half)
+        self.body.addLayout(grid)
+        self.setFocusProxy(self.boxes["star"])
+
+    def _set(self, which: str) -> None:
+        columns = next(columns for key, _, columns in SETS if key == which)
+        self.order = list(columns or USUAL)
+        for key, box in self.boxes.items():
+            box.blockSignals(True)
+            box.setChecked(key in self.order)
+            box.blockSignals(False)
+        self.changed.emit(columns)
+
+    def _turn(self, key: str, on: bool) -> None:
+        """A new one goes where it usually is."""
+        if on:
+            usual = SETS[-1][2]
+            before = usual[: usual.index(key)] if key in usual else usual
+            place = max((self.order.index(k) + 1 for k in before if k in self.order), default=0)
+            self.order.insert(place, key)
+        else:
+            self.order.remove(key)
+        self.changed.emit(tuple(self.order))
+
+
+def _others(item: Measured) -> list[tuple[str, object]]:
+    """The columns that are only there when the person asks for them."""
+    m, run = item.metrics, item.run
+    steady = stability(m)
+    wired = run.iface_kind is Medium.ETHERNET
+    signal = item.seen.signal_dbm
+    numbers: list[tuple[str, float | None]] = [
+        (textfmt.unit(steady.score, textfmt.SCORE) if steady else textfmt.DASH,
+         steady.score if steady else None),
+        (textfmt.ms(m.jitter_ms), m.jitter_ms),
+        (m.bufferbloat_grade or textfmt.DASH, m.bufferbloat_ms),
+        (textfmt.unit(signal, "dBm") if signal is not None else textfmt.DASH, signal),
+        (str(run.wifi_channel or textfmt.DASH), run.wifi_channel),
+        (textfmt.mbps(m.wifi_rate_mbps), m.wifi_rate_mbps),
+        (textfmt.link(run.link_mbps) if wired and run.link_mbps else textfmt.DASH,
+         run.link_mbps if wired else None),
+    ]  # fmt: skip
+    texts = (run.isp_name_seen, run.router_name)
+    return [
+        *((text, -1e9 if key is None else key) for text, key in numbers),
+        *((text or textfmt.DASH, text or "\uffff") for text in texts),
+    ]
 
 
 def _marks(item: Measured) -> list[str]:

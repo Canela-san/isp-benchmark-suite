@@ -89,11 +89,11 @@ def test_before_and_after(
     settle(window)
     assert page.answer is not None
     assert [s.name for s in page.answer.sides] == ["Antes", "Depois"]
-    assert "Falta um dos lados" not in words(page)
+    assert "Falta uma das linhas" not in words(page)
     late = events.write(ctx.db, "Agora há pouco", datetime.now(UTC))
     window._compare_event(late.id)
     settle(window)
-    assert "Falta um dos lados" in words(page)
+    assert "Falta uma das linhas" in words(page)
 
 
 def test_from_what_the_app_noticed(window: MainWindow, ctx: AppContext) -> None:

@@ -140,7 +140,10 @@ def tally(table: Table, name: str, mask: bytes) -> Counter[str]:
 
 def load(db: Database) -> Table:
     """Everything that counts: what is in the trash or was set aside is out."""
-    items = measured(db, lan=True)
+    return table_of(db, measured(db, lan=True))
+
+
+def table_of(db: Database, items: Sequence[Measured]) -> Table:
     scenarios = {s.id: s for s in db.scenarios.list(include_archived=True)}
     around = Around(
         scenarios=scenarios,
@@ -164,4 +167,4 @@ def speed_samples(db: Database, run_ids: Sequence[str]) -> dict[str, tuple[tuple
     }
 
 
-__all__ = ["LATER_S", "Around", "Keys", "Table", "load", "speed_samples", "tally"]
+__all__ = ["LATER_S", "Around", "Keys", "Table", "load", "speed_samples", "table_of", "tally"]

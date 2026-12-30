@@ -95,7 +95,7 @@ ONLY_ONE = {
     "isp": N_("Todas as medições são da mesma operadora. Para comparar com outra, crie um segundo "
               "cenário para ela e meça nele."),
     "source": N_(
-        "Para comparar cabo e Wi-Fi, meça pelos dois no mesmo cenário: cada conexão vira um lado. "
+        "Para comparar cabo e Wi-Fi, meça pelos dois no mesmo cenário: cada conexão vira uma linha. "
         "Para comparar operadoras ou casas, crie um segundo cenário."
     ),
 }  # fmt: skip
@@ -122,6 +122,7 @@ def _short(text: str, most: int = 42) -> str:
 
 class AnalysisPage(QWidget):
     open_run = Signal(str)
+    see_example = Signal()
     show_runs = Signal(list, str)
     """The runs behind something, and what it is."""
 
@@ -152,8 +153,7 @@ class AnalysisPage(QWidget):
         self._slow.timeout.connect(self._say_working)
         self._build()
         for keys, act in (
-            (QKeySequence.StandardKey.Undo, self.undo),
-            (QKeySequence.StandardKey.Redo, self.redo),
+            (QKeySequence.StandardKey.Redo, self.redo),  # the window has the way back
         ):
             shortcut = QShortcut(QKeySequence(keys), self)
             shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -202,7 +202,7 @@ class AnalysisPage(QWidget):
         self.even = QCheckBox(tr("Igualar condições"))
         self.even.setToolTip(
             tr(
-                "Deixa em todos os lados só o que dá para comparar: as mesmas horas, os mesmos "
+                "Deixa em todas as linhas só o que dá para comparar: as mesmas horas, os mesmos "
                 "dias da semana, cabo com cabo e o mesmo teste de velocidade."
             )
         )
@@ -309,17 +309,29 @@ class AnalysisPage(QWidget):
         self.board = board
         self._ask(board)
 
-    def undo(self) -> None:
-        self._go_back(self._undo, self._redo)
+    def undo(self) -> bool:
+        return self._go_back(self._undo, self._redo)
 
     def redo(self) -> None:
         self._go_back(self._redo, self._undo)
 
-    def _go_back(self, source: list[Board], target: list[Board]) -> None:
-        if source and self.board is not None:
-            target.append(self.board)
-            self.board = source.pop()
-            self._ask(self.board)
+    def _go_back(self, source: list[Board], target: list[Board]) -> bool:
+        if not source or self.board is None:
+            return False
+        target.append(self.board)
+        self.board = source.pop()
+        self._ask(self.board)
+        return True
+
+    def show_metric(self, metric: str) -> None:
+        """One number of every line, in the comparison that is open."""
+        views = (View(Chart.DAY, metric, summary="mean", wide=True),
+                 View(Chart.TIME, metric, wide=True), View(Chart.SPREAD, metric),
+                 View(Chart.WEEK, metric))  # fmt: skip
+        if self.board is not None:
+            self.show_board(self.board.with_(views=views))
+        else:
+            self._elsewhere(lambda table: ready(usual(table), table).with_(views=views))
 
     def open_ready(self, key: str) -> None:
         """The dates stay: they are about what is being looked at, not about how."""
@@ -967,9 +979,9 @@ class AnalysisPage(QWidget):
         split = found.board.split
         kind = self._kind(found.board)
         if len(found.sides) < 2 and split and not found.board.sides and kind != "one":
-            text = ONLY_ONE.get(split, N_("Só há um lado para comparar."))
+            text = ONLY_ONE.get(split, N_("Só há uma linha para comparar."))
             if split.startswith(fields.EVENT):
-                text = N_("Falta um dos lados: ainda não há medições de antes ou de depois do "
+                text = N_("Falta uma das linhas: ainda não há medições de antes ou de depois do "
                           "evento.")  # fmt: skip
             notices.append(Notice(tr(text)))
         clash = palette.too_close([palette.shade(t, s.color) for s in found.sides])
@@ -1117,6 +1129,7 @@ class AnalysisPage(QWidget):
                     "cenário; para comparar cabo e Wi-Fi, meça pelos dois no mesmo cenário."
                 ),
                 t,
+                button(tr("Ver com dados de exemplo"), on_click=self.see_example.emit),
             )  # fmt: skip
         event = (
             board.split.removeprefix(fields.EVENT) if board.split.startswith(fields.EVENT) else ""
@@ -1556,7 +1569,7 @@ class AnalysisPage(QWidget):
         if self.answer is None:
             return
         found = {s.id: s for side in self.answer.sides for s in side.scenarios}
-        reports.save_report(self, self.ctx.db, list(found.values()))
+        reports.save_report(self, self.ctx, list(found.values()))
 
     def shut_down(self) -> None:
         self.analyst.close()

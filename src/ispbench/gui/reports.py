@@ -15,15 +15,15 @@ from PySide6.QtWidgets import QFileDialog, QWidget
 
 from ispbench.domain import Scenario
 from ispbench.gui import desktop, dialogs
+from ispbench.gui.context import AppContext
 from ispbench.i18n import tr, using
-from ispbench.storage import Database
 
 
 def _slug(text: str) -> str:
     return re.sub(r"[^\w-]+", "-", text.casefold()).strip("-")[:48] or "relatorio"
 
 
-def save_report(parent: QWidget, db: Database, scenarios: Sequence[Scenario]) -> Path | None:
+def save_report(parent: QWidget, ctx: AppContext, scenarios: Sequence[Scenario]) -> Path | None:
     if not scenarios:
         dialogs.inform(
             parent,
@@ -48,11 +48,11 @@ def save_report(parent: QWidget, db: Database, scenarios: Sequence[Scenario]) ->
 
     try:
         with using("pt_BR"):
-            html = build(db, scenarios)
+            html = build(ctx.db, scenarios)
         path.write_text(html, encoding="utf-8")
     except OSError as exc:
         dialogs.inform(parent, tr("Não deu para salvar o relatório"), str(exc), error=True)
         return None
     if not desktop.open_path(path):
-        dialogs.inform(parent, tr("Relatório salvo"), str(path))
+        ctx.say(tr("Guardado em {path}").format(path=path))
     return path

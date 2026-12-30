@@ -55,6 +55,11 @@ class Config:
     panel: str = ""
     """The panel the analysis opens with: the key of a ready-made one, or the id of a saved one.
     Empty for the comparison there is most to see in."""
+    home_metric: str = "download_mbps"
+    home_days: int = 7
+    """What the chart of the home screen shows, and of how many days."""
+    history_columns: tuple[str, ...] = ()
+    """The columns of the history the person chose, in order; none for the usual ones."""
     cable_notice_off: str = ""
     """When the drop of the cable that the person says is solved started."""
     scene_notice_off: str = ""
@@ -128,6 +133,7 @@ def _from_dict(data: dict[str, Any]) -> Config:
     quiet = str(campaigns.get("quiet_days", "none"))
     battery = str(campaigns.get("battery", "normal"))
     only = data.get("only", {})
+    columns, home_days = app.get("history_columns", ()), app.get("home_days", 7)
     try:
         hops = max(0, int(export.get("trim_route_hops", 2)))
     except TypeError, ValueError:
@@ -157,6 +163,9 @@ def _from_dict(data: dict[str, Any]) -> Config:
         dns_notice_off=str(app.get("dns_notice_off", "")),
         scene_notice_off=str(app.get("scene_notice_off", "")),
         cable_notice_off=str(app.get("cable_notice_off", "")),
+        home_metric=str(app.get("home_metric", "download_mbps")),
+        home_days=home_days if isinstance(home_days, int) else 7,
+        history_columns=tuple(str(c) for c in columns) if isinstance(columns, list) else (),
         panel=str(app.get("panel", "")),
         services_on=bool(services.get("enabled", True)),
         services=tuple(str(x) for x in listed) if isinstance(listed, list) else (),
@@ -196,6 +205,9 @@ def save(config: Config, path: Path | None = None) -> Path:
             "dns_notice_off": config.dns_notice_off or None,
             "scene_notice_off": config.scene_notice_off or None,
             "cable_notice_off": config.cable_notice_off or None,
+            "home_metric": config.home_metric,
+            "home_days": config.home_days,
+            "history_columns": list(config.history_columns) or None,
             "panel": config.panel or None,
         },
         "only": {key: medium or None for key, medium in config.only.items()},

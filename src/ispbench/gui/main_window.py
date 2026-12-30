@@ -3,6 +3,9 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from functools import partial
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut, QShowEvent
 from PySide6.QtWidgets import (
@@ -18,10 +21,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ispbench import __version__
+from ispbench import __version__, textfmt
+from ispbench.analysis.compare import lowered
 from ispbench.domain import Profile
-from ispbench.gui import dialogs, icons
+from ispbench.domain.models import Arranged
+from ispbench.environment import connection_of
+from ispbench.explore import metrics
+from ispbench.explore.panels import READY
+from ispbench.gui import dialogs, icons, motion
 from ispbench.gui.context import AppContext
+from ispbench.gui.events import note as note_event
+from ispbench.gui.finder import Finder, Place
 from ispbench.gui.pages.analysis import AnalysisPage
 from ispbench.gui.pages.campaigns import CampaignsPage
 from ispbench.gui.pages.history import HistoryPage
@@ -32,12 +42,13 @@ from ispbench.gui.pages.measuring import MeasuringPage
 from ispbench.gui.pages.outages import OutagesPage
 from ispbench.gui.pages.run import RunPage
 from ispbench.gui.pages.scenarios import ScenariosPage, edit_scenario
-from ispbench.gui.pages.settings import SettingsPage
+from ispbench.gui.pages.settings import THEMES, SettingsPage
 from ispbench.gui.pages.tools import ToolsPage
 from ispbench.gui.pages.wizard import Wizard
 from ispbench.gui.toast import Toast
-from ispbench.gui.widgets import NameCombo, label, row
+from ispbench.gui.widgets import NameCombo, button, label, row
 from ispbench.i18n import N_, tr
+from ispbench.measured import measured
 
 NAV = (
     ("home", "house", N_("Início")),
@@ -50,11 +61,14 @@ NAV = (
     ("lan", "router", N_("Rede local")),
     ("tools", "wrench", N_("Ferramentas")),
 )
+FINDER_RUNS = 400
+"""How many of the last runs can be found by name."""
 
 
 class MainWindow(QMainWindow):
     rebuild_requested = Signal(str)
-    """``language`` or ``theme``: the app rebuilds the window with the new choice."""
+    """``language`` or ``theme``: the app rebuilds the window with the new choice. ``example`` or
+    ``mine``: with the made-up data, or back with the person's own."""
     measurement_over = Signal()
     """The run ended and its result is on screen or one click away."""
 
@@ -105,7 +119,18 @@ class MainWindow(QMainWindow):
         logo.setAccessibleName("ISP Bench")
         brand = label("ispbench", wrap=False)
         brand.setStyleSheet("font-size: 21px; font-weight: 600; letter-spacing: -0.8px;")
-        side.addLayout(row(logo, brand, None, spacing=10))
+        find = QToolButton()
+        find.setProperty("role", "onDark")
+        find.setIcon(icons.icon("search", t.sidebar_text, 18))
+        find.setIconSize(icons.size(18))
+        find.setAccessibleName(tr("Ir para, fazer ou achar"))
+        find.setToolTip(tr("Ir para, fazer ou achar (Ctrl+K)"))
+        find.setCursor(Qt.CursorShape.PointingHandCursor)
+        find.clicked.connect(self.open_finder)
+        for keys, act in ((QKeySequence("Ctrl+K"), self.open_finder),
+                          (QKeySequence(QKeySequence.StandardKey.Undo), self.undo)):  # fmt: skip
+            QShortcut(keys, self).activated.connect(act)
+        side.addLayout(row(logo, brand, None, find, spacing=10))
         side.addSpacing(22)
         side.addWidget(label(tr("Cenário ativo"), "small"))
         self.switch = NameCombo(on_dark=True)
@@ -118,6 +143,7 @@ class MainWindow(QMainWindow):
         self.pages.setObjectName("pages")
         self.home = HomePage(self.ctx, running=lambda: self.measuring.running)
         self.home.test_requested.connect(self.start_measurement)
+        self.home.see_example.connect(lambda: self.rebuild_requested.emit("example"))
         self.home.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
         self.home.create_scenario.connect(self._create_scenario)
         self.home.open_campaigns.connect(lambda: self.show_screen("campaigns"))
@@ -141,6 +167,7 @@ class MainWindow(QMainWindow):
         self.compare = AnalysisPage(self.ctx)
         self.compare.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
         self.compare.show_runs.connect(self._show_runs)
+        self.compare.see_example.connect(lambda: self.rebuild_requested.emit("example"))
         self.lan = LanPage(self.ctx)
         self.lan.compare_requested.connect(self._compare_pair)
         self.lan.over.connect(self.measurement_over.emit)
@@ -148,6 +175,7 @@ class MainWindow(QMainWindow):
         self.settings = SettingsPage(self.ctx)
         self.settings.language_changed.connect(lambda: self.rebuild_requested.emit("language"))
         self.settings.theme_changed.connect(lambda: self.rebuild_requested.emit("theme"))
+        self.settings.see_example.connect(lambda: self.rebuild_requested.emit("example"))
         self.run_page = RunPage(self.ctx)
         self.run_page.test_again.connect(self._test_again)
         self.run_page.back.connect(self._back_from_run)
@@ -197,10 +225,146 @@ class MainWindow(QMainWindow):
         side.addSpacing(8)
         side.addWidget(label(tr("Versão {v}").format(v=__version__), "small"))
         layout.addWidget(sidebar)
-        layout.addWidget(self.pages, 1)
+        content = QVBoxLayout()
+        content.setSpacing(0)
+        if self.ctx.example:
+            content.addWidget(self._example_bar())
+        content.addWidget(self.pages, 1)
+        layout.addLayout(content, 1)
         self._fill_switch()
         self.show_screen("home")
         return shell
+
+    def _example_bar(self) -> QWidget:
+        """Always in sight: nobody should take these numbers for their own."""
+        bar = QFrame()
+        bar.setProperty("role", "exampleBar")
+        back = button(tr("Voltar aos meus dados"), "primary",
+                      on_click=lambda: self.rebuild_requested.emit("mine"))  # fmt: skip
+        line = row(
+            label(tr("Dados de exemplo: nada aqui é da sua internet, e nada do que você mexer "
+                     "fica.")),
+            back, spacing=16,
+        )  # fmt: skip
+        line.setStretch(0, 1)
+        line.setContentsMargins(36, 10, 36, 10)
+        bar.setLayout(line)
+        return bar
+
+    # --- going anywhere -------------------------------------------------------------------------
+
+    def undo(self) -> None:
+        """Of the screen, when it has a way back of its own; else the last thing done anywhere."""
+        current = self.pages.currentWidget()
+        if current is self.compare and self.compare.undo():
+            return
+        if not self.ctx.undo():
+            self.ctx.say(tr("Não há nada para desfazer"))
+        elif current is self.run_page:
+            self.run_page.refresh()
+
+    def open_finder(self) -> Finder | None:
+        if self.wizard is not None:
+            return None
+        finder = Finder(self, self.ctx.tokens, self._places, self._many_places)
+        finder.open_over(self)
+        return finder
+
+    def _places(self) -> list[Place]:
+        ctx, does, screens = self.ctx, tr("Fazer"), tr("Telas")
+        places = [
+            Place(tr("Testar agora"), does, lambda: self.start_measurement("test"), usual=True,
+                  words=tr("medir velocidade teste")),
+            Place(tr("Está lento agora?"), does, lambda: self.start_measurement("diagnosis"),
+                  usual=True, words=tr("diagnóstico problema")),
+            Place(tr("Anotar um evento"), does, lambda: note_event(ctx, self), usual=True,
+                  words=tr("troquei roteador plano técnico")),
+            Place(tr("Criar um cenário"), does, self._create_scenario,
+                  words=tr("casa operadora novo")),
+            Place(tr("Gerar relatório"), does, self.history.make_report, words="html pdf"),
+            Place(tr("Abrir a lixeira"), does, self._open_trash, words=tr("apagadas")),
+        ]  # fmt: skip
+        if self.ctx.example:
+            places.append(Place(tr("Voltar aos meus dados"), does,
+                                lambda: self.rebuild_requested.emit("mine")))  # fmt: skip
+        else:
+            places.append(Place(tr("Ver com dados de exemplo"), does,
+                                lambda: self.rebuild_requested.emit("example"),
+                                words=tr("demonstração")))  # fmt: skip
+        for code, name in THEMES:
+            places.append(Place(tr("Tema: {name}").format(name=lowered(tr(name))), does,
+                                partial(self._use_theme, code)))  # fmt: skip
+        entries = [*NAV, ("settings", "settings", N_("Configurações"))]
+        places += [
+            Place(tr(name), screens, partial(self.show_screen, key), f"Ctrl+{(i + 1) % 10}",
+                  usual=True)
+            for i, (key, _, name) in enumerate(entries)
+        ]  # fmt: skip
+        return places
+
+    def _many_places(self) -> list[Place]:
+        """The homes, the rooms, the analyses, the charts and the last runs."""
+        ctx, places = self.ctx, []
+        looks = tr("Análise")
+        for panel in READY:
+            places.append(Place(panel.title, looks, partial(self._analyze, panel.key),
+                                tr(panel.question)))  # fmt: skip
+        for item in ctx.db.boards.list():
+            places.append(Place(item.name, looks, partial(self._analyze_mine, item),
+                                tr("painel seu")))  # fmt: skip
+        for metric in metrics.CATALOG.values():
+            places.append(Place(metric.title, tr("Gráficos"), partial(self._look_at, metric.key),
+                                words=tr("gráfico métrica")))  # fmt: skip
+        active = ctx.active_scenario()
+        for scenario in ctx.db.scenarios.list():
+            now = active is not None and scenario.id == active.id
+            places.append(Place(scenario.title, tr("Cenários"),
+                                partial(self._go_home, scenario.id),
+                                tr("ativo") if now else ""))  # fmt: skip
+        titles = {s.id: s.title for s in ctx.db.scenarios.list(include_archived=True)}
+        runs = measured(ctx.db, limit=FINDER_RUNS, lan=True, ignored=True)
+        rooms = Counter(m.run.room for m in runs if m.run.room)
+        for room, n in rooms.most_common():
+            places.append(Place(room, tr("Cômodos"), partial(self._runs_with, room),
+                                textfmt.runs(n)))  # fmt: skip
+        for m in runs:
+            kind = connection_of(m.run)
+            when = textfmt.when(m.metrics.local_time)
+            name = " · ".join(x for x in (when, m.run.title or "", kind.short if kind else "") if x)
+            words = " ".join((titles.get(m.run.scenario_id, ""), m.run.room or "", m.run.notes,
+                              *m.run.tags))  # fmt: skip
+            places.append(Place(name, tr("Medições"), partial(self.open_run, m.run.id),
+                                textfmt.mbps(m.metrics.download_mbps), words))  # fmt: skip
+        return places
+
+    def _use_theme(self, code: str) -> None:
+        self.ctx.save_config(self.ctx.config.with_(theme=code))
+        self.rebuild_requested.emit("theme")
+
+    def _open_trash(self) -> None:
+        self.show_screen("history")
+        self.history.show_trash(True)
+
+    def _analyze(self, key: str) -> None:
+        self.show_screen("compare")
+        self.compare.open_ready(key)
+
+    def _analyze_mine(self, item: Arranged) -> None:
+        self.show_screen("compare")
+        self.compare.open_saved(item)
+
+    def _look_at(self, metric: str) -> None:
+        self.show_screen("compare")
+        self.compare.show_metric(metric)
+
+    def _go_home(self, scenario_id: str) -> None:
+        self.ctx.set_active(scenario_id)
+        self.show_screen("home")
+
+    def _runs_with(self, text: str) -> None:
+        self.show_screen("history")
+        self.history.show_everything()
+        self.history.search.setText(text)
 
     def _nav_button(self, key: str, icon_name: str, text: str, number: int) -> QToolButton:
         t = self.ctx.tokens
@@ -255,11 +419,11 @@ class MainWindow(QMainWindow):
             refresh = getattr(widget, "refresh", None)
             if refresh is not None and key not in ("run", "measuring"):
                 refresh()
-        self.pages.setCurrentWidget(widget)
+        motion.show(self.pages, widget)
         parent = {"measuring": "home", "run": self._run_origin}.get(key, key)
-        button = self.nav_buttons.get(parent)
-        if button is not None:
-            button.setChecked(True)
+        nav = self.nav_buttons.get(parent)
+        if nav is not None:
+            nav.setChecked(True)
         self._show_live(key)
         widget.setFocus()
 
@@ -338,7 +502,7 @@ class MainWindow(QMainWindow):
         self.show_screen(self._run_origin)
 
     def _run_discarded(self, run_id: str) -> None:
-        """The history shows that it is gone, and has the button that brings it back."""
+        """The history shows that it is gone; the notice brings it back."""
         self.show_screen("history")
         self.history.discarded([run_id])
 

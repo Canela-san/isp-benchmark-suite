@@ -242,8 +242,8 @@ def test_the_archived_scenario_has_a_report(
     picker = window.history.scenario_filter
     picker.setCurrentIndex(picker.findData(cable.id))
     asked: list[list[str]] = []
-    monkeypatch.setattr(reports, "save_report", lambda p, db, s: asked.append([x.id for x in s]))
-    window.history._report()
+    monkeypatch.setattr(reports, "save_report", lambda p, ctx, s: asked.append([x.id for x in s]))
+    window.history.make_report()
     assert asked == [[cable.id]]
 
 

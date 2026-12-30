@@ -40,7 +40,7 @@ class Chart(StrEnum):
 
 
 CHARTS: dict[Chart, tuple[str, str]] = {
-    Chart.DIFFERENCE: (N_("Diferença em todas as métricas"), N_("Em que cada lado é melhor?")),
+    Chart.DIFFERENCE: (N_("Diferença em todas as métricas"), N_("Em que cada um é melhor?")),
     Chart.DAY: (N_("Ao longo do dia"), N_("Em que horário piora?")),
     Chart.STABILITY: (N_("Estabilidade"), N_("Dá para contar com ela?")),
     Chart.TIME: (N_("Linha do tempo"), N_("Como foi ao longo dos dias?")),

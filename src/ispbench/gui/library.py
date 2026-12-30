@@ -3,62 +3,21 @@ to another scenario. The history, a result and the home screen all do it through
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from functools import partial
 
-from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QVBoxLayout, QWidget
 
 from ispbench.domain import Medium, Scenario
 from ispbench.domain.clock import utc_now
 from ispbench.domain.floorplan import Point
-from ispbench.gui import icons
 from ispbench.gui.context import AppContext
 from ispbench.gui.pages.scenario_editor import ScenarioEditor, duplicate
-from ispbench.gui.theme import Tokens
 from ispbench.gui.widgets import NameCombo, button, label, row
 from ispbench.i18n import tr, trn
 from ispbench.services import TRASH_DAYS, move_runs, recheck_marks
 from ispbench.services import set_room as set_room_of
-
-
-class NoticeBar(QFrame):
-    """One line that says what just happened, with the way back. It stays until the next action:
-    a message that leaves by itself is one that nobody reads in time."""
-
-    def __init__(self, tokens: Tokens) -> None:
-        super().__init__()
-        self.setProperty("role", "noticeBar")
-        self._undo: Callable[[], object] | None = None
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(16, 10, 10, 10)
-        layout.setSpacing(12)
-        self.picture = QLabel()
-        self.picture.setPixmap(icons.pixmap("circle-check", tokens.ok, 18))
-        self.text = label("")
-        self.undo = button(
-            tr("Desfazer"), icon_name="undo-2", tokens=tokens, on_click=self._undo_clicked
-        )
-        close = button("", "ghost", icon_name="x", tokens=tokens, on_click=self.hide)
-        close.setAccessibleName(tr("Fechar o aviso"))
-        close.setFixedWidth(36)
-        layout.addWidget(self.picture)
-        layout.addWidget(self.text, 1)
-        layout.addWidget(self.undo)
-        layout.addWidget(close)
-        self.hide()
-
-    def say(self, text: str, undo: Callable[[], object] | None = None) -> None:
-        self.text.setText(text)
-        self.setAccessibleName(text)
-        self._undo = undo
-        self.undo.setVisible(undo is not None)
-        self.show()
-
-    def _undo_clicked(self) -> None:
-        undo, self._undo = self._undo, None
-        self.hide()
-        if undo is not None:
-            undo()
 
 
 def discard(ctx: AppContext, run_ids: Sequence[str]) -> None:
@@ -80,9 +39,69 @@ def restore(ctx: AppContext, run_ids: Sequence[str]) -> None:
     ctx.data_changed.emit()
 
 
+def throw_away(ctx: AppContext, run_ids: Sequence[str]) -> None:
+    """``discard``, saying so and with the way back."""
+    ids = list(run_ids)
+    discard(ctx, ids)
+    ctx.did(discarded_text(len(ids)), partial(restore, ctx, ids))
+
+
 def set_ignored(ctx: AppContext, run_ids: Sequence[str], ignored: bool) -> None:
     ctx.db.runs.set_ignored(run_ids, ignored)
     ctx.data_changed.emit()
+
+
+def ignore(ctx: AppContext, run_ids: Sequence[str], ignored: bool) -> None:
+    """``set_ignored``, saying so and with the way back."""
+    ids = list(run_ids)
+    set_ignored(ctx, ids, ignored)
+    text = (
+        trn(
+            "{n} medição não conta mais nas médias nem nas comparações.",
+            "{n} medições não contam mais nas médias nem nas comparações.",
+            len(ids),
+        )
+        if ignored
+        else trn("{n} medição voltou a contar.", "{n} medições voltaram a contar.", len(ids))
+    )
+    ctx.did(text.format(n=len(ids)), partial(set_ignored, ctx, ids, not ignored))
+
+
+def star(ctx: AppContext, run_ids: Sequence[str], starred: bool) -> None:
+    ids = list(run_ids)
+
+    def put(on: bool) -> None:
+        ctx.db.runs.set_starred(ids, on)
+        ctx.data_changed.emit()
+
+    put(starred)
+    text = (
+        trn("{n} medição nas favoritas.", "{n} medições nas favoritas.", len(ids))
+        if starred
+        else trn("{n} medição saiu das favoritas.", "{n} medições saíram das favoritas.", len(ids))
+    )
+    ctx.did(text.format(n=len(ids)), partial(put, not starred))
+
+
+def put_tag(ctx: AppContext, run_ids: Sequence[str], tag: str, on: bool) -> None:
+    """A label on several runs, or off them."""
+    runs = [run for i in run_ids if (run := ctx.db.runs.get(i)) is not None]
+    before = {run.id: run.tags for run in runs if (tag in run.tags) is not on}
+    if not before:
+        return
+
+    def put(tags: Mapping[str, Sequence[str]]) -> None:
+        ctx.db.runs.set_tags(tags)
+        ctx.data_changed.emit()
+
+    put({i: [*(t for t in tags if t != tag), *([tag] if on else [])] for i, tags in before.items()})
+    n = len(before)
+    text = (
+        trn("Etiqueta “{tag}” em {n} medição.", "Etiqueta “{tag}” em {n} medições.", n)
+        if on
+        else trn("Sem a etiqueta “{tag}”: {n} medição.", "Sem a etiqueta “{tag}”: {n} medições.", n)
+    )
+    ctx.did(text.format(tag=tag, n=n), partial(put, before))
 
 
 def accept_every_connection(ctx: AppContext, scenario: Scenario) -> None:
@@ -222,15 +241,18 @@ def moved_text(count: int, target: Scenario) -> str:
 
 __all__ = [
     "MoveDialog",
-    "NoticeBar",
     "discard",
     "discarded_text",
+    "ignore",
     "move",
     "move_back",
     "moved_text",
     "new_scenario_from",
     "put_rooms_back",
+    "put_tag",
     "restore",
     "set_ignored",
     "set_room",
+    "star",
+    "throw_away",
 ]

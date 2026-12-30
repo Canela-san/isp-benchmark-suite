@@ -20,8 +20,11 @@ def _source(name: str) -> str:
     return item.read_text(encoding="utf-8")
 
 
-def pixmap(name: str, color: str, size: int = 18, *, stroke: float | None = None) -> QPixmap:
-    return _pixmap(name, color, size, stroke, _ratio())
+def pixmap(
+    name: str, color: str, size: int = 18, *, stroke: float | None = None, full: bool = False
+) -> QPixmap:
+    """``full``: painted inside too, like a star that is on."""
+    return _pixmap(name, color, size, stroke, full, _ratio())
 
 
 def _ratio() -> float:
@@ -30,8 +33,12 @@ def _ratio() -> float:
 
 
 @cache
-def _pixmap(name: str, color: str, size: int, stroke: float | None, ratio: float) -> QPixmap:
+def _pixmap(
+    name: str, color: str, size: int, stroke: float | None, full: bool, ratio: float
+) -> QPixmap:
     svg = _source(name).replace("currentColor", color)
+    if full:
+        svg = svg.replace('fill="none"', f'fill="{color}"', 1)
     if stroke is not None:
         svg = svg.replace('stroke-width="2"', f'stroke-width="{stroke:g}"')
     renderer = QSvgRenderer(QByteArray(svg.encode()))

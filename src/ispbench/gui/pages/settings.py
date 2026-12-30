@@ -44,7 +44,7 @@ from ispbench.gui.widgets import (
     link,
     row,
 )
-from ispbench.i18n import LANGUAGES, N_, tr
+from ispbench.i18n import LANGUAGES, N_, tr, trn
 from ispbench.services import chosen_services
 from ispbench.storage import copies
 from ispbench.targets import DEFAULT_SERVICES, MOST_SERVICES, parse_service
@@ -93,6 +93,7 @@ def _wrong_service(lines: list[str]) -> str:
 class SettingsPage(Page):
     language_changed = Signal()
     theme_changed = Signal()
+    see_example = Signal()
 
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
@@ -107,6 +108,8 @@ class SettingsPage(Page):
         self.add(self._campaigns())
         self.add(self._privacy())
         self.add(self._backup())
+        if not self.ctx.example:
+            self.add(self._example())
         self.add(self._about())
         self.body.addStretch(1)
 
@@ -504,6 +507,15 @@ class SettingsPage(Page):
         card.add(self.fold(line, inside=CARD_MARGINS))
         return card
 
+    def _example(self) -> Card:
+        card = self._section(
+            tr("Dados de exemplo"),
+            tr("Duas operadoras inventadas, seis semanas, para ver o que cada tela mostra. Ficam "
+               "à parte: as suas medições não mudam."),
+        )  # fmt: skip
+        card.add(row(button(tr("Ver com dados de exemplo"), on_click=self.see_example.emit), None))
+        return card
+
     def _go_back(self) -> None:
         if self._busy():
             return
@@ -515,12 +527,10 @@ class SettingsPage(Page):
         except (copies.BadCopyError, OSError) as exc:
             dialogs.inform(self, tr("Não deu para voltar a esta cópia"), str(exc), error=True)
             return
-        dialogs.inform(
-            self,
-            tr("Pronto"),
+        self.ctx.say(
             tr(
                 "O app voltou a ter {runs}. O que havia antes também ficou guardado como cópia."
-            ).format(runs=textfmt.runs(dialog.chosen.runs)),
+            ).format(runs=textfmt.runs(dialog.chosen.runs))
         )
 
     def _about(self) -> Card:
@@ -592,9 +602,7 @@ class SettingsPage(Page):
         clipboard = QGuiApplication.clipboard()
         if clipboard is not None:
             clipboard.setText(json.dumps(data, ensure_ascii=False, indent=2))
-        dialogs.inform(
-            self, tr("Diagnóstico copiado"), tr("Cole numa mensagem ou issue para pedir ajuda.")
-        )
+        self.ctx.say(tr("Diagnóstico copiado: cole numa mensagem ou issue para pedir ajuda."))
 
     def _documents(self) -> str:
         return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
@@ -623,13 +631,15 @@ class SettingsPage(Page):
         except (OSError, ValueError) as exc:
             dialogs.inform(self, tr("Não deu para exportar"), escape(str(exc)), error=True)
             return
-        dialogs.inform(
-            self,
-            tr("Exportado"),
-            tr("{runs} medições de {scenarios} cenários em {path}.").format(
-                runs=result.runs, scenarios=result.scenarios, path=escape(str(result.path))
+        self.ctx.say(
+            tr("{runs} de {scenarios} em {path}").format(
+                runs=textfmt.runs(result.runs), path=result.path.name,
+                scenarios=trn("{n} cenário", "{n} cenários", result.scenarios).format(
+                    n=result.scenarios
+                ),
             ),
-        )
+            tr("Abrir a pasta"), lambda: desktop.open_path(result.path.parent),
+        )  # fmt: skip
 
     def _import(self) -> None:
         from ispbench.exchange.ispbench_file import InvalidExportError, import_file
@@ -652,16 +662,14 @@ class SettingsPage(Page):
             )
             return
         self.ctx.data_changed.emit()
-        dialogs.inform(
-            self,
-            tr("Importado"),
+        self.ctx.say(
             tr(
                 "{runs} medições novas ({existing} já existiam), {scenarios} cenários novos."
             ).format(
                 runs=result.runs_added,
                 existing=result.runs_existing,
                 scenarios=len(result.scenarios_added),
-            ),
+            )
         )
 
     def _import_legacy(self) -> None:
@@ -690,7 +698,9 @@ class SettingsPage(Page):
         )
         if errors:
             text += " " + tr("{n} linhas com erro foram puladas.").format(n=errors)
-        dialogs.inform(self, tr("Importado"), text)
+            dialogs.inform(self, tr("Importado"), text)
+        else:
+            self.ctx.say(text)
 
     def _busy(self) -> bool:
         """What replaces or erases data waits for a run that is about to write its own."""
@@ -723,9 +733,7 @@ class SettingsPage(Page):
         shutil.rmtree(self.ctx.db_path.parent / "backups", ignore_errors=True)
         self.ctx.set_active(None)
         self.ctx.data_changed.emit()
-        dialogs.inform(
-            self, tr("Dados apagados"), tr("Todos os cenários e medições foram apagados.")
-        )
+        self.ctx.say(tr("Todos os cenários e medições foram apagados."))
 
 
 __all__ = ["QWidget", "Qt", "SettingsPage"]

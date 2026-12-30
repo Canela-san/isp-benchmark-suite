@@ -334,6 +334,12 @@ def stylesheet(t: Tokens) -> str:
     QPushButton[kind="ghost"] {{ background: transparent; border: 1px solid transparent; }}
     QPushButton[kind="ghost"]:hover {{ background: {t.surface_alt}; }}
     QPushButton[kind="ghost"]:focus {{ border: 2px solid {t.text}; }}
+    QToolButton[role="onDark"] {{
+        background: transparent; border: 1px solid transparent; border-radius: 9px; padding: 6px;
+    }}
+    QToolButton[role="onDark"]:hover {{ background: {t.sidebar_hover}; }}
+    QToolButton[role="onDark"]:focus {{ border-color: {t.accent}; }}
+    QFrame[role="exampleBar"] {{ background: {t.accent_soft}; border: none; }}
     QPushButton[kind="chip"] {{ padding: 4px 11px; border-radius: 13px; font-weight: 500; }}
     QPushButton[kind="danger"] {{ color: {t.error}; }}
     QPushButton[kind="danger"]:hover {{ border-color: {t.error}; }}

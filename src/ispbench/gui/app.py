@@ -8,6 +8,7 @@ import os
 import sqlite3
 import sys
 import threading
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -25,6 +26,10 @@ def _ensure_streams() -> None:
     for name in ("stdout", "stderr"):
         if getattr(sys, name) is None:
             setattr(sys, name, Path(os.devnull).open("w", encoding="utf-8"))  # noqa: SIM115
+
+
+PRELOAD_MS = 1500
+"""After the window opens, when the analysis reads the runs: it then opens at once."""
 
 
 def _parse(argv: list[str]) -> argparse.Namespace:
@@ -99,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtWidgets import QApplication
 
     from ispbench import i18n, paths
-    from ispbench.gui import desktop, dialogs, fonts, icons, theme
+    from ispbench.gui import desktop, dialogs, fonts, icons, plots, theme
     from ispbench.gui.context import AppContext
     from ispbench.gui.main_window import MainWindow
     from ispbench.gui.single_instance import InstanceGuard
@@ -135,6 +140,15 @@ def main(argv: list[str] | None = None) -> int:
     app.setWindowIcon(icon)
     app.setStyle("Fusion")
 
+    hints = app.styleHints()  # both are kept: what they lead to goes away with them
+    access = hints.accessibility()
+
+    def still() -> None:
+        """Whoever asked the system for less movement gets it here too."""
+        plots.set_motion(access.motionPreference() is not Qt.MotionPreference.ReducedMotion)
+
+    still()
+    access.motionPreferenceChanged.connect(lambda _: still())
     settings = first_settings()
     i18n.set_language(settings.language)
     translated_qt = desktop.translate_qt(app, settings.language)
@@ -153,12 +167,15 @@ def main(argv: list[str] | None = None) -> int:
             room = app.primaryScreen().availableGeometry()
             window.resize(min(1240, room.width() - 40), min(820, room.height() - 60))
         window.show()
+        if not args.exit_on_open:
+            QTimer.singleShot(PRELOAD_MS, window, window.compare.preload)
         state["window"] = window
         return window
 
     def rebuild(reason: str) -> None:
         """The colors and texts are part of every widget: a new language or theme is a new
         window, opened where the old one was."""
+        nonlocal ctx
         old = state["window"]
         if ctx.measuring():
             waiting[:] = [reason]
@@ -173,10 +190,29 @@ def main(argv: list[str] | None = None) -> int:
         desktop.translate_qt(app, ctx.config.language)
         ctx.tokens = choose_tokens(app, ctx.config)
         geometry = bytes(old.saveGeometry().data())
+        other: AppContext | None = None
+        if reason in ("example", "mine"):
+            app.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                other = (
+                    AppContext.of_example(ctx.tokens, ctx.config)
+                    if reason == "example"
+                    else AppContext.create(ctx.tokens)
+                )
+            except OSError as exc:
+                dialogs.inform(old, i18n.tr("Não deu para abrir"), str(exc), error=True)
+                return
+            finally:
+                app.restoreOverrideCursor()
         old.shut_down()
         old.hide()
         theme.apply(app, ctx.tokens, follow_system=ctx.config.theme == "system")
-        build(geometry).take_over(old)
+        if other is None:
+            build(geometry).take_over(old)
+        else:
+            before, ctx = ctx, other
+            build(geometry)
+            before.close()
         old.deleteLater()
 
     def apply_waiting() -> None:
@@ -208,7 +244,7 @@ def main(argv: list[str] | None = None) -> int:
         current.activateWindow()
 
     if not args.exit_on_open and not ctx.simulate:
-        QTimer.singleShot(1500, lambda: check_schedules(ctx.db_path))
+        QTimer.singleShot(1500, partial(check_schedules, ctx.db_path))
 
     if guard is not None:
         guard.activate.connect(bring_to_front)

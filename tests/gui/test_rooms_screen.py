@@ -94,8 +94,8 @@ def test_the_room_of_several_at_once(
     monkeypatch.setattr(history_module, "ask_room", lambda *_, **__: (True, "Cozinha"))
     history.tools["room"].click()
     assert {ctx.db.runs.get(i).room for i in ids} == {"Cozinha"}  # type: ignore[union-attr]
-    assert "Cozinha" in history.notice.text.text()
-    history.notice.undo.click()
+    assert "Cozinha" in window.toast.text.text()
+    window.toast.act.click()
     assert {r.id: r.room for r in ctx.db.runs.select()} == before
 
 

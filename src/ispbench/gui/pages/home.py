@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import statistics
 from collections.abc import Callable, Sequence
-from datetime import date, datetime, timedelta
+from datetime import datetime
 from functools import partial
 
 from PySide6.QtCore import QTimer, Signal
@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ispbench import events, labels, textfmt
+from ispbench import labels, textfmt
 from ispbench.analysis.verdicts import Verdict
 from ispbench.campaigns import courtesy, plan, service
 from ispbench.campaigns.plan import Stage
@@ -31,7 +31,7 @@ from ispbench.gui import charts, dialogs, library
 from ispbench.gui.cable_card import cable_notice
 from ispbench.gui.context import AppContext
 from ispbench.gui.dns_help import notice_card
-from ispbench.gui.events import note as note_event
+from ispbench.gui.home_chart import HomeChart
 from ispbench.gui.rooms import RoomCombo
 from ispbench.gui.widgets import (
     Card,
@@ -60,7 +60,6 @@ from ispbench.services import (
     RoomSide,
     by_medium,
     connections,
-    daily,
     dns_notice,
     listed,
     measured,
@@ -83,6 +82,8 @@ LOOK_MS = 15_000
 HERO_SIDE_BY_SIDE = 860
 """Room for the last result beside the buttons."""
 WHOLE_HOME = ""
+Same = tuple[Medium | None, str | None, str | None]
+"""The medium, the connection and the room that the screen is about."""
 PROFILE_TEXT = {
     Profile.QUICK: (Profile.QUICK, N_("Rápido"), N_("cerca de 1 minuto")),
     Profile.STANDARD: (Profile.STANDARD, N_("Padrão"), N_("cerca de 4 minutos, com rota")),
@@ -112,18 +113,6 @@ def _name(context: NetContext) -> str:
     )
 
 
-def _midnight(day: date) -> float:
-    return datetime.combine(day, datetime.min.time()).astimezone().timestamp()
-
-
-def _days_axis(x0: float, x1: float, count: int) -> list[tuple[float, str]]:
-    """One label per day, at noon; every other day when they would not fit."""
-    first = datetime.fromtimestamp(x0).astimezone().date()
-    days = [first + timedelta(days=n) for n in range(round((x1 - x0) / 86400))]
-    every = 1 if count >= len(days) - 1 else 2
-    return [(_midnight(d) + 12 * 3600, textfmt.day(d)) for d in days[::every]]
-
-
 class HomePage(Page):
     test_requested = Signal(str)
     """``test`` or ``diagnosis``."""
@@ -137,6 +126,7 @@ class HomePage(Page):
     """A scenario and two of its rooms."""
     open_map = Signal()
     open_outages = Signal()
+    see_example = Signal()
     discarded = Signal(str)
     """The last run went to the trash."""
 
@@ -224,7 +214,8 @@ class HomePage(Page):
         campaign = self._campaign(scenario, last_any is not None)
         if campaign is not None:
             self.add(campaign)
-        self.add(self._days(recent, scenario.plan_down_mbps))
+        same = (medium, shown.key if shown else None, place.room if place else None)
+        self.add(self._days(recent, scenario.plan_down_mbps, same))
         self.body.addStretch(1)
 
     # --- parts ----------------------------------------------------------------------------------
@@ -294,6 +285,17 @@ class HomePage(Page):
         action.clicked.connect(self.create_scenario.emit)
         layout.addLayout(row(action, None))
         self.add(hero)
+        look = Card(margins=(24, 20, 24, 20))
+        look.add(label(tr("Quer só olhar?"), "h3"))
+        look.add(
+            label(
+                tr("Veja o app com dados de exemplo: duas operadoras inventadas, seis semanas de "
+                   "medições. Sai com um clique."),
+                "muted",
+            )
+        )  # fmt: skip
+        look.add(row(button(tr("Ver com dados de exemplo"), on_click=self.see_example.emit), None))
+        self.add(look)
         self.body.addStretch(1)
 
     def _shown(
@@ -739,7 +741,7 @@ class HomePage(Page):
         return holder
 
     def _discard(self, run_id: str) -> None:
-        library.discard(self.ctx, [run_id])
+        library.throw_away(self.ctx, [run_id])
         self.discarded.emit(run_id)
 
     def _scene_notice(self, recent: list[Measured], scenario: Scenario) -> Card | None:
@@ -897,86 +899,31 @@ class HomePage(Page):
         card.add(line)
         return card
 
-    def _days(self, recent: list[Measured], plan: float | None) -> QWidget:
+    def _last(self, recent: list[Measured], same: Same, days: int) -> list[Measured]:
+        """The runs of the last days, of the same connection and room as the rest of the screen."""
+        if days <= VERDICT_DAYS:
+            return recent
+        medium, connection, room = same
+        scenario = self.ctx.active_scenario()
+        found = by_medium(
+            measured(self.ctx.db, scenario_id=scenario.id if scenario else None, days=days), medium
+        )
+        if connection is not None:
+            found = [m for c in connections(found) if c.key == connection for m in c.items]
+        if room is not None:
+            found = [m for m in found if m.run.room == room]
+        return found
+
+    def _days(self, recent: list[Measured], plan: float | None, same: Same) -> QWidget:
         t = self.ctx.tokens
         items = [m.metrics for m in recent]
         holder = QWidget()
         layout = QHBoxLayout(holder)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        first = datetime.now().astimezone().date() - timedelta(days=6)
-        week = [m for m in items if m.local_time.date() >= first]
-        chart = charts.LineChart(
-            t,
-            "Mbps",
-            x_format=lambda x: textfmt.when(datetime.fromtimestamp(x).astimezone()),
-            x_axis=_days_axis,
-            gap=12 * 3600,
-            title=tr("Download nos últimos 7 dias"),
-            empty_text=tr("Sem medições nos últimos 7 dias."),
-        )
-        points: list[tuple[float, float | None]] = sorted(
-            (m.local_time.timestamp(), m.download_mbps) for m in week if m.download_mbps is not None
-        )
-        days = daily(week)
-        chart.x_range = (_midnight(days[0].day), _midnight(days[-1].day + timedelta(days=1)))
-        series = [
-            charts.Series(
-                tr("Download"),
-                points,
-                t.chart_main,
-                band=[
-                    (
-                        _midnight(d.day) + 12 * 3600,
-                        d.download_low,
-                        d.download_high,
-                    )
-                    for d in days
-                    if d.download_low is not None and d.download_high is not None and d.runs > 1
-                ],
-            )
-        ]
-        if plan and points:
-            series.append(
-                charts.Series(
-                    tr("Plano"),
-                    [(chart.x_range[0], plan), (chart.x_range[1], plan)],
-                    t.chart_second,
-                    dashed=True,
-                    dots=False,
-                    reference=True,
-                )
-            )
-        ceilings = [m.ceiling_mbps for m in week if m.ceiling_mbps is not None]
-        by_cable = week and all(m.run.iface_kind is Medium.ETHERNET for m in recent)
-        port = _median(ceilings) if by_cable and points else None
-        if port is not None and port < 1.25 * max(plan or 0.0, max(y or 0.0 for _, y in points)):
-            series.append(
-                charts.Series(
-                    tr("Teto da porta"),
-                    [(chart.x_range[0], port), (chart.x_range[1], port)],
-                    t.text_muted,
-                    dashed=True,
-                    dots=False,
-                    reference=True,
-                )
-            )
-        chart.set_series(series)
         scenario = self.ctx.active_scenario()
-        if scenario is not None:
-            chart.set_marks(events.marks(self.ctx.db.milestones.list(scenario.id)))
-        left = Card()
-        note = link(tr("Anotar"), lambda: note_event(self.ctx, self, scenario=scenario))
-        note.setAccessibleName(tr("Anotar um evento"))
-        note.setToolTip(tr("Trocou o roteador? Mudou de plano? Marque no gráfico."))
-        see = link(
-            tr("Ver como tabela"), lambda: dialogs.show_table(self, tr("Últimos 7 dias"), chart)
-        )
-        links = QWidget()
-        both = row(note, see, spacing=16)
-        links.setLayout(both)
-        left.add(titled(label(tr("Últimos 7 dias"), "h3"), links))
-        left.add(chart, 1)
+        assert scenario is not None  # noqa: S101 - for the type checker
+        left = self.chart = HomeChart(self.ctx, self, scenario, partial(self._last, recent, same))
 
         cells, _ = week_cells(items, plan)
         grid_chart = charts.WeekGrid(t)

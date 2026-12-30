@@ -253,7 +253,7 @@ def _notices(answer: Answer, before: Sequence[Sequence[int]]) -> list[Notice]:
             )
             if len(sides) == 2
             else tr(
-                "Alguns lados foram medidos por cabo e outros por Wi-Fi. A diferença pode vir do "
+                "Algumas linhas foram medidas por cabo e outras por Wi-Fi. A diferença pode vir do "
                 "Wi-Fi, e não do que você quer comparar."
             )
         )
@@ -287,7 +287,7 @@ def _notices(answer: Answer, before: Sequence[Sequence[int]]) -> list[Notice]:
         found.append(
             Notice(
                 tr(
-                    "Os lados não têm medições dos mesmos cenários. A diferença pode vir do plano "
+                    "As linhas não têm medições dos mesmos cenários. A diferença pode vir do plano "
                     "ou do lugar: escolha um cenário só, se puder."
                 )
             )
@@ -298,7 +298,7 @@ def _notices(answer: Answer, before: Sequence[Sequence[int]]) -> list[Notice]:
             found.append(
                 Notice(
                     tr(
-                        "Os lados não foram medidos nos mesmos cômodos. A diferença pode vir do "
+                        "As linhas não foram medidas nos mesmos cômodos. A diferença pode vir do "
                         "lugar."
                     )
                 )

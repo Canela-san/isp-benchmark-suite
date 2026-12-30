@@ -89,6 +89,7 @@ def test_the_boxes_add_up(qtbot: QtBot, history: HistoryPage) -> None:
     assert {n for n, b in history.tools.items() if b.isVisible()} == {
         "room",
         "move",
+        "tags",
         "ignore",
         "delete",
     }
@@ -111,17 +112,19 @@ def test_the_box_does_not_open_the_run(
 # --- throwing away --------------------------------------------------------------------------------
 
 
-def test_delete_and_undo(qtbot: QtBot, ctx: AppContext, history: HistoryPage) -> None:
+def test_delete_and_undo(
+    qtbot: QtBot, ctx: AppContext, window: MainWindow, history: HistoryPage
+) -> None:
     first = ids(history)[:2]
     history.pick(first)
     qtbot.keyClick(history.table, Qt.Key.Key_Delete)
     assert history.model.rowCount() == 8
-    assert history.notice.isVisible()
-    assert history.notice.text.text().startswith("2 medições foram para a lixeira")
+    assert window.toast.isVisible()
+    assert window.toast.text.text().startswith("2 medições foram para a lixeira")
     assert history.trash_link.text() == "Lixeira (2)"
-    history.notice.undo.click()
+    window.toast.act.click()
     assert history.model.rowCount() == 10
-    assert not history.notice.isVisible()
+    assert window.toast.text.text().startswith("Desfeito")
     assert ctx.db.runs.trash_count() == 0
 
 
@@ -166,9 +169,9 @@ def test_delete_from_the_result(window: MainWindow, ctx: AppContext, history: Hi
     )
     remove.click()
     assert window.pages.currentWidget() is history
-    assert history.notice.isVisible()
+    assert window.toast.isVisible()
     assert ctx.db.runs.trash_count() == 1
-    history.notice.undo.click()
+    window.toast.act.click()
     assert run_id in ids(history)
 
 
@@ -184,13 +187,13 @@ def test_delete_from_the_home_screen(
     )
     others.menu().actions()[0].trigger()
     assert [r.id for r, _ in ctx.db.runs.trash()] == [last.id]
-    assert window.history.notice.isVisible()
+    assert window.toast.isVisible()
 
 
 # --- setting aside and moving ---------------------------------------------------------------------
 
 
-def test_set_aside_and_back(ctx: AppContext, history: HistoryPage) -> None:
+def test_set_aside_and_back(ctx: AppContext, window: MainWindow, history: HistoryPage) -> None:
     chosen = ids(history)[:1]
     history.pick(chosen)
     assert history.tools["ignore"].text() == "Desconsiderar"
@@ -201,7 +204,7 @@ def test_set_aside_and_back(ctx: AppContext, history: HistoryPage) -> None:
     assert history.tools["ignore"].text() == "Voltar a considerar"
     history.state_filter.setCurrentIndex(history.state_filter.findData("ignored"))
     assert history.model.rowCount() == 1
-    history.notice.undo.click()
+    window.toast.act.click()
     assert len(measured(ctx.db)) == 10
 
 
@@ -226,6 +229,7 @@ def test_the_result_says_it_is_set_aside_and_keeps_the_note(
 
 def test_move_and_undo(
     ctx: AppContext,
+    window: MainWindow,
     history: HistoryPage,
     two_scenarios: tuple[Scenario, Scenario],
     monkeypatch: pytest.MonkeyPatch,
@@ -242,9 +246,9 @@ def test_move_and_undo(
     history.pick(chosen)
     history.tools["move"].click()
     assert ctx.db.runs.count(wifi.id) == 7
-    assert history.notice.text.text() == "2 medições passaram para “Wi-Fi da sala”."
+    assert window.toast.text.text() == "2 medições passaram para “Wi-Fi da sala”."
     assert len(measured(ctx.db, scenario_id=wifi.id)) == 7
-    history.notice.undo.click()
+    window.toast.act.click()
     assert ctx.db.runs.count(wifi.id) == 5
 
 
@@ -417,6 +421,8 @@ def test_the_right_click_menu_picks_the_row(
         "Abrir",
         "Dizer o cômodo…",
         "Mover para outro cenário…",
+        "Etiquetas…",
+        "Favorita, ou não mais",
         "Desconsiderar",
         "Apagar",
     ]

@@ -53,6 +53,5 @@ def test_go_back_to_a_copy(
     assert any(text.startswith("10 medições, a última em") for text in offered)
     assert ctx.db.runs.count() == 10
     assert ctx.db.scenarios.get(cable.id) is not None
-    assert told == ["O app voltou a ter 10 medições. O que havia antes também ficou guardado como "
-                    "cópia."]  # fmt: skip
+    assert not told and window.toast.text.text().startswith("O app voltou a ter 10 medições.")
     assert {c.kind for c in copies.copies(ctx.db.copies_folder)} == {Kind.AUTO, Kind.UNDO}

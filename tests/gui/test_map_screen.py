@@ -232,8 +232,8 @@ def test_measuring_at_a_spot(
     click(page.canvas, (7.55, 2.05))
     assert page.see.isVisible() and page.go.text().strip() == "Medir de novo"
     page.drop.click()
-    assert not page.canvas.spots and page.notice.isVisible()
-    page.notice.undo.click()
+    assert not page.canvas.spots and window.toast.isVisible()
+    window.toast.act.click()
     assert len(page.canvas.spots) == 1
 
 

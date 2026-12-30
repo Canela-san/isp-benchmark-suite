@@ -207,7 +207,7 @@ class CampaignsPage(Page):
                     first,
                     icon_name="file-text",
                     tokens=t,
-                    on_click=lambda: reports.save_report(self, self.ctx.db, [item.scenario]),
+                    on_click=lambda: reports.save_report(self, self.ctx, [item.scenario]),
                 )
             )
         if item.stage in (Stage.RUNNING, Stage.WAITING):
