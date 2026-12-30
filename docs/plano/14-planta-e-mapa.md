@@ -1,10 +1,12 @@
 # 14. Planta e mapa da casa
 
-O mapa responde a uma pergunta que nenhum outro número responde: **em que lugar da casa o Wi-Fi é bom, e o que está no caminho**. Só que ele depende de uma planta, e a planta de hoje é um rabisco. Este capítulo troca o rabisco por um editor de planta baixa de verdade e faz do mapa uma ferramenta de decisão. É o tema da [versão 0.8.0](09-roteiro.md#080--a-casa-planta-mapa-e-wi-fi).
+O mapa responde a uma pergunta que nenhum outro número responde: **em que lugar da casa o Wi-Fi é bom, e o que está no caminho**. Só que ele depende de uma planta, e a planta até a 0.7.0 era um rabisco. Este capítulo trocou o rabisco por um editor de planta baixa de verdade e fez do mapa uma ferramenta de decisão. É o tema da [versão 0.8.0](09-roteiro.md#080--a-casa-planta-mapa-e-wi-fi).
+
+**Situação: implementado na 0.8.0.** Onde o app ficou diferente do que estava escrito aqui, o texto foi corrigido. O que não entrou está em [14.15](#1415-o-que-precisava-de-teste-antes).
 
 ![Esboço do editor de planta: réguas, medidas nas paredes, uma parede de 3,543 m selecionada e o painel com as propriedades dela](img/planta-editor.png)
 
-*Esboço, com dados inventados. Mostra a ideia, e não o desenho final.*
+*Esboço de antes da implementação, com dados inventados.*
 
 ## 14.1 O que foi visto na versão 0.7.0
 
@@ -120,7 +122,7 @@ Ordem de grandeza, de uma [tabela de instaladores](https://interline.pl/Informat
 
 Em 6 GHz a perda é maior ainda: um [estudo da Cal Poly](https://digitalcommons.calpoly.edu/cmsp/1020) com várias paredes mediu, em média, 43,8% a mais que em 5 GHz.
 
-**O que o app faz com isso.** Ele continua mostrando só o que foi medido, com a cor entre os pontos como estimativa. O material muda **quanto cada parede separa** um ponto do outro, no lugar dos 4 metros iguais para todas. As faixas acima são largas, então os pesos saem de um estudo com medições de verdade antes de valer, e ficam escritos na [metodologia](../metodologia.md#mapa-da-casa).
+**O que o app faz com isso.** Ele continua mostrando só o que foi medido, com a cor entre os pontos como estimativa. O material muda **quanto cada parede separa** um ponto do outro, no lugar dos 4 metros iguais para todas. As faixas acima são largas, então cada casa confere os pesos com os próprios pontos, e eles só valem quando não pioram o mapa. Os valores estão na [metodologia](../metodologia.md#material-das-paredes).
 
 ## 14.9 Desenhar por cima da planta do imóvel
 
@@ -143,17 +145,18 @@ Um PDF precisa virar imagem antes: ler PDF pede um módulo do Qt que o app não 
 
 ![Esboço do mapa com o menu Mostrar aberto: três níveis e uma lista do que aparece na tela](img/planta-mapa.png)
 
-*Esboço, com dados inventados.*
+*Esboço de antes da implementação, com dados inventados.*
 
 **Mostrar** tem três níveis prontos e uma lista para ligar e desligar cada coisa:
 
 | Nível | O que aparece |
 |---|---|
 | **Limpo** | paredes e cores. Nenhum texto |
-| **Essencial** (padrão) | nomes dos cômodos, **um número por cômodo**, roteador, portas e janelas |
-| **Tudo** | também os pontos, o número de cada um, medidas, áreas, móveis, grade |
+| **Essencial** (padrão) | nomes dos cômodos, **um número por cômodo**, os pontos medidos sem número, roteador, portas e janelas |
+| **Tudo** | também o número de cada ponto, medidas, áreas, móveis e grade |
 
 - **Tecla `L`:** esconde e mostra os textos na hora. Segurar mostra só enquanto está apertada.
+- **As medidas iguais aparecem uma vez.** Num cômodo retangular, a largura e a altura bastam.
 - **Nunca um em cima do outro.** Cada texto tem uma prioridade: nome, número do cômodo, número do ponto, medida, área. O que não couber some, e aparece ao aproximar ou ao passar o mouse. A tela diz quantos ficaram de fora ("12 números escondidos: aproxime").
 - **Conforme o zoom:** longe, só os nomes; perto, os números de cada ponto; mais perto, as medidas.
 - **Do jeito da pessoa:** tamanho do texto, posição do nome arrastável, abreviação para cômodo pequeno.
@@ -170,12 +173,12 @@ Um PDF precisa virar imagem antes: ler PDF pede um módulo do Qt que o app não 
 - **Mais números no mapa:** estabilidade, microcortes e a velocidade contra o [computador parceiro](03-metodologia.md#37-comparar-wi-fi-do-jeito-certo), sem a operadora no caminho.
 - **Cuidar dos pontos:** arrastar um ponto marcado no lugar errado, apagar, desconsiderar, ver tudo o que foi medido ali.
 - **Cores no detalhe certo:** quadrados de 12,5 cm numa casa de até 200 m², calculados fora da tela.
+- **Roteador em outro lugar:** arrastar o roteador e ver como ficaria, ou pedir o melhor lugar. É uma estimativa, e só aparece na casa em que os pontos medidos a confirmam ([como é feita](../metodologia.md#roteador-em-outro-lugar)).
 - **Honestidade à vista:** onde falta medir, a cor some e a área fica hachurada, para ninguém ler vazio como sinal ruim.
 
 ### Medir a casa toda sem cansar
 
 - **Passeio guiado:** o app monta a ordem dos pontos, um por cômodo e os cantos, e diz para onde ir. O mapa se pinta a cada parada.
-- **Medir andando** (só o sinal): a pessoa marca onde começou e onde terminou, anda em linha reta em passo normal, e o app espalha as leituras no caminho. Depende de um [estudo](#1415-o-que-precisa-de-teste-antes), porque a placa pode demorar a atualizar o sinal.
 
 ### Wi-Fi da casa
 
@@ -228,7 +231,7 @@ Hoje cada parede é um risco solto, e "encostar" é uma conta feita na hora. A v
 
 | Situação | Meta |
 |---|---|
-| Aproximar, andar e arrastar, com 300 paredes e 200 pontos | 60 quadros por segundo |
+| Aproximar, andar e arrastar | 60 quadros por segundo numa casa de oito cômodos (medido: cerca de 2 ms por quadro); em 300 paredes, menos de 0,05 s por quadro |
 | Abrir a planta | menos de 0,2 s |
 | Refazer as cores depois de mover uma parede | menos de 0,3 s, sem travar a tela |
 
@@ -238,22 +241,20 @@ Hoje cada parede é um risco solto, e "encostar" é uma conta feita na hora. A v
 - As teclas de uma letra valem só com o desenho em foco e podem ser desligadas.
 - Alvos de clique com pelo menos 24 pixels, qualquer que seja o zoom.
 
-## 14.15 O que precisa de teste antes
+## 14.15 O que precisava de teste antes
 
-Cada item começa por um teste curto. Se não se confirmar, muda ou sai, e o motivo fica registrado aqui.
-
-| Suposição | Como testar | Se não valer |
+| Suposição | O que o teste mostrou | Como ficou |
 |---|---|---|
-| O sistema diz se o gesto veio do mouse ou do touchpad, no Linux com Wayland e no Windows | um dia, com os dois aparelhos | roda aproxima, Shift e roda anda para o lado, e uma opção em Configurações |
-| O material melhora a cor entre os pontos | tirar um ponto de cada vez e ver se os outros o preveem melhor do que hoje | o material fica só como informação |
-| O sinal medido andando bate com o medido parado | o mesmo caminho dos dois jeitos; aceito com diferença típica de até 4 dB | fica só o passeio guiado, com paradas |
-| Dá para estimar o mapa com o roteador em **outro lugar**, a partir dos pontos da própria casa | prever pontos já medidos; aceito com erro típico de até 6 dB | não entra. Se entrar, sempre com "estimativa" escrito no mapa |
+| O sistema diz se o gesto veio do mouse ou do touchpad | o Qt marca os gestos do touchpad com começo e fim, e a roda não. Conferido só com eventos simulados; falta um touchpad de verdade | a roda aproxima e dois dedos movem. Em **Configurações** dá para fixar um dos dois |
+| O material melhora a cor entre os pontos | depende da casa: a tabela de perdas tem faixas largas demais para valer em todas | cada casa decide com os próprios pontos. Se os materiais pioram a previsão, todas as paredes pesam o mesmo, e a tela avisa |
+| O sinal medido andando bate com o medido parado | **não foi testado:** pede uma pessoa andando pela casa duas vezes, com o mesmo caminho | não entrou. Ficou o passeio guiado, com paradas |
+| Dá para estimar o mapa com o roteador em outro lugar | numa casa com 11 pontos, o erro típico foi de 3 dB, dentro dos 6 aceitos, contra 12 dB de um palpite pela média. No pior ponto, 17 dB | entrou, com "Estimativa" escrito, os dois erros à vista e o mesmo teste repetido em cada casa |
 
 ## 14.16 Ordem de entrega
 
 | Etapa | O que entra | Por que nesta ordem |
 |---|---|---|
-| **1. Enxergar** | zoom, andar pelo desenho, **Mostrar** e textos que não se atropelam | resolve o incômodo de hoje com as plantas que já existem, sem mexer nos dados. Pode sair antes, como **0.7.1** |
+| **1. Enxergar** | zoom, andar pelo desenho, **Mostrar** e textos que não se atropelam | resolve o incômodo com as plantas que já existem, sem mexer nos dados |
 | **2. Medir direito** | desenho versão 2, milímetros, digitar medidas, passo da grade, ímã | é a base de todo o resto |
 | **3. Editar** | selecionar, mover, esticar, propriedades, copiar, desfazer por ação | sem isso, cada erro custa refazer |
 | **4. Peças** | portas e janelas de verdade, trena e cotas, áreas, aparelhos, móveis | |
@@ -263,7 +264,7 @@ Cada item começa por um teste curto. Se não se confirmar, muda ou sai, e o mot
 | **8. Wi-Fi da casa** | canais, mesh | |
 | **9. Levar para fora** | PDF em escala, SVG, relatório | |
 
-As etapas 1 a 4 e a 6 são o mínimo para a 0.8.0. A 5, a 7, a 8 e a 9 podem ir para 0.8.x.
+Todas saíram juntas na 0.8.0.
 
 ## 14.17 Como saber que ficou bom
 

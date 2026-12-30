@@ -76,9 +76,18 @@ CREATE TABLE scenario (
 CREATE TABLE floor_plan (
     id              TEXT PRIMARY KEY,
     title           TEXT NOT NULL,              -- "Casa"
-    drawing_json    TEXT NOT NULL,              -- paredes, portas, nomes dos cômodos e roteador, em metros
+    drawing_json    TEXT NOT NULL,              -- a estrutura da casa, em milímetros (cap. 14.14)
     created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL
+) STRICT;
+
+-- Versão 7: a planta do imóvel, ou uma foto dela, ao fundo do desenho. Nenhuma exportação lê esta tabela.
+CREATE TABLE floor_plan_image (
+    plan_id         TEXT NOT NULL REFERENCES floor_plan(id) ON DELETE CASCADE,
+    floor           TEXT NOT NULL,
+    image           BLOB NOT NULL,              -- regravada pelo app: só os pixels
+    place_json      TEXT NOT NULL,              -- lugar, tamanho, transparência, travada
+    PRIMARY KEY (plan_id, floor)
 ) STRICT;
 
 -- Uma execução de testes. Guarda o que foi OBSERVADO, que pode diferir do cenário.
@@ -119,6 +128,7 @@ CREATE TABLE run (
     spot_x          REAL,                       -- versão 4: onde na planta, em metros
     spot_y          REAL,
     plan_id         TEXT,                       -- de qual planta; fica mesmo se ela for apagada
+    floor           TEXT,                       -- versão 7: de qual andar; vazio é o primeiro
     flags           TEXT NOT NULL DEFAULT '[]', -- ["band_mismatch","vpn","background_traffic",...]
     context_json    TEXT NOT NULL DEFAULT '{}'  -- resto do contexto, sem dados pessoais
 ) STRICT;
@@ -290,6 +300,7 @@ Exemplo de medição em JSON, encurtado:
 | Modelo do computador, da placa e do roteador | sim | sim |
 | Nome que a pessoa deu ao computador | sim | sim, junto com os títulos e as notas (opção) |
 | Cômodo da medição, ponto na planta e planta da casa | sim | sim, junto com os títulos e as notas (opção) |
+| Imagem ao fundo da planta | sim, sem os dados escondidos da foto | nunca |
 | Redes Wi-Fi em volta | só quantas são e quantas dividem o canal | sim |
 | SSID, BSSID e MAC do roteador | sim, em `run_private` | não |
 | Operadora e ASN | sim | sim |

@@ -216,9 +216,19 @@ A planta de hoje é um rabisco preso a uma grade de 25 cm, sem zoom, sem medidas
 
 **Ordem:** A, B, C, D e F são o mínimo para lançar. O bloco A não mexe nos dados e resolve o incômodo de hoje nas plantas que já existem, então pode sair antes, como 0.7.1. E, G, H e I podem ir para versões 0.8.x.
 
-**Antes de começar:** quatro suposições passam por um teste curto, entre elas o peso de cada material e a medição andando ([14.15](14-planta-e-mapa.md#1415-o-que-precisa-de-teste-antes)).
+**Antes de começar:** quatro suposições passam por um teste curto, entre elas o peso de cada material e a medição andando ([14.15](14-planta-e-mapa.md#1415-o-que-precisava-de-teste-antes)).
 
 **Pronto quando:** uma parede de 3,543 m continua com 3,543 m depois de salvar, fechar, abrir e exportar; uma casa de oito cômodos, com as medidas da trena, sai em até 15 minutos por quem nunca usou um programa de planta; nenhum texto cobre outro com 40 pontos medidos; e as plantas das versões anteriores abrem iguais, com cada ponto no lugar. A lista inteira está em [14.17](14-planta-e-mapa.md#1417-como-saber-que-ficou-bom).
+
+**Situação: pronta em 30 de dezembro de 2026; falta o teste com pessoas.** Os blocos A a I estão no app. Dos critérios de pronto:
+
+- 3,543 m continua 3,543 m depois de salvar, fechar, abrir, exportar e importar ✔;
+- depois de milhares de edições sorteadas, os cômodos fechados continuam fechados, nenhuma porta fica sem parede, e desfazer tudo devolve o começo ✔;
+- nenhum texto cobre outro, com 8 cômodos e 40 pontos, em três tamanhos de janela e dois níveis de zoom ✔. O nome de um cômodo cheio de pontos pode cobrir um deles, para nenhum cômodo ficar sem nome;
+- as plantas da 0.5.0 à 0.7.0 abrem com o mesmo desenho e os mesmos números, com cada ponto no lugar ✔;
+- uma casa de oito cômodos em até 15 minutos, por quem nunca usou um programa de planta: ainda não aconteceu.
+
+O que ficou de fora e o porquê estão em [14.15](14-planta-e-mapa.md#1415-o-que-precisava-de-teste-antes).
 
 ### 0.9.0 — Decidir entre operadoras, dia a dia e acabamento
 
@@ -279,6 +289,7 @@ Já saíram da 0.9.0 e foram para [depois da 1.0](#depois-da-10), para a versão
 | Zoom, esconder textos, medidas ao milímetro, editar paredes, janelas, planta de fundo | 0.8.0 |
 | Onde o Wi-Fi serve, onde medir a seguir, passeio guiado, antes e depois no mapa | 0.8.0 |
 | Canais, mesh, andares, material das paredes | 0.8.0 |
+| Estimar o Wi-Fi com o roteador em outro lugar | 0.8.0 |
 | Estabilidade em uma nota, porta do cabo que cai para 100 Mbps | 0.7.0 |
 | Próximo passo, frase do dia, sugestões de limpeza | 0.9.0 |
 | Texto, densidade, contraste, tema preto, ícone perto do relógio | 0.9.0 |

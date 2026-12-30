@@ -4,8 +4,37 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+A planta da casa virou um editor de planta baixa, com medidas ao milímetro, e o mapa passou a dizer o que fazer.
+
+### Adicionado
+
+- **Medidas exatas na planta.** Uma parede de qualquer tamanho, como 3,543 m: digite enquanto desenha ou troque o número depois. Aceita `3,543`, `3.543`, `354,3 cm`, `3m54` e contas como `2,10+1,443`. O resto da casa acompanha, e os cômodos continuam fechados.
+- **Zoom e movimento.** A roda do mouse aproxima no cursor, dois dedos no touchpad movem, `0` mostra tudo. Réguas em metros e grade que muda com o zoom.
+- **Editar de verdade:** selecionar, arrastar, esticar, girar, espelhar, copiar, dividir, alinhar e distribuir, com um painel de propriedades e desfazer por ação inteira.
+- **Mais peças:** portas simples, duplas, de correr e sanfonadas, janelas, vão sem porta, trena, cotas, anotações, móveis, repetidor, tomada de rede e computador fixo. A área de cada cômodo é calculada sozinha.
+- **Mostrar:** três níveis (Limpo, Essencial e Tudo) e uma lista para ligar e desligar cada coisa na tela. A tecla `L` esconde os textos. Nenhum texto cobre outro, e a tela diz quantos ficaram de fora.
+- **Planta do imóvel ao fundo:** abra, cole ou arraste uma imagem, acerte a escala com uma medida conhecida e desenhe por cima. Uma foto torta se endireita pelos quatro cantos. A imagem fica só no computador.
+- **Andares,** com a laje no meio, e **material das paredes,** que muda o quanto cada uma separa um lugar do outro no mapa. Cada casa confere com os próprios pontos se o material ajuda ([como](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#material-das-paredes)).
+- **Onde dá para…** chamadas de vídeo, 4K, jogos e trabalho: a casa em três áreas, em vez de um degradê. O mapa mostra também estabilidade, microcortes e a velocidade contra outro computador da casa.
+- **O que o mapa diz em palavras:** o pior lugar e quantas paredes há no caminho, quanto da casa já foi medido e onde medir a seguir.
+- **Medir a casa toda:** o app diz a ordem dos lugares, cômodo por cômodo, e você só leva o computador.
+- **Antes e depois no mapa,** e uma conexão contra a outra: lado a lado, com um divisor que se arrasta, ou só a diferença.
+- **Mover o roteador:** arraste-o pelo mapa e veja uma estimativa do sinal, ou peça o melhor lugar. Só aparece quando os pontos medidos da sua casa confirmam a conta, e diz quanto ela erra ([como é feita](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#roteador-em-outro-lugar)).
+- **Canais e aparelhos:** quais canais do Wi-Fi estão cheios em volta, se vale trocar o seu e como. Com repetidor ou mesh, quanto a conexão para em cada troca de aparelho e se o computador ficou preso no mais distante. Na linha de comando: `ispbench tool channels` e `ispbench tool mesh`.
+- **Levar a planta para fora:** imagem PNG, com ou sem fundo, SVG e PDF em escala (1:50, 1:75, 1:100…). O mapa entra no relatório e na aba Cômodos da Análise.
+- **Os dados de exemplo ganharam uma casa desenhada,** para ver o mapa pronto antes de medir a sua.
+- **As paredes numa tabela,** para editar sem mouse.
+- Em Configurações, o que a roda do mouse faz e se uma letra troca de ferramenta. **F11** deixa a tela inteira para o desenho.
+
+### Mudado
+
+- O mapa abre na conexão por Wi-Fi mais recente, e só aponta um pior lugar quando a diferença importa.
+- As plantas antigas são convertidas ao abrir, com o mesmo desenho e os mesmos números.
+- O banco passa para a versão 7, com cópia de segurança antes. Os arquivos `.ispbench` das versões anteriores continuam sendo lidos; os novos precisam desta versão.
+
 ### Corrigido
 
+- As cores de um cômodo medido apareciam numa faixa fina do cômodo ao lado, atravessando a parede.
 - As letras e os números sobre o mapa da casa tinham pequenos furos.
 - Em `ispbench analyze --filter`, um nome com mais de uma palavra não era aceito, como em "período do dia=noite".
 - Fechar o app logo depois de abrir podia registrar um erro interno.

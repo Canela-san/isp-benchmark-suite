@@ -74,14 +74,13 @@ A linha **Onde** diz em que cômodo o computador está; o app lembra do último.
 
 ### Mapa
 
-Duas partes na mesma tela ([ADR 0018](../adr/0018-comodos-e-mapa-da-casa.md)):
+Duas partes na mesma tela, trocadas no topo ([ADR 0018](../adr/0018-comodos-e-mapa-da-casa.md) e [ADR 0021](../adr/0021-planta-estruturada.md)). O detalhe está no [capítulo 14](14-planta-e-mapa.md).
 
-- **Desenhar a planta.** Ferramentas: cômodo (arrastar um retângulo e dar o nome), parede (rabiscar à mão livre; o app endireita os riscos e fecha os cantos), porta, roteador, nome e apagar, com desfazer e refazer. Cada mudança é gravada na hora. Não precisa de medidas certas.
-- **Medir.** Clicar onde o computador está e em **Medir aqui**. Cada ponto leva cerca de 20 segundos, e o mapa se pinta na hora. Os filtros escolhem o que o mapa mostra (sinal, download, upload, ping até o roteador), a conexão e o período. Clicar num ponto já medido abre a medição ou apaga, com desfazer.
+- **Planta.** Um editor de planta baixa: ferramentas à esquerda, propriedades à direita, réguas em volta e zoom no cursor. Medidas de qualquer tamanho, ao milímetro, digitadas ao desenhar ou depois. Portas, janelas, cotas, móveis, aparelhos, andares e uma imagem ao fundo. Cada mudança é gravada na hora, com desfazer sem limite curto.
+- **Mapa.** Clicar onde o computador está e em **Medir aqui**, ou seguir o passeio de **Medir a casa toda**. As cores mostram um número ou onde dá para chamada, 4K, jogo e trabalho. O painel diz o pior lugar, quanto falta medir, o que mudou desde uma data e como ficaria com o roteador em outro lugar.
+- **Mostrar** escolhe o que aparece: Limpo, Essencial, Tudo ou cada coisa por si. A tecla `L` esconde os textos.
 
-O teclado também serve: as setas andam pela planta e Enter mede. Os mesmos números aparecem numa tabela, e o mapa pode ser salvo como imagem.
-
-Isto é o que existe até a 0.7.0. A tela que a substitui na 0.8.0, com zoom, medidas exatas, edição e textos que se escondem, está no [capítulo 14](14-planta-e-mapa.md).
+O teclado também serve: as setas andam pela planta, Enter mede, e as paredes aparecem numa tabela que se edita. O desenho sai como imagem, SVG ou PDF em escala.
 
 ### Medindo
 

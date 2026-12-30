@@ -73,15 +73,19 @@ Mede a velocidade a partir de vários servidores e redes de entrega (CDNs) para 
 
 Um passeio guiado: "Vá para a sala e toque em **Medir aqui**." Em cada ponto, o app faz um teste curto (sinal, banda, taxa do link, latência até o roteador e, com o [modo parceiro](03-metodologia.md#37-comparar-wi-fi-do-jeito-certo), a velocidade da rede local). O resultado é uma lista de cômodos do melhor ao pior, com cor e explicação. Quem quiser pode carregar a planta da casa e marcar os pontos nela. A imagem fica só no computador.
 
-**Situação: implementado em dezembro de 2026**, com a planta rabiscada no próprio app em vez de uma imagem ([ADR 0018](../adr/0018-comodos-e-mapa-da-casa.md)). Os andares, a planta do imóvel ao fundo e a velocidade contra o parceiro em cada ponto estão no [capítulo 14](14-planta-e-mapa.md).
+**Situação: implementado em dezembro de 2026**, com a planta rabiscada no próprio app em vez de uma imagem ([ADR 0018](../adr/0018-comodos-e-mapa-da-casa.md)). Na 0.8.0 vieram o passeio guiado, os andares, a planta do imóvel ao fundo e a velocidade contra o parceiro em cada ponto ([capítulo 14](14-planta-e-mapa.md)).
 
 ### Canais e vizinhança
 
-Lista as redes Wi-Fi por perto agrupadas por canal, mostra quais canais estão congestionados em cada banda e sugere um canal mais livre, com o passo a passo para trocar no roteador. No Linux, os dados vêm do NetworkManager, sem administrador. No Windows, da WlanAPI, que pede a permissão de localização ([R6](10-riscos-e-decisoes.md#101-riscos)). **Os nomes das redes vizinhas não são guardados:** o banco recebe só a contagem de redes e o sinal mais forte por canal.
+Lista as redes Wi-Fi por perto agrupadas por canal, mostra quais canais estão congestionados em cada banda e sugere um canal mais livre, com o passo a passo para trocar no roteador. No Linux, os dados vêm do NetworkManager, sem administrador. No Windows, da WlanAPI, que pede a permissão de localização ([R6](10-riscos-e-decisoes.md#101-riscos)). **Os nomes das redes vizinhas não são guardados:** eles não saem da leitura, que devolve só o canal, a força e se a rede é desta casa.
+
+**Situação: implementado na 0.8.0**, na janela **Canais e aparelhos** e em `ispbench tool channels`. A varredura no Windows foi testada só com dados simulados.
 
 ### Roaming e mesh
 
 Durante o passeio, registra as trocas de ponto de acesso (o BSSID fica em `run_private`) e quanto tempo a conexão ficou parada em cada troca. Detecta o aparelho "grudado" num ponto de acesso distante quando há outro mais perto.
+
+**Situação: implementado na 0.8.0**, na mesma janela e em `ispbench tool mesh`. As trocas são mostradas na hora e não ficam gravadas.
 
 ## 11.5 Jogos
 

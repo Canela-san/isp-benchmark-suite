@@ -17,7 +17,9 @@
 ## O que ele faz
 
 - **Cenários com título e descrição.** "Claro · Casa" é um cenário; cada medição pertence a um, diz em que cômodo foi feita e pode ter notas próprias. Assim dá para comparar operadoras (Claro × Vivo), planos e cômodos.
-- **Mapa da casa:** rabisque a planta, ande com o notebook e meça em cada lugar. O app pinta onde o Wi-Fi é bom e onde não é, levando em conta as paredes e as portas.
+- **Planta da casa de verdade:** desenhe com as medidas da trena, ao milímetro, com zoom, portas, janelas, móveis, andares e, se quiser, a planta do imóvel ao fundo. Dá para rabiscar e acertar depois.
+- **Mapa que ajuda a decidir:** meça em cada lugar e veja onde dá para chamada, 4K e jogo, qual é o pior canto e por quê, o que mudou depois de mexer no roteador e uma estimativa de como ficaria com ele em outro lugar.
+- **Canais e mesh:** quais canais estão cheios em volta, se vale trocar o seu e quanto a conexão para ao passar de um aparelho para outro.
 - **Cabo e cada Wi-Fi no mesmo cenário,** descobertos sozinhos e com os números separados. Com o cabo e o Wi-Fi ligados ao mesmo tempo, o app mede por um, depois pelo outro, e mostra quanto se perde.
 - **Medição honesta:** latência com a rede parada e durante o download, rajadas de perda, quedas, DNS e velocidade, separando o trecho até o roteador, até a operadora e até a internet. Falha fica registrada como falha, nunca como zero.
 - **Veredictos por uso:** navegação, vídeo em 4K, chamadas, jogos e trabalho remoto, de ótimo a ruim, dizendo o que pesou.
@@ -79,6 +81,7 @@ ispbench export dados.ispbench                     # backup; também .csv e .jso
 ispbench serve                                     # no computador do cabo: vira o parceiro
 ispbench run --profile lan --code 482913           # no outro: mede o Wi-Fi contra o parceiro
 ispbench tool dns                                  # qual DNS é mais rápido aqui
+ispbench tool channels                             # vale trocar o canal do Wi-Fi?
 ispbench import-legacy Dataset_*.jsonl             # importa as medições do net_analyzer.sh
 ```
 

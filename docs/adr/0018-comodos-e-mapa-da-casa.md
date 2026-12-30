@@ -1,6 +1,6 @@
 # 0018. O cenário é a operadora numa casa, e o cômodo é um detalhe de cada medição
 
-- **Situação:** aceita
+- **Situação:** aceita; o desenho da planta mudou no [0021](0021-planta-estruturada.md)
 - **Data:** 2026-12-27
 
 ## Contexto

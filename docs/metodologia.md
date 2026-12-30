@@ -175,17 +175,63 @@ Testar o Wi-Fi pela internet tem um teto: o plano. Com um plano de 500 Mbps, um 
 
 ## Mapa da casa
 
-O mapa mostra onde o Wi-Fi é bom e onde não é. Você rabisca a planta (paredes, portas e o roteador), leva o computador a um lugar, clica nele na planta e mede. O mapa vale para o Wi-Fi: pelo cabo, ele sairia igual em toda parte.
+O mapa mostra onde o Wi-Fi é bom e onde não é. Você desenha a planta, leva o computador a um lugar, clica nele e mede. O mapa vale para o Wi-Fi: pelo cabo, ele sairia igual em toda parte.
 
 - **Cada ponto é uma varredura** de cerca de 20 segundos, com o computador parado. O sinal é lido duas vezes por segundo e o mapa usa a mediana, porque uma leitura só varia vários dBm.
-- **O que o mapa mostra:** sinal, download, upload ou ping até o roteador. O sinal tem escala fixa, de −85 a −45 dBm, para mapas de dias diferentes terem as mesmas cores. As velocidades começam do zero e vão até a maior medida; no ping, a melhor cor é a de 0 ms.
-- **Entre um ponto e outro** (`src/ispbench/analysis/heatmap.py`), o valor é a média dos pontos, pesando menos os mais distantes. A distância é a do caminho: passar por uma porta não custa nada, e atravessar uma parede conta como 4 metros a mais. Uma parede de verdade pode tirar mais ou menos do que isso, então a cor entre os pontos é uma estimativa. Os números escritos são os medidos.
+- **O que o mapa mostra:** sinal, download, upload, latência até o roteador, estabilidade, microcortes ou a velocidade contra outro computador da casa. O sinal tem escala fixa, de −85 a −45 dBm, para mapas de dias diferentes terem as mesmas cores. As velocidades começam do zero e vão até a maior medida.
+- **Entre um ponto e outro** (`src/ispbench/analysis/heatmap.py`), o valor é a média dos pontos, pesando menos os mais distantes. A distância é a do caminho: passar por uma porta não custa nada, e atravessar uma parede de tijolo conta como 4 metros a mais. A cor entre os pontos é uma estimativa; os números escritos são os medidos.
 - **Onde a cor some, falta medir.** Ela é cheia até 3 metros de um ponto e acaba a 7.
-- **Várias medições no mesmo lugar** contam como uma, pela mediana. O filtro de período serve para ver o antes e o depois de mudar o roteador de lugar.
+- **Várias medições no mesmo lugar** contam como uma, pela mediana.
 - **Uma conexão de cada vez.** O 2,4 GHz e o 5 GHz chegam a lugares diferentes, então cada um tem o seu mapa.
 - **Medições sem ponto,** que só dizem o cômodo, entram junto do nome dele na planta, enquanto não houver um ponto medido ali.
+- **"Pior lugar"** só aparece quando a diferença importa: 12 dB no sinal, um quarto do maior valor nas velocidades. Abaixo disso, o app diz que está quase igual.
 
-Comece por um ponto no meio de cada cômodo e outro no canto mais longe do roteador. Meça de novo onde a cor muda muito.
+### Material das paredes
+
+Cada parede, porta e janela pode ter um material. Ele não muda nenhum número medido: muda **quanto a parede separa um ponto do outro** na hora de pintar.
+
+| Material | Perda típica em 5 GHz | Conta como |
+|---|---|---|
+| Vidro comum | 3,5 dB | 0,8 m |
+| Madeira | 5 dB | 1,1 m |
+| Drywall ou gesso | 7,5 dB | 1,7 m |
+| Tijolo, bloco de concreto ou "não sei" | 17,5 a 18 dB | 4 m |
+| Tijolo grosso (24 cm) | 22,5 dB | 5,1 m |
+| Vidro metalizado | 25 dB | 5,7 m |
+| Concreto | 28 dB | 6,4 m |
+| Metal | 30 dB | 6,9 m |
+| Concreto grosso (20 cm) | 45 dB | 10,3 m |
+| Concreto armado | 50 dB | 11,4 m |
+
+As perdas são o meio das faixas de uma [tabela de instaladores](https://interline.pl/Information-and-Tips/Building-Materials-and-Wi-Fi-Signal-Loss-2.4-GHz-and-5-GHz), que se diz só orientação. Por isso **a casa tem a palavra final**: o app tira cada ponto medido, prevê o valor dele pelos outros e compara o erro com e sem os materiais. Se eles pioram a previsão, todas as paredes voltam a pesar o mesmo, e a tela diz isso.
+
+Uma porta com material conta como fechada. Sem material, conta como aberta. Entre dois andares contam a altura (2,8 m) e a laje. Uma laje de concreto separa os dois por completo; por uma de madeira, os pontos de um andar ainda ajudam a pintar o outro.
+
+### Onde dá para
+
+Em vez de um degradê, a casa em três áreas: **dá bem**, **no limite** e **não dá**, para chamadas de vídeo, vídeo em 4K, jogos online e trabalho. Os limites são os mesmos dos [veredictos por uso](#veredictos), aplicados ao que foi medido em cada ponto.
+
+### Antes e depois, e uma conexão contra outra
+
+Os dois mapas usam a mesma escala. Na diferença, a cor só aparece onde os dois lados foram medidos por perto, e "melhorou" ou "piorou" só conta a diferença que se nota.
+
+### Roteador em outro lugar
+
+**Mover o roteador** é a única parte do mapa que não foi medida, e a tela diz **Estimativa**. Dos pontos da casa, o app tira quanto o sinal cai com a distância e com cada parede no caminho (`src/ispbench/analysis/router.py`), e refaz a conta com o roteador onde você o puser.
+
+- **Ela passa por um teste em cada casa.** O app tira cada ponto, prevê o sinal dele pelos outros e mede o erro. Se o erro típico passa de 6 dB, ou se a média simples acertaria mais, a estimativa não aparece.
+- **Precisa de** pelo menos 8 lugares medidos no andar e de um roteador só na planta. Com repetidor ou mesh, não dá para saber de qual aparelho veio cada leitura.
+- **O erro aparece na tela,** o típico e o pior. Numa casa de verdade com 11 pontos, foram 3 dB e 17 dB: ótimo para escolher entre dois cantos, pouco para prometer um número.
+- **"Sinal bom"** é de −67 dBm para cima. **Melhor lugar** procura onde a maior parte do andar passa disso, a pelo menos 30 cm das paredes.
+- Mudou o roteador? Anote o evento e meça de novo: o **Antes e depois** mostra o que aconteceu de verdade.
+
+### Canais em volta
+
+A janela **Canais e aparelhos** soma, em cada canal, quanto as outras redes ocupam o ar: uma rede que chega forte (acima de −67 dBm) pesa 1; as mais fracas pesam 0,6, 0,3 ou 0,1. Em 2,4 GHz, um canal também ouve os vizinhos, porque eles se sobrepõem. O app só sugere trocar quando o outro canal tem menos da metade do peso do atual, porque a vizinhança muda de um dia para o outro.
+
+Andando pela casa com um repetidor ou mesh, o app manda pacotes seguidos ao roteador e lê a cada instante em que aparelho o computador está. Cada troca mostra quanto tempo a conexão parou. O computador está **preso** quando fica mais de 8 segundos num aparelho abaixo de −70 dBm, com outro da casa pelo menos 12 dB mais forte por perto.
+
+Comece por um ponto no meio de cada cômodo e outro no canto mais longe do roteador. Meça de novo onde o app marcar.
 
 ## O que o app observa
 
