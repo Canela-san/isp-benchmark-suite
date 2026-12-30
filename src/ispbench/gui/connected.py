@@ -23,6 +23,7 @@ class Connected(QObject):
     """``now`` was read again, the same or not."""
     provider_found = Signal(object)
     _read = Signal(object)
+    _asked = Signal(object)
 
     def __init__(self, read: Reader, ask: Asker) -> None:
         super().__init__()
@@ -31,7 +32,13 @@ class Connected(QObject):
         self._busy = False
         self.now: list[NetContext] | None = None
         """``None`` until the first answer."""
+        self._closed = False
         self._read.connect(self._answered)
+        self._asked.connect(self._provided)
+
+    def close(self) -> None:
+        """An answer still on its way is for nobody: the database of the screens is closed."""
+        self._closed = True
 
     def look(self) -> None:
         """Read again; ``changed`` when something is different."""
@@ -51,6 +58,8 @@ class Connected(QObject):
 
     def _answered(self, found: list[NetContext]) -> None:
         self._busy = False
+        if self._closed:
+            return
         before = None if self.now is None else [c.signature() for c in self.now]
         self.now = found  # the signal of the Wi-Fi is always a little different
         if before != [c.signature() for c in found]:
@@ -67,9 +76,13 @@ class Connected(QObject):
             except Exception:  # only a help to fill in a form
                 found = Provider()
             with contextlib.suppress(RuntimeError):
-                self.provider_found.emit(found)
+                self._asked.emit(found)
 
         threading.Thread(target=work, name="ispbench-provider", daemon=True).start()
+
+    def _provided(self, found: Provider) -> None:
+        if not self._closed:
+            self.provider_found.emit(found)
 
 
 __all__ = ["Connected"]

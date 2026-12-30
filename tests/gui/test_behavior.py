@@ -24,12 +24,14 @@ from PySide6.QtWidgets import (
 )
 from pytestqt.qtbot import QtBot
 
+from ispbench import config as config_module
 from ispbench.domain import Scenario
 from ispbench.gui import desktop, dialogs, theme
 from ispbench.gui.context import AppContext
 from ispbench.gui.main_window import MainWindow
 from ispbench.gui.theme import LIGHT
 from ispbench.gui.widgets import Combo, SpeedBox
+from ispbench.netinfo import NetContext
 from ispbench.watch.autostart import MemoryAutostart
 from tests.gui.conftest import WIDE, settle
 
@@ -210,8 +212,27 @@ def test_a_run_from_the_command_line_shows_up(
     assert window.history.model.rowCount() == 10
     with Database.open(ctx.db_path) as other:
         other.runs.discard([other.runs.select(limit=1)[0].id])
+    if ctx._tidying is not None:  # it only looks after the database was put in order
+        ctx._tidying.join()
     ctx._look_outside()
     assert window.history.model.rowCount() == 9
+
+
+def test_an_answer_after_the_app_closed_is_for_nobody(
+    tmp_path: Path, qtbot: QtBot, isolated_data_dir: Path
+) -> None:
+    """The connections are read out of the way: the answer may come with the database closed."""
+    context = AppContext(LIGHT, config_module.Config(onboarded=True), tmp_path / "x.db")
+    main = MainWindow(context)
+    qtbot.addWidget(main)
+    heard: list[object] = []
+    context.connected.changed.connect(lambda: heard.append("connections"))
+    context.connected.provider_found.connect(heard.append)
+    context.close()
+    context.connected._read.emit([NetContext(os="Linux")])
+    context.connected._asked.emit(None)
+    QApplication.processEvents()
+    assert not heard
 
 
 def test_the_place_survives_a_new_window(

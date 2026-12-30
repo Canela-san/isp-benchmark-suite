@@ -8,6 +8,7 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 - As letras e os números sobre o mapa da casa tinham pequenos furos.
 - Em `ispbench analyze --filter`, um nome com mais de uma palavra não era aceito, como em "período do dia=noite".
+- Fechar o app logo depois de abrir podia registrar um erro interno.
 
 ## [0.7.0] - 2026-12-30
 

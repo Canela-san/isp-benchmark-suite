@@ -273,6 +273,7 @@ class AppContext(QObject):
 
     def close(self) -> None:
         self._watch.stop()
+        self.connected.close()
         self._closing.set()
         if self._tidying is not None:
             self._tidying.join(timeout=5)
