@@ -51,6 +51,7 @@ from ispbench.domain import Medium, RunStatus
 from ispbench.domain import flags as run_flags
 from ispbench.environment import Scene, Trait, connection_of
 from ispbench.gui import dialogs, icons, library, reports
+from ispbench.gui.choosers import Chip
 from ispbench.gui.context import AppContext
 from ispbench.gui.events import EventsDialog
 from ispbench.gui.pages.run import PROFILE_NAMES
@@ -58,10 +59,12 @@ from ispbench.gui.rooms import ask_room
 from ispbench.gui.theme import Tokens
 from ispbench.gui.widgets import (
     Combo,
+    Flow,
     MediumPicker,
     NameCombo,
     Page,
     button,
+    clear_layout,
     empty_state,
     label,
     link,
@@ -276,6 +279,12 @@ class HistoryPage(Page):
 
         self.notice = library.NoticeBar(t)
         self.add(self.notice)
+        self.only: tuple[frozenset[str], str] | None = None
+        """A few runs sent here by a chart, and what they are."""
+        self.only_line = QWidget()
+        self.only_line.setLayout(Flow())
+        self.only_line.hide()
+        self.add(self.only_line)
         self.add(self.filters)
         self.add(self.medium)
         self.add(self.panel)
@@ -467,6 +476,31 @@ class HistoryPage(Page):
         self.show_trash(False)
         self.notice.say(library.discarded_text(len(ids)), partial(library.restore, self.ctx, ids))
 
+    def show_only(self, run_ids: Sequence[str], what: str) -> None:
+        """The runs behind a piece of a chart."""
+        self.show_everything(fill=False)
+        self.only = (frozenset(run_ids), what)
+        self._say_only()
+        self._fill()
+
+    def show_everything(self, *, fill: bool = True) -> None:
+        self.only = None
+        self.in_trash = False
+        self._say_only()
+        self.clear_filters() if fill else None
+
+    def _say_only(self) -> None:
+        layout = self.only_line.layout()
+        assert layout is not None  # noqa: S101 - for the type checker
+        clear_layout(layout)
+        self.only_line.setVisible(self.only is not None)
+        if self.only is not None:
+            ids, what = self.only
+            text = tr("Só estas, da análise: {what} ({n})").format(what=what[:80], n=len(ids))
+            chip = Chip(text, self.ctx.tokens, tip=what)
+            chip.removed.connect(self.show_everything)
+            layout.addWidget(chip)
+
     def clear_filters(self) -> None:
         for combo in (self.scenario_filter, self.state_filter, *self.trait_filters.values()):
             combo.blockSignals(True)
@@ -560,11 +594,13 @@ class HistoryPage(Page):
         else:
             items = measured(
                 db,
-                scenario_id=self.scenario_filter.currentData(),
-                days=self.period_filter.currentData(),
+                scenario_id=None if self.only else self.scenario_filter.currentData(),
+                days=None if self.only else self.period_filter.currentData(),
                 lan=True,
                 ignored=True,
             )
+            if self.only is not None:
+                items = [m for m in items if m.run.id in self.only[0]]
         titles = {s.id: s.title for s in db.scenarios.list(include_archived=True)}
         where = scenes(db, [m.run for m in items])
         if not self.in_trash:
@@ -573,7 +609,7 @@ class HistoryPage(Page):
             items = [
                 m for m in items if self._passes(m, where, titles.get(m.run.scenario_id, ""), words)
             ]
-            only = self.ctx.config.medium(self.scenario_filter.currentData())
+            only = "" if self.only else self.ctx.config.medium(self.scenario_filter.currentData())
             self.medium.select(only)
             self.medium.show_counts(media_count(items))
             items = by_medium(items, Medium(only) if only else None)
@@ -597,8 +633,10 @@ class HistoryPage(Page):
         self.events.setVisible(not self.in_trash)
         self.leave.setVisible(self.in_trash)
         self.purge_all.setVisible(self.in_trash and thrown > 0)
-        self.filters.setVisible(not self.in_trash and anything)
-        self.medium.setVisible(not self.in_trash and anything)
+        some = not self.in_trash and anything and self.only is None
+        self.filters.setVisible(some)
+        self.medium.setVisible(some)
+        self.only_line.setVisible(self.only is not None and not self.in_trash)
         if self.in_trash or not anything:
             self.panel.hide()
         self.trash_link.setText(tr("Lixeira ({n})").format(n=thrown))

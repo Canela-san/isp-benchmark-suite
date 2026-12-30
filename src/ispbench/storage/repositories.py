@@ -116,7 +116,7 @@ class ScenarioRepository:
         "id", "title", "description", "isp_name", "isp_asn", "access_tech", "plan_down_mbps",
         "plan_up_mbps", "medium", "wifi_standard", "wifi_band_ghz", "router_label",
         "location_label", "device_label", "color", "tags", "origin", "archived", "created_at",
-        "updated_at", "plan_id",
+        "updated_at", "plan_id", "starred",
     )  # fmt: skip
 
     def __init__(self, conn: sqlite3.Connection) -> None:
@@ -131,7 +131,7 @@ class ScenarioRepository:
             None if s.wifi_standard is None else str(s.wifi_standard),
             s.wifi_band_ghz, s.router_label, s.location_label, s.device_label, s.color,
             _json_list(s.tags), str(s.origin), int(s.archived), s.created_at, s.updated_at,
-            s.plan_id,
+            s.plan_id, int(s.starred),
         )  # fmt: skip
 
     @staticmethod
@@ -156,6 +156,7 @@ class ScenarioRepository:
             tags=tuple(json.loads(row["tags"])),
             origin=Origin(row["origin"]),
             archived=bool(row["archived"]),
+            starred=bool(row["starred"]),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -191,8 +192,14 @@ class ScenarioRepository:
         query = "SELECT * FROM scenario"
         if not include_archived:
             query += " WHERE archived = 0"
-        query += " ORDER BY created_at, id"
+        query += " ORDER BY starred DESC, created_at, id"
         return [self._from_row(r) for r in self._conn.execute(query)]
+
+    def set_starred(self, scenario_id: str, starred: bool) -> None:
+        with transaction(self._conn):
+            self._conn.execute(
+                "UPDATE scenario SET starred = ? WHERE id = ?", (int(starred), scenario_id)
+            )
 
     def count(self) -> int:
         return int(self._conn.execute("SELECT count(*) FROM scenario").fetchone()[0])
@@ -455,7 +462,7 @@ class RunRepository:
         "wifi_rssi_dbm", "wifi_tx_mbps", "wifi_rx_mbps", "isp_asn", "isp_name_seen",
         "background_mbps", "computer_id", "adapter_key", "adapter_name", "router_name",
         "ignored", "flags", "context_json", "room", "spot_x", "spot_y",
-        "plan_id",
+        "plan_id", "tags", "starred",
     )  # fmt: skip
     _LISTED_NAMES = tuple(c for c in _RUN_COLUMNS if c != "context_json")
     _LISTED = ", ".join(_LISTED_NAMES)
@@ -464,6 +471,10 @@ class RunRepository:
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
+        self._kept: dict[str, tuple[tuple[Any, ...], Run]] = {}
+
+    def forget(self) -> None:
+        self._kept.clear()
 
     def exists(self, run_id: str) -> bool:
         row = self._conn.execute("SELECT 1 FROM run WHERE id = ?", (run_id,)).fetchone()
@@ -505,7 +516,7 @@ class RunRepository:
             r.isp_asn, r.isp_name_seen, r.background_mbps, r.computer_id, r.adapter_key,
             r.adapter_name, r.router_name, int(r.ignored), _json_list(r.flags),
             json.dumps(dict(r.context), ensure_ascii=False, sort_keys=True), r.room,
-            *(r.spot or (None, None)), r.plan_id,
+            *(r.spot or (None, None)), r.plan_id, _json_list(r.tags), int(r.starred),
         )  # fmt: skip
         placeholders = ", ".join("?" * len(self._RUN_COLUMNS))
         execute = self._conn.execute
@@ -610,7 +621,9 @@ class RunRepository:
         values["iface_kind"] = None if medium is None else Medium(medium)
         values["wifi_standard"] = None if standard is None else WifiStandard(standard)
         values["spot"] = None if x is None or y is None else (x, y)
-        values["ignored"] = bool(values["ignored"])
+        values["ignored"], values["starred"] = bool(values["ignored"]), bool(values["starred"])
+        tags = values["tags"]
+        values["tags"] = () if tags == "[]" else tuple(json.loads(tags))
         values["flags"] = () if flags == "[]" else tuple(json.loads(flags))
         context = json.loads(row["context_json"]) if whole else self._context(values["id"])
         return Run(**values, context=context)
@@ -751,7 +764,18 @@ class RunRepository:
         if limit is not None:
             query += " LIMIT ?"
             params.append(limit)
-        return [self._run_from_row(r) for r in self._conn.execute(query, params)]
+        return [self._again(row) for row in self._conn.execute(query, params)]
+
+    def _again(self, row: sqlite3.Row) -> Run:
+        """The run of a row of ``_LISTED``, the same object as last time when nothing in the row
+        changed: every screen lists the same thousands of them again and again."""
+        values = tuple(row)
+        kept = self._kept.get(values[0])
+        if kept is not None and kept[0] == values:
+            return kept[1]
+        run = self._run_from_row(row)
+        self._kept[values[0]] = (values, run)
+        return run
 
     def find(self, prefix: str) -> list[Run]:
         """Runs whose id starts with ``prefix`` (the command line accepts short ids)."""
@@ -773,10 +797,16 @@ class RunRepository:
         return replace(found[0], private=self._private(run_id)) if private else found[0]
 
     def bundles(
-        self, run_ids: Iterable[str], *, samples: bool = False, routes: bool = True
+        self,
+        run_ids: Iterable[str],
+        *,
+        samples: bool = False,
+        routes: bool = True,
+        speeds: bool = False,
     ) -> list[RunBundle]:
         """Several runs, in the order asked. One query per table for each batch: a query per run
-        made the lists slower with every measurement kept."""
+        made the lists slower with every measurement kept. ``speeds``: with the samples of the
+        speed tests, and not of the probes, which are a hundred times more."""
         ids = list(run_ids)
         found: list[RunBundle] = []
         for start in range(0, len(ids), BATCH):
@@ -785,7 +815,7 @@ class RunRepository:
                 r["id"]: self._run_from_row(r) for r in self._in("run", "id", batch, self._WHOLE)
             }
             series = self._series(batch, samples=samples)
-            tests = self._throughput(batch, samples=samples)
+            tests = self._throughput(batch, samples=samples or speeds)
             traces = self._routes(batch) if routes else {}
             events = self._events(batch)
             computers = self._computers({r.computer_id for r in runs.values() if r.computer_id})
@@ -1085,6 +1115,20 @@ class RunRepository:
     def set_ignored(self, run_ids: Iterable[str], ignored: bool) -> int:
         """Leave runs out of every average and comparison, or bring them back."""
         return self._change(run_ids, "ignored = ?", int(ignored))
+
+    def set_starred(self, run_ids: Iterable[str], starred: bool) -> int:
+        return self._change(run_ids, "starred = ?", int(starred))
+
+    def set_tags(self, run_id: str, tags: Sequence[str]) -> None:
+        self._change([run_id], "tags = ?", _json_list(tags))
+
+    def tags(self) -> builtins.list[str]:
+        """Every tag in use, the most used first."""
+        rows = self._conn.execute(
+            """SELECT value FROM run, json_each(run.tags) WHERE deleted_at IS NULL
+               AND run.tags <> '[]' GROUP BY value ORDER BY count(*) DESC, value"""
+        )
+        return [str(r[0]) for r in rows]
 
     def set_room(
         self,

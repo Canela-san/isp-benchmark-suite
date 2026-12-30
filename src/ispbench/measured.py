@@ -15,6 +15,7 @@ import zlib
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, fields
 from datetime import UTC, datetime, timedelta
+from itertools import batched
 from typing import Any
 
 from ispbench.analysis.metrics import FORMULAS, RunMetrics, local_time, run_metrics
@@ -44,6 +45,7 @@ class Seen:
     """What the runs of one test, each through its own connection, have in common."""
     signal_dbm: float | None = None
     """How strong the Wi-Fi was."""
+    on_battery: bool | None = None
 
 
 TIDY_BATCH = 100
@@ -80,11 +82,14 @@ class Measured:
 def _seen(bundle: RunBundle) -> Seen:
     nat = bundle.run.context.get("nat")
     collection = bundle.run.context.get("collection")
+    found = bundle.run.context.get("netinfo")
+    network = found if isinstance(found, dict) else {}
     return Seen(
         dns=next((s.address for s in bundle.latency if s.target_id == DNS_SYSTEM_NEW), None),
         nat=str(nat["type"]) if isinstance(nat, dict) and nat.get("type") else None,
         collection=str(collection) if collection else None,
         signal_dbm=signal_of(bundle.run),
+        on_battery=power if isinstance(power := network.get("on_battery"), bool) else None,
     )
 
 
@@ -97,15 +102,16 @@ Known = tuple[dict[str, Any], Seen]
 
 
 def _load(texts: dict[str, str]) -> dict[str, Known]:
-    """All of them in one reading of JSON: a year of runs has seventeen thousand."""
-    rows = json.loads(f"[{','.join(texts.values())}]")
+    """Many in each reading of JSON, because a year of runs has seventeen thousand; not all of them
+    at once, because nothing else runs meanwhile, the screen included."""
     place = KEPT.index("services")
-    for numbers, _ in rows:
-        numbers[place] = tuple((name, ms) for name, ms in numbers[place])
-    return {
-        run_id: (dict(zip(KEPT, numbers, strict=True)), Seen(*seen))
-        for run_id, (numbers, seen) in zip(texts, rows, strict=True)
-    }
+    found: dict[str, Known] = {}
+    for batch in batched(texts.items(), BATCH, strict=False):
+        rows = json.loads(f"[{','.join(text for _, text in batch)}]")
+        for (run_id, _), (numbers, seen) in zip(batch, rows, strict=True):
+            numbers[place] = tuple((name, ms) for name, ms in numbers[place])
+            found[run_id] = (dict(zip(KEPT, numbers, strict=True)), Seen(*seen))
+    return found
 
 
 def _join(db: Database, run: Run, known: Known) -> Measured:
@@ -155,7 +161,7 @@ def _changeable(run: Run) -> tuple[object, ...]:
     """What people may change in a run; what was measured stays as it was."""
     return (
         run.scenario_id, run.campaign_id, run.title, run.notes, run.room, run.spot, run.plan_id,
-        run.ignored, run.flags,
+        run.ignored, run.flags, run.tags, run.starred,
     )  # fmt: skip
 
 
@@ -174,7 +180,7 @@ def with_numbers(db: Database, runs: Sequence[Run]) -> list[Measured]:
         if numbers is None:
             continue  # deleted for good since the list was read
         item = ready.get(run.id)
-        if item is None or _changeable(item.run) != _changeable(run):
+        if item is None or (item.run is not run and _changeable(item.run) != _changeable(run)):
             item = ready[run.id] = _join(db, run, numbers)
         items.append(item)
     return items
@@ -185,7 +191,7 @@ def summarize(db: Database, run_ids: Iterable[str]) -> int:
     ids = list(run_ids)
     for start in range(0, len(ids), BATCH):
         made: dict[str, str] = {}
-        for bundle in db.runs.bundles(ids[start : start + BATCH], routes=False):
+        for bundle in db.runs.bundles(ids[start : start + BATCH], routes=False, speeds=True):
             metrics, seen = run_metrics(bundle), _seen(bundle)
             made[bundle.run.id] = _dump(metrics, seen)
         db.summaries.update(_load(made))

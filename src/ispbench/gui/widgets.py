@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import Any
 
-from PySide6.QtCore import QLocale, QObject, QPoint, QPointF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QLocale, QObject, QPoint, QPointF, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QFocusEvent,
@@ -348,6 +348,20 @@ def button(
     return widget
 
 
+class TitleButton(QPushButton):
+    """The title of a screen that opens a list of others."""
+
+    def __init__(self, on_click: Callable[[], object]) -> None:
+        super().__init__()
+        self.setProperty("kind", "title")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.clicked.connect(lambda: on_click())
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 - Qt
+        super().paintEvent(event)
+        _draw_chevron(self, self.palette().color(QPalette.ColorRole.PlaceholderText))
+
+
 def more(menu: QMenu, name: str, tokens: Tokens) -> QToolButton:
     """The "Mais" button at the end of a card's actions, with ``menu``."""
     widget = QToolButton()
@@ -658,8 +672,9 @@ def level_badge(level: Level | None, tokens: Tokens) -> QLabel:
 class Page(QScrollArea):
     """A screen: content of readable width, centered, scrolling when the window is small."""
 
-    def __init__(self) -> None:
+    def __init__(self, width: int = CONTENT_WIDTH) -> None:
         super().__init__()
+        self.most = width
         self.setObjectName("pageScroll")
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -669,7 +684,7 @@ class Page(QScrollArea):
         outer.setContentsMargins(36, 32, 36, 36)
         outer.addStretch(0)
         self.content = QWidget()
-        self.content.setMaximumWidth(CONTENT_WIDTH)
+        self.content.setMaximumWidth(width)
         self.content.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         outer.addWidget(self.content, 1)
         outer.addStretch(0)
@@ -740,7 +755,7 @@ class Page(QScrollArea):
     def _room(self) -> int:
         margins = self.widget().layout().contentsMargins()  # type: ignore[union-attr]
         room = self.viewport().width() - margins.left() - margins.right()
-        return min(CONTENT_WIDTH, room)
+        return min(self.most, room)
 
     def _arrange_again(self) -> None:
         # A piece of a screen may be drawn again by itself, and take its layout along.
@@ -795,6 +810,91 @@ def empty_state(
         holder.addStretch(1)
         card.add(holder)
     return card
+
+
+class Flow(QLayout):
+    """One beside the other, going on to the next line where they do not fit, like words."""
+
+    def __init__(self, spacing: int = 8) -> None:
+        super().__init__()
+        self._items: list[QLayoutItem] = []
+        self.setSpacing(spacing)
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item: QLayoutItem) -> None:  # noqa: N802 - Qt
+        self._items.append(item)
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def itemAt(self, index: int) -> QLayoutItem | None:  # noqa: N802
+        return self._items[index] if 0 <= index < len(self._items) else None
+
+    def takeAt(self, index: int) -> QLayoutItem | None:  # noqa: N802
+        return self._items.pop(index) if 0 <= index < len(self._items) else None
+
+    def show_only(self, widgets: Sequence[QWidget]) -> None:
+        """These, in this order. The ones that stay are not touched, so the one being used keeps
+        the focus and a list open under it stays open; the others go away."""
+        for item in list(self._items):
+            gone = item.widget()
+            if gone is not None and gone not in widgets:
+                self.removeWidget(gone)
+                gone.hide()
+                gone.deleteLater()
+        for widget in widgets:
+            if self.indexOf(widget) < 0:
+                self.addWidget(widget)
+        places = {id(widget): place for place, widget in enumerate(widgets)}
+        self._items.sort(key=lambda i: places.get(id(i.widget()), 0))
+        self.invalidate()
+
+    def expandingDirections(self) -> Qt.Orientation:  # noqa: N802 - Qt
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802 - Qt
+        return True
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802 - Qt
+        return self._place(QRect(0, 0, width, 0), move=False)
+
+    def setGeometry(self, rect: QRect) -> None:  # noqa: N802 - Qt
+        super().setGeometry(rect)
+        self._place(rect, move=True)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt
+        return self.minimumSize()
+
+    def minimumSize(self) -> QSize:  # noqa: N802 - Qt
+        """The widest of them: the others go to other lines."""
+        sizes = [i.minimumSize() for i in self._items if not i.isEmpty()]
+        return QSize(max((s.width() for s in sizes), default=0),
+                     max((s.height() for s in sizes), default=0))  # fmt: skip
+
+    def _place(self, rect: QRect, *, move: bool) -> int:
+        lines: list[list[tuple[QLayoutItem, QSize]]] = [[]]
+        used = 0
+        for item in self._items:
+            if item.isEmpty():
+                continue
+            size = item.sizeHint()
+            size.setWidth(min(size.width(), max(rect.width(), item.minimumSize().width())))
+            if lines[-1] and used + size.width() > rect.width():
+                lines.append([])
+                used = 0
+            lines[-1].append((item, size))
+            used += size.width() + self.spacing()
+        y = rect.y()
+        for line in lines:
+            high = max((s.height() for _, s in line), default=0)
+            x = rect.x()
+            for item, size in line:
+                if move:
+                    top = y + (high - size.height()) // 2
+                    item.setGeometry(QRect(QPoint(x, top), size))
+                x += size.width() + self.spacing()
+            y += high + (self.spacing() if high else 0)
+        return max(0, y - rect.y() - self.spacing())
 
 
 def grid(columns: int, spacing: int = 12) -> QGridLayout:

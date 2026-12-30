@@ -30,6 +30,7 @@ from ispbench.lan.client import Partner
 from ispbench.netinfo import NetContext
 from ispbench.netinfo.wifi import WifiInfo
 from tests.factories import make_run, make_scenario
+from tests.gui.conftest import settle
 
 pytestmark = pytest.mark.gui
 
@@ -144,10 +145,8 @@ def test_the_rounds_alternate_and_wait_for_the_right_wifi(
     assert "Wi-Fi 6E é melhor" in page.round_text.text()
     page.see.click()
     assert window.pages.currentWidget() is window.compare
-    assert (window.compare.a.currentData(), window.compare.b.currentData()) == (
-        pair[0].id,
-        pair[1].id,
-    )
+    found = settle(window).answer
+    assert found is not None and [s.key for s in found.sides] == [pair[0].id, pair[1].id]
 
 
 def test_two_rooms_on_the_same_wifi_ask_the_person(

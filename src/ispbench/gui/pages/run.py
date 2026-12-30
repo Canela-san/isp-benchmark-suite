@@ -78,6 +78,7 @@ from ispbench.gui.widgets import (
     titled,
 )
 from ispbench.i18n import N_, tr
+from ispbench.labels import PROFILE_LABELS
 from ispbench.services import (
     Measured,
     fastest_sentence,
@@ -97,14 +98,7 @@ STATUS_PILLS = {
     RunStatus.FAILED: N_("Falhou"),
     RunStatus.CANCELLED: N_("Interrompida"),
 }
-PROFILE_NAMES = {
-    "quick": N_("Rápido"),
-    "standard": N_("Padrão"),
-    "stability": N_("Estabilidade"),
-    "legacy": N_("Ferramenta antiga"),
-    "lan": N_("Rede local"),
-    "sweep": N_("Varredura"),
-}
+PROFILE_NAMES = {str(profile): name for profile, name in PROFILE_LABELS.items()}
 PROVIDER_NAMES = {
     "cloudflare": "Cloudflare",
     "ndt7": "M-Lab",

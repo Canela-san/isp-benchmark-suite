@@ -61,6 +61,8 @@ CSV_COLUMNS: tuple[tuple[str, str], ...] = (
     ("isp_name_seen", "operadora vista"),
     ("isp_asn", "ASN"),
     ("download_mbps", "download (Mbps)"),
+    ("worst_second_mbps", "pior segundo do download (Mbps)"),
+    ("steadiness_pct", "constância do download (%)"),
     ("upload_mbps", "upload (Mbps)"),
     ("latency_ms", "latência (ms)"),
     ("latency_p95_ms", "latência p95 (ms)"),
@@ -91,6 +93,7 @@ CSV_COLUMNS: tuple[tuple[str, str], ...] = (
     ("international_ms", "EUA (ms)"),
     ("outages", "quedas"),
     ("outage_s", "tempo em queda (s)"),
+    ("tags", "etiquetas"),
     ("flags", "marcas"),
     ("title", "título"),
     ("notes", "anotações"),
@@ -147,13 +150,14 @@ def _row(bundle: RunBundle, scenario: Scenario, metrics: RunMetrics) -> dict[str
         "services_ms": "; ".join(
             f"{name} {'-' if ms is None else round(ms, 1)}" for name, ms in metrics.services
         ),
+        "tags": "; ".join(run.tags),
         "flags": " ".join(run.flags),
         "title": run.title,
         "notes": run.notes,
     }
 
 
-def _cell(value: Any, style: CsvStyle) -> str:
+def cell(value: Any, style: CsvStyle) -> str:
     if value is None:
         return ""
     if isinstance(value, bool):
@@ -178,7 +182,7 @@ def write_csv(
     count = 0
     for bundle, scenario in rows:
         data = _row(bundle, scenario, run_metrics(bundle))
-        writer.writerow([_cell(data.get(name), style) for name, _ in CSV_COLUMNS])
+        writer.writerow([cell(data.get(name), style) for name, _ in CSV_COLUMNS])
         count += 1
     return count
 
@@ -200,7 +204,7 @@ def write_samples_csv(
                 writer.writerow(
                     [
                         bundle.run.id, series.target_id, str(series.probe), series.ip_version,
-                        str(series.phase), seq, t_ms, _cell(rtt, style),
+                        str(series.phase), seq, t_ms, cell(rtt, style),
                     ]
                 )  # fmt: skip
                 count += 1
@@ -279,6 +283,8 @@ def run_document(
             "room": run.room,
             "spot": None if run.spot is None else list(run.spot),
             "ignored": run.ignored,
+            "tags": list(run.tags),
+            "starred": run.starred,
             "computer": None if bundle.computer is None else _as_dict(bundle.computer),
             "observed": observed,
             "throughput": [

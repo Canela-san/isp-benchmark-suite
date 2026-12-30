@@ -22,6 +22,7 @@ from ispbench.detect import Provider
 from ispbench.domain import Computer, Scenario
 from ispbench.gui.connected import Connected
 from ispbench.gui.theme import Tokens
+from ispbench.gui.toast import Said
 from ispbench.measured import tidy, untidy
 from ispbench.netinfo import Adapter, NetContext
 from ispbench.services import empty_old_trash
@@ -32,6 +33,7 @@ if TYPE_CHECKING:
     from ispbench.simnet import SimNetwork
 
 WATCH_MS = 5000
+MOST_UNDO = 30
 
 
 class AppContext(QObject):
@@ -39,6 +41,8 @@ class AppContext(QObject):
     """Runs or scenarios were added, changed or removed."""
     active_changed = Signal()
     """Another scenario became the active one."""
+    said = Signal(object)
+    """A ``toast.Said``: a short notice for the window to show."""
 
     def __init__(self, tokens: Tokens, settings: config_module.Config, db_path: Path) -> None:
         super().__init__()
@@ -60,6 +64,7 @@ class AppContext(QObject):
             demo, demo_watch = MemoryScheduler(), MemoryAutostart()
             self.scheduler = lambda: demo
             self.autostart = lambda: demo_watch
+        self._undo: list[Callable[[], object]] = []
         self.measuring: Callable[[], bool] = lambda: False
         """Whether this window is measuring; the main window says."""
         with contextlib.suppress(sqlite3.OperationalError):
@@ -74,6 +79,24 @@ class AppContext(QObject):
         self._watch.timeout.connect(self._look_outside)
         self._watch.start()
         self.data_changed.connect(self._noted)
+
+    # --- saying and taking back -----------------------------------------------------------------
+
+    def say(self, text: str, action: str = "", run: Callable[[], object] | None = None) -> None:
+        """A short notice that leaves by itself, instead of a window to close."""
+        self.said.emit(Said(text, action, run))
+
+    def did(self, text: str, undo: Callable[[], object]) -> None:
+        """Something that can be taken back, by the notice or with Ctrl+Z."""
+        self._undo.append(undo)
+        del self._undo[:-MOST_UNDO]
+        self.say(text, "", self.undo)
+
+    def undo(self) -> bool:
+        if not self._undo:
+            return False
+        self._undo.pop()()
+        return True
 
     @classmethod
     def create(cls, tokens: Tokens) -> AppContext:

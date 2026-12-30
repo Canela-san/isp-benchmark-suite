@@ -60,8 +60,8 @@ class ExportOptions:
     """``None`` exports every scenario, archived ones included."""
     trim_route_hops: int = 2
     include_notes: bool = True
-    """Titles, notes and rooms of the runs, the events and the floor plans (the scenario's title
-    and description always go)."""
+    """Titles, notes, tags and rooms of the runs, the events and the floor plans (the title and the
+    description of the scenario always go)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,7 +114,9 @@ def _is_public(address: str) -> bool:
 def anonymize(bundle: RunBundle, options: ExportOptions) -> RunBundle:
     run, computer = bundle.run, bundle.computer
     if not options.include_notes:
-        run = dataclasses.replace(run, title=None, notes="", room=None, spot=None, plan_id=None)
+        run = dataclasses.replace(
+            run, title=None, notes="", room=None, spot=None, plan_id=None, tags=()
+        )
         if computer is not None:  # its name is also something the person wrote
             computer = dataclasses.replace(computer, name=None)
     return dataclasses.replace(

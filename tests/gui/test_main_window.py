@@ -20,6 +20,7 @@ from ispbench.gui import charts
 from ispbench.gui.context import AppContext
 from ispbench.gui.main_window import MainWindow
 from ispbench.gui.theme import DARK, LIGHT, Tokens, stylesheet
+from tests.gui.conftest import settle
 
 ICON = Path(gui_app.__file__).parent / "resources" / "icon.svg"
 
@@ -149,8 +150,10 @@ def test_compare_concludes_and_warns(
     window: MainWindow, two_scenarios: tuple[Scenario, Scenario]
 ) -> None:
     window.show_screen("compare")
-    shown = texts(window.compare)
-    assert "Cabo" in shown and "Wi-Fi da sala" in shown
+    page = settle(window)
+    assert page.answer is not None
+    assert {s.name for s in page.answer.sides} == {"Cabo", "Wi-Fi da sala"}
+    shown = texts(page)
     assert "Ainda é cedo para concluir" in shown  # both were measured on fewer than 5 days
     assert "Para que cada um serve" in shown
 
@@ -160,7 +163,7 @@ def test_compare_needs_two_scenarios(window: MainWindow, ctx: AppContext) -> Non
 
     ctx.db.scenarios.add(make_scenario(title="Só um"))
     window.show_screen("compare")
-    assert "segundo cenário" in texts(window.compare)
+    assert "segundo cenário" in texts(settle(window))
 
 
 def test_language_switch_rebuilds_in_english(

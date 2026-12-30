@@ -20,6 +20,7 @@ from ispbench.gui.pages.scenario_editor import ScenarioEditor, duplicate
 from ispbench.gui.rooms import RoomCombo, RoomDialog
 from ispbench.gui.widgets import ChoiceTile
 from tests.factories import make_scenario
+from tests.gui.conftest import settle
 from tests.homes import measure_at
 
 pytestmark = pytest.mark.gui
@@ -118,8 +119,10 @@ def test_two_rooms_side_by_side(home: Scenario, window: MainWindow) -> None:
     window.home.compare_rooms.emit(home.id, "Sala", "Quarto")
     page = window.compare
     assert window.pages.currentWidget() is page
-    assert (page.a.currentText(), page.b.currentText()) == ("Sala", "Quarto")
-    assert page.within.currentData() == home.id
+    found = settle(window).answer
+    assert found is not None and [s.name for s in found.sides] == ["Sala", "Quarto"]
+    wanted = found.board.filter("scenario")
+    assert wanted is not None and wanted.values == (home.id,)
 
 
 def test_a_campaign_stays_in_a_room(

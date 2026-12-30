@@ -19,15 +19,17 @@ if sys.platform == "win32":
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
 from ispbench import config as config_module
-from ispbench import i18n, paths
+from ispbench import example, i18n, paths
 from ispbench.detect import Provider
 from ispbench.domain import Medium, Profile, RunBundle, Scenario
 from ispbench.domain.clock import format_utc
 from ispbench.gui.context import AppContext
 from ispbench.gui.main_window import MainWindow
+from ispbench.gui.pages.analysis import AnalysisPage
 from ispbench.gui.theme import LIGHT
 from ispbench.lan.client import Partner
 from ispbench.runner.core import Runner
@@ -35,6 +37,8 @@ from ispbench.runner.profiles import PROFILES
 from ispbench.simnet import PRESETS, SimConfig, SimNetwork
 from ispbench.storage import Database
 from tests.factories import make_scenario
+
+os.environ["ISPBENCH_MOTION"] = "0"  # what a test looks at is already in its place
 
 WIDE = "* { letter-spacing: 1.5px; font-family: 'DejaVu Sans'; }"
 """The font of a bare Ubuntu, wider than most, with even more room between the letters."""
@@ -125,6 +129,31 @@ def two_scenarios(
         source.conn.backup(ctx.db.conn)
     ctx.set_active(cable.id)
     return cable, wifi
+
+
+@pytest.fixture(scope="session")
+def example_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Six weeks of two made-up ISPs, by cable and Wi-Fi in four rooms, made once."""
+    return example.create(tmp_path_factory.mktemp("example") / "example.db", per_day=6)
+
+
+@pytest.fixture
+def six_weeks(ctx: AppContext, example_path: Path) -> AppContext:
+    with Database.open(example_path) as source:
+        source.conn.backup(ctx.db.conn)
+    return ctx
+
+
+def settle(window: MainWindow) -> AnalysisPage:
+    """The analysis works in another thread: wait for its last answer to be on the screen."""
+    page = window.compare
+    for _ in range(100):
+        assert page.analyst.wait()
+        QApplication.processEvents()
+        if not page.analyst.busy and page._pending is None:
+            QApplication.processEvents()  # Qt shows a new widget on the next turn
+            return page
+    raise AssertionError("no answer")
 
 
 @pytest.fixture

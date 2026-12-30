@@ -9,6 +9,7 @@ from typing import Any, Self
 
 from ispbench import paths
 from ispbench.storage import migrations
+from ispbench.storage.arranged import ArrangedRepository
 from ispbench.storage.observations import MilestoneRepository, OutageRepository
 from ispbench.storage.repositories import (
     CampaignRepository,
@@ -78,6 +79,8 @@ class Database:
         self.runs = RunRepository(conn)
         self.outages = OutageRepository(conn)
         self.milestones = MilestoneRepository(conn)
+        self.boards = ArrangedRepository(conn, "board")
+        self.filters = ArrangedRepository(conn, "saved_filter")
         self.summaries: dict[str, Any] = {}
         """The numbers of the runs already read (``ispbench.measured``)."""
         self.ready: dict[str, Any] = {}
@@ -104,6 +107,7 @@ class Database:
 
     def forget(self) -> None:
         """Everything kept in memory: the database is another one now."""
+        self.runs.forget()
         self.summaries.clear()
         self.ready.clear()
 
@@ -122,6 +126,8 @@ class Database:
             self.conn.execute("DELETE FROM computer")
             self.conn.execute("DELETE FROM floor_plan")
             self.conn.execute("DELETE FROM milestone")
+            self.conn.execute("DELETE FROM board")
+            self.conn.execute("DELETE FROM saved_filter")
         self.conn.execute("VACUUM")
         self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 

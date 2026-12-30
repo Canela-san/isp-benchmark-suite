@@ -152,6 +152,10 @@ def unit(value: float | None, unit_name: str) -> str:
             return pct(value)
         case "s":
             return seconds(value)
+        case "MB/s":
+            return DASH if value is None else f"{number(value, 0 if value >= 100 else 1)} MB/s"
+        case "dBm":
+            return DASH if value is None else f"{number(value, 0)} dBm"
     return number(value)
 
 

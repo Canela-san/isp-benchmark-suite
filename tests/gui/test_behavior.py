@@ -31,7 +31,7 @@ from ispbench.gui.main_window import MainWindow
 from ispbench.gui.theme import LIGHT
 from ispbench.gui.widgets import Combo, SpeedBox
 from ispbench.watch.autostart import MemoryAutostart
-from tests.gui.conftest import WIDE
+from tests.gui.conftest import WIDE, settle
 
 pytestmark = pytest.mark.gui
 
@@ -57,6 +57,7 @@ def test_scrolling_the_page_never_changes_a_value(
     """The mouse passes over the language, the theme and the test length on the way down."""
     for key in ("home", "campaigns", "scenarios", "history", "compare", "lan", "tools", "settings"):
         window.show_screen(key)
+    settle(window).adjust(1)
     window.show_wizard(3)
     fields = window.findChildren(QComboBox) + window.findChildren(QDoubleSpinBox)
     assert len(fields) > 8
@@ -82,8 +83,9 @@ def test_every_screen_fits_the_smallest_window(
     window.history.pick([ctx.db.runs.select(limit=1)[0].id])
     window.open_run(ctx.db.runs.select(limit=1)[0].id, "detail")
     cut = []
-    for name, page in window.screens.items():
+    for name, screen in window.screens.items():
         window.show_screen(name)
+        page = settle(window).page if name == "compare" else screen
         for _ in range(2):
             QApplication.processEvents()
         assert isinstance(page, QScrollArea)

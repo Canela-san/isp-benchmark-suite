@@ -33,7 +33,7 @@ from ispbench.netinfo.router import Router
 from ispbench.services import measured
 from ispbench.simnet import SimConfig
 from tests.factories import make_run, make_scenario
-from tests.gui.conftest import _runs
+from tests.gui.conftest import _runs, settle
 
 pytestmark = pytest.mark.gui
 
@@ -298,13 +298,16 @@ def test_compare_two_computers(
     window: MainWindow, ctx: AppContext, two_computers: Scenario
 ) -> None:
     window.show_screen("compare")
-    page = window.compare
-    page.by.setCurrentIndex(page.by.findData(str(Trait.COMPUTER)))
-    names = {page.a.currentText(), page.b.currentText()}
+    page = settle(window)
+    page.split_by("computer")
+    settle(window)
+    assert page.answer is not None
+    names = {s.name for s in page.answer.sides}
     assert names == {"Exemplo Notebook Simulado 14", "Exemplo Computador de Mesa X"}
-    page.by.setCurrentIndex(page.by.findData(str(Trait.NETWORK)))
+    page.split_by("network")
+    settle(window)
     texts = [w.text() for w in page.findChildren(QLabel)]
-    assert "Só há um para comparar" in texts
+    assert "Todas as medições foram na mesma rede." in texts
 
 
 # --- the scene ------------------------------------------------------------------------------------

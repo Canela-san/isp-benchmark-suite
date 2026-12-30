@@ -9,7 +9,7 @@ the median: for them, latency uses the mean and ``approximate`` says so.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields
 from datetime import datetime
 from typing import Any
@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 from ispbench.analysis.ceiling import ceiling_mbps, limited_by
 from ispbench.analysis.microcuts import RATE
-from ispbench.analysis.stats import median
+from ispbench.analysis.stats import median, percentile
 from ispbench.domain import (
     Direction,
     EventKind,
@@ -77,6 +77,11 @@ class RunMetrics:
     method_version: int
     download_mbps: float | None = None
     download_p90_mbps: float | None = None
+    worst_second_mbps: float | None = None
+    """The slowest whole second of the download, the warm-up aside."""
+    steadiness_pct: float | None = None
+    """How close the bad moments of the download come to the usual ones: the 10th percentile over
+    the median, second by second."""
     upload_mbps: float | None = None
     upload_p90_mbps: float | None = None
     latency_ms: float | None = None
@@ -236,6 +241,48 @@ def _micro(bundle: RunBundle) -> dict[str, Any]:
     }
 
 
+WARMUP_MS = 2000
+SHORT_WARMUP_MS = 1000
+SHORTEST = 4
+"""Whole seconds after the warm-up for a test to say how steady it was."""
+
+
+def seconds_of(samples: Sequence[tuple[int, float]]) -> list[float]:
+    """The speed of each whole second of a test, from its intervals of 250 ms, without the start,
+    when the server is still speeding up. Empty for a test too short to tell."""
+    if len(samples) < 2:
+        return []
+    start = samples[0][0]
+    warmup = WARMUP_MS if samples[-1][0] - start > 7000 else SHORT_WARMUP_MS
+    seconds: dict[int, list[float]] = {}
+    for t_ms, mbps in samples:
+        if t_ms - start >= warmup:
+            seconds.setdefault((t_ms - start - warmup) // 1000, []).append(mbps)
+    # The last one is usually cut short, and one with a single interval says too little.
+    whole = [sum(v) / len(v) for v in seconds.values() if len(v) >= 3]
+    return whole if len(whole) >= SHORTEST else []
+
+
+def _steady(bundle: RunBundle) -> dict[str, Any]:
+    found = [
+        seconds
+        for t in bundle.throughput
+        if t.kind is ThroughputKind.INTERNET
+        and t.direction is Direction.DOWNLOAD
+        and t.status is ResultStatus.OK
+        and (seconds := seconds_of(t.samples))
+    ]
+    if not found:
+        return {}
+    middle = [median(seconds) or 0.0 for seconds in found]
+    low = [percentile(seconds, 10) or 0.0 for seconds in found]
+    shares = [100 * a / b for a, b in zip(low, middle, strict=True) if b > 0]
+    return {
+        "worst_second_mbps": round(min(min(seconds) for seconds in found), 2),
+        "steadiness_pct": _median_of([*shares]),
+    }
+
+
 def run_metrics(bundle: RunBundle) -> RunMetrics:
     run = bundle.run
     series = list(bundle.latency)
@@ -338,6 +385,7 @@ def run_metrics(bundle: RunBundle) -> RunMetrics:
         outage_s=round(sum((e.duration_ms or 0) for e in outages) / 1000, 3),
         approximate=approximate,
         **micro,
+        **_steady(bundle),
         wifi_rate_mbps=in_use,
         wifi_busy_pct=_number(radio, "busy_pct"),
         wifi_noise_dbm=_number(radio, "noise_dbm"),
@@ -356,12 +404,22 @@ def run_metrics(bundle: RunBundle) -> RunMetrics:
 LABELS: dict[str, tuple[str, str]] = {
     "download_mbps": (N_("Download"), "Mbps"),
     "upload_mbps": (N_("Upload"), "Mbps"),
+    "worst_second_mbps": (N_("Pior segundo do download"), "Mbps"),
+    "steadiness_pct": (N_("Constância do download"), "%"),
+    "plan_down_pct": (N_("Download em relação ao plano"), "%"),
+    "plan_up_pct": (N_("Upload em relação ao plano"), "%"),
     "latency_ms": (N_("Latência"), "ms"),
     "latency_p95_ms": (N_("Latência p95"), "ms"),
     "jitter_ms": (N_("Jitter"), "ms"),
+    "beyond_home_ms": (N_("Latência sem a casa"), "ms"),
+    "ipv4_ms": (N_("Latência no IPv4"), "ms"),
+    "ipv6_ms": (N_("Latência no IPv6"), "ms"),
     "loss_pct": (N_("Perda"), "%"),
+    "max_loss_burst": (N_("Pacotes perdidos seguidos"), ""),
     "gateway_ms": (N_("Até o roteador"), "ms"),
     "isp_edge_ms": (N_("Até a operadora"), "ms"),
+    "within_isp_ms": (N_("Do roteador à operadora"), "ms"),
+    "beyond_isp_ms": (N_("Da operadora ao destino"), "ms"),
     "bufferbloat_ms": (N_("Bufferbloat"), "ms"),
     "micro_per_min": (N_("Microcortes por minuto"), ""),
     "loaded_download_ms": (N_("Latência baixando"), "ms"),
@@ -370,6 +428,7 @@ LABELS: dict[str, tuple[str, str]] = {
     "dns_public_ms": (N_("DNS público"), "ms"),
     "dns_system_new_ms": (N_("DNS, sites menos visitados"), "ms"),
     "dns_system_new_loss_pct": (N_("DNS sem resposta"), "%"),
+    "dns_public_new_ms": (N_("DNS público, sites menos visitados"), "ms"),
     "web_ms": (N_("Abrir uma página"), "ms"),
     "games_ms": (N_("Jogos (São Paulo)"), "ms"),
     "games_p95_ms": (N_("Jogos p95"), "ms"),
@@ -379,6 +438,14 @@ LABELS: dict[str, tuple[str, str]] = {
     "partner_ms": (N_("Latência na rede local"), "ms"),
     "partner_jitter_ms": (N_("Jitter na rede local"), "ms"),
     "outage_s": (N_("Tempo em queda"), "s"),
+    "call_mos": (N_("Nota de chamada"), ""),
+    "signal_dbm": (N_("Sinal do Wi-Fi"), "dBm"),
+    "wifi_agreed_mbps": (N_("Velocidade combinada pelo Wi-Fi"), "Mbps"),
+    "wifi_use_pct": (N_("Aproveitamento do Wi-Fi"), "%"),
+    "wifi_noise_dbm": (N_("Ruído do Wi-Fi"), "dBm"),
+    "wifi_busy_pct": (N_("Canal ocupado"), "%"),
+    "wifi_retry_pct": (N_("Reenvios do Wi-Fi"), "%"),
+    "ceiling_mbps": (N_("Teto da conexão"), "Mbps"),
 }
 """Name and unit of each metric in the interface."""
 
@@ -388,6 +455,15 @@ HIGHER_IS_BETTER = frozenset(
         "upload_mbps",
         "download_p90_mbps",
         "upload_p90_mbps",
+        "worst_second_mbps",
+        "steadiness_pct",
+        "plan_down_pct",
+        "plan_up_pct",
+        "call_mos",
+        "signal_dbm",
+        "wifi_agreed_mbps",
+        "wifi_use_pct",
+        "ceiling_mbps",
         "lan_download_mbps",
         "lan_upload_mbps",
     }

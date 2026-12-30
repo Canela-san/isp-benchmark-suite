@@ -337,7 +337,7 @@ def test_a_run_whose_campaign_did_not_come_is_kept(filled: Database, tmp_path: P
         assert all(r.campaign_id is None for r in other.runs.select())
 
 
-@pytest.mark.parametrize("version", [1, 2, 3, 4], ids=["0.2", "0.3", "0.4", "0.5"])
+@pytest.mark.parametrize("version", [1, 2, 3, 4, 5], ids=["0.2", "0.3", "0.4", "0.5", "0.6"])
 def test_backups_of_older_versions_are_still_read(tmp_path: Path, version: int) -> None:
     """A .ispbench made before campaigns (0.2) or before the computers were known (0.3)."""
     old = tmp_path / "antigo.ispbench"

@@ -28,6 +28,7 @@ from ispbench.gui.dns_help import HowToDialog
 from ispbench.gui.main_window import MainWindow
 from ispbench.gui.pages.scenario_editor import ScenarioEditor
 from ispbench.gui.theme import DARK, LIGHT, Tokens
+from tests.gui.conftest import settle
 
 pytestmark = pytest.mark.gui
 
@@ -142,7 +143,7 @@ def test_every_text_can_be_read(
     problems = [f"sidebar: {p}" for p in unreadable_lists(window)]
     for key in ("home", "campaigns", "scenarios", "history", "compare", "lan", "tools", "settings"):
         window.show_screen(key)
-        page = window.screens[key]
+        page = settle(window).page if key == "compare" else window.screens[key]
         assert isinstance(page, QScrollArea)
         problems += [f"{key}: {p}" for p in unreadable(page.widget()) + unreadable_lists(page)]
     run = themed.db.runs.select(limit=1)[0]

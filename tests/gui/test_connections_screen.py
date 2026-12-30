@@ -37,7 +37,7 @@ from ispbench.netinfo import collect_all
 from ispbench.runner.core import Runner
 from ispbench.simnet import PRESETS, SimNetwork
 from tests.factories import make_scenario
-from tests.gui.conftest import QUICK, WIDE
+from tests.gui.conftest import QUICK, WIDE, settle
 
 pytestmark = pytest.mark.gui
 
@@ -188,9 +188,9 @@ def test_the_result_shows_the_connections_side_by_side(
     assert tiles(window.run_page)["Wi-Fi 6 (5 GHz)"].isChecked()
     link(window.run_page, "Comparar com todas as medições").click()
     assert window.pages.currentWidget() is window.compare
-    sides = (window.compare.a.currentText(), window.compare.b.currentText())
-    assert sides == ("Casa · Cabo", "Casa · Wi-Fi 6 (5 GHz)")
-    assert "Casa · Cabo é" not in words(window.compare)  # beside the other, "Cabo" is enough
+    found = settle(window).answer
+    assert found is not None
+    assert [s.name for s in found.sides] == ["Cabo", "Wi-Fi 6 (5 GHz)"]  # "Casa" says nothing
 
 
 def test_alone_after_the_other_is_thrown_away(
@@ -279,8 +279,9 @@ def test_it_all_fits_the_smallest_window(
     window.open_run(home_of_two[1][0], "result")
     window.show_screen("compare")
     window.home.refresh()
-    for page in (window.home, window.run_page, window.compare):
-        window.pages.setCurrentWidget(page)
+    settle(window)
+    for page in (window.home, window.run_page, window.compare.page):
+        window.pages.setCurrentWidget(window.compare if page is window.compare.page else page)
         QApplication.processEvents()
         needed = page.widget().minimumSizeHint().width()
         widest = sorted(
@@ -352,17 +353,25 @@ def test_comparing_the_cable_with_the_wifi_of_another_home_warns(
     copies = [replace(b, run=replace(b.run, id=f"x{b.run.id}"), private=None) for b in pairs]
     fill(ctx, other, copies)
     window.show_screen("compare")
-    page = window.compare
-    keys = [str(page.a.itemData(i)) for i in range(page.a.count())]
+    page = settle(window)
+    assert page.answer is not None
+    keys = [c.key for c in page.answer.choices]
     cable = next(k for k in keys if k.startswith(f"{one.id}|ethernet"))
     wifi = next(k for k in keys if k.startswith(f"{other.id}|wifi"))
     page.choose(cable, wifi)
+    settle(window)
     assert "Um lado foi medido por cabo e o outro por Wi-Fi" in _texts(page)
-    button = next(b for b in page.findChildren(QPushButton) if b.text() == "Usar só cabo")
-    button.click()
-    assert [page.a.itemText(i) for i in range(page.a.count())] == ["Claro", "Vivo"]
-    assert (page.a.currentText(), page.b.currentText()) == ("Claro", "Vivo")
-    assert "Um lado foi medido por cabo" not in _texts(page)
+    page.split_by("scenario")
+    settle(window)
+    assert "6 feitas por outro meio de conexão" in _texts(page)  # the conditions were made equal
+    page.change(even=False)
+    settle(window)
+    assert "Estes lados juntam medições por cabo e por Wi-Fi" in _texts(page)
+    next(b for b in page.findChildren(QPushButton) if b.text() == "Usar só cabo").click()
+    settle(window)
+    assert [s.name for s in page.answer.sides] == ["Claro", "Vivo"]
+    assert "juntam medições" not in _texts(page) and page.medium.value == "ethernet"
     # Asked for by its own name, the Wi-Fi comes back whatever the filter.
     page.choose(cable, wifi)
-    assert ctx.config.medium(None) == "" and page.b.currentData() == wifi
+    settle(window)
+    assert page.medium.value == "" and [s.key for s in page.answer.sides] == [cable, wifi]

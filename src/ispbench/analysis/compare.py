@@ -7,6 +7,8 @@
   difference between the two has a 95% confidence interval by Welch's t, which is wider with few
   days. Checked by simulation: two equal ISPs are called different in 7% of the cases at most, with
   1, 5 or 48 runs a day (tests/unit/test_compare_precision.py).
+- Whoever looks at many metrics finds one "different" by luck: the margin of each is wider the more
+  metrics there are (the method of Holm), so the 5% is of the whole comparison.
 - On the local network the unit is the run: the guided comparison alternates the sides within the
   hour, and the ISP is not in it.
 - The verdict in words: "A é melhor" or "B é melhor" when the interval excludes zero and the
@@ -21,16 +23,21 @@ from __future__ import annotations
 import math
 import statistics
 from collections import defaultdict
-from collections.abc import Hashable, Sequence
+from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from enum import StrEnum
+from typing import Protocol
 
 from ispbench import textfmt
 from ispbench.analysis.metrics import HIGHER_IS_BETTER, LABELS, RunMetrics
 from ispbench.analysis.periods import LABELS as PERIOD_LABELS
 from ispbench.analysis.periods import Period, distance, dominant, period_of, shares
+from ispbench.analysis.student import both_tails, t_point
 from ispbench.i18n import N_, tr, trn
 
+ALPHA = 0.05
+"""How often two equal sides may come out "different" by luck, over all the metrics compared."""
 MIN_DAYS = 5
 """Days measured on each side before there is a conclusion; on the local network, runs."""
 MOST_DAYS = 60
@@ -77,6 +84,25 @@ ABSOLUTE_THRESHOLDS = {
     "web_ms": 20.0,
     "international_ms": 10.0,
     "outage_s": 5.0,
+    "steadiness_pct": 10.0,
+    "plan_down_pct": 10.0,
+    "plan_up_pct": 10.0,
+    "beyond_home_ms": 5.0,
+    "within_isp_ms": 5.0,
+    "beyond_isp_ms": 5.0,
+    "ipv4_ms": 5.0,
+    "ipv6_ms": 5.0,
+    "loaded_download_ms": 10.0,
+    "loaded_upload_ms": 10.0,
+    "max_loss_burst": 3.0,
+    "dns_system_new_loss_pct": 2.0,
+    "dns_public_new_ms": 20.0,
+    "call_mos": 0.2,
+    "signal_dbm": 5.0,
+    "wifi_use_pct": 10.0,
+    "wifi_noise_dbm": 5.0,
+    "wifi_busy_pct": 10.0,
+    "wifi_retry_pct": 3.0,
 }
 RELATIVE_THRESHOLD = 0.10
 """Speeds: a difference under 10% of A's median is not worth noticing."""
@@ -125,11 +151,13 @@ class MetricComparison:
 
     @property
     def label(self) -> str:
-        return tr(LABELS.get(self.metric, (self.metric, ""))[0])
+        if self.metric in LABELS:
+            return tr(LABELS[self.metric][0])
+        return self.metric.partition(":")[2] or self.metric
 
     @property
     def unit(self) -> str:
-        return LABELS.get(self.metric, (self.metric, ""))[1]
+        return LABELS[self.metric][1] if self.metric in LABELS else "ms"
 
     def sentence(self, name_a: str = "A", name_b: str = "B") -> str:
         a = textfmt.unit(self.value_a, self.unit)
@@ -162,9 +190,9 @@ class MetricComparison:
         )
         if self.diff is None or self.ci_low is None or self.ci_high is None:
             return head + "."
-        low, high = _signed(self.ci_low, self.unit), _signed(self.ci_high, self.unit)
+        low, high = signed(self.ci_low, self.unit), signed(self.ci_high, self.unit)
         interval = tr("diferença {diff}, intervalo de 95% de {low} a {high}").format(
-            diff=_signed(self.diff, self.unit), low=low, high=high
+            diff=signed(self.diff, self.unit), low=low, high=high
         )
         sentence = f"{head} ({interval}): {self.verdict(name_a, name_b)}."
         return f"{sentence} {more}" if (more := self.what_is_missing()) else sentence
@@ -203,27 +231,13 @@ class MetricComparison:
 MINUS = "\N{MINUS SIGN}"
 
 
-def _signed(value: float, unit: str) -> str:
+def signed(value: float, unit: str) -> str:
     sign = "+" if value >= 0 else MINUS
     return sign + textfmt.unit(abs(value), unit)
 
 
-def _t975(freedom: float) -> float:
-    """The 97.5% point of Student's t, by the series of Cornish and Fisher around the normal. Within
-    0.001 from 4 degrees of freedom on, the fewest there are with 5 days."""
-    z = 1.959964
-    z3, z5, z7, z9 = z**3, z**5, z**7, z**9
-    return (
-        z
-        + (z3 + z) / (4 * freedom)
-        + (5 * z5 + 16 * z3 + 3 * z) / (96 * freedom**2)
-        + (3 * z7 + 19 * z5 + 17 * z3 - 15 * z) / (384 * freedom**3)
-        + (79 * z9 + 776 * z7 + 1482 * z5 - 1920 * z3 - 945 * z) / (92160 * freedom**4)
-    )
-
-
 @dataclass(frozen=True, slots=True)
-class _Sample:
+class Sample:
     """What one side says about a metric: one number for each day."""
 
     runs: int
@@ -239,35 +253,112 @@ class _Sample:
         return statistics.variance(self.days) if len(self.days) > 1 else 0.0
 
 
-def _sample(metric: str, runs: Sequence[RunMetrics]) -> _Sample:
+Points = Sequence[tuple[Hashable, float]]
+"""``(day, value)`` of each run; on the local network, ``(run, value)``."""
+
+
+class Group(Protocol):
+    """One side of a comparison: some runs, however they are kept."""
+
+    @property
+    def times(self) -> Sequence[datetime]: ...
+    @property
+    def versions(self) -> set[int]: ...
+    @property
+    def providers(self) -> set[str]: ...
+    def points(self, metric: str) -> Points: ...
+    def during(self, period: Period) -> Group: ...
+
+
+class Runs:
+    """A side made of a list of runs."""
+
+    def __init__(self, runs: Sequence[RunMetrics]) -> None:
+        self.runs = runs
+
+    @property
+    def times(self) -> Sequence[datetime]:
+        return [m.local_time for m in self.runs]
+
+    @property
+    def versions(self) -> set[int]:
+        return {m.method_version for m in self.runs}
+
+    @property
+    def providers(self) -> set[str]:
+        return {m.speed_provider for m in self.runs if m.speed_provider and not m.approximate}
+
+    def points(self, metric: str) -> Points:
+        alone = metric in LAN_METRICS
+        return [
+            (m.run_id if alone else m.local_time.date(), value)
+            for m in self.runs
+            if (value := m.get(metric)) is not None
+        ]
+
+    def during(self, period: Period) -> Runs:
+        return Runs([m for m in self.runs if period_of(m.local_time) is period])
+
+
+def sample(points: Points) -> Sample:
     by_day: dict[Hashable, list[float]] = defaultdict(list)
-    alone = metric in LAN_METRICS
-    count = 0
-    for m in runs:
-        value = m.get(metric)
-        if value is not None:
-            by_day[m.run_id if alone else m.local_time.date()].append(value)
-            count += 1
-    return _Sample(count, tuple(statistics.median(values) for values in by_day.values()))
+    for day, value in points:
+        by_day[day].append(value)
+    return Sample(len(points), tuple(statistics.median(values) for values in by_day.values()))
 
 
-def _margin(a: _Sample, b: _Sample) -> float:
-    """Half of the 95% interval of the difference (Welch: the sides may vary differently)."""
+def threshold_of(metric: str, value: float) -> float:
+    """The smallest difference from ``value`` that people notice."""
+    if metric.startswith("service:"):
+        return 5.0
+    return ABSOLUTE_THRESHOLDS.get(metric, RELATIVE_THRESHOLD * abs(value))
+
+
+def _error(a: Sample, b: Sample) -> tuple[float, float]:
+    """The standard error of the difference and its degrees of freedom (Welch: the sides may vary
+    differently)."""
     part_a, part_b = a.spread / len(a.days), b.spread / len(b.days)
     if part_a + part_b == 0:
-        return 0.0
+        return 0.0, 1.0
     freedom = (part_a + part_b) ** 2 / (
         part_a**2 / (len(a.days) - 1) + part_b**2 / (len(b.days) - 1)
     )
-    return _t975(freedom) * math.sqrt(part_a + part_b)
+    return math.sqrt(part_a + part_b), freedom
 
 
-def _days_needed(a: _Sample, b: _Sample, diff: float, threshold: float) -> int | None:
+def _chance(a: Sample, b: Sample) -> float:
+    """How often two equal sides would come out at least this far apart."""
+    if min(len(a.days), len(b.days)) < MIN_DAYS:
+        return 1.0
+    error, freedom = _error(a, b)
+    diff = abs((b.value or 0.0) - (a.value or 0.0))
+    if error == 0:
+        return 0.0 if diff else 1.0
+    return both_tails(diff / error, freedom)
+
+
+def _shares(chances: Mapping[Hashable, float]) -> dict[Hashable, float]:
+    """The part of the 5% each question gets, by the method of Holm: whoever asks twenty questions
+    finds one "different" by luck. The clearest difference has to pass a twentieth of it, the next a
+    nineteenth, and from the first that does not pass on, all get the same."""
+    found: dict[Hashable, float] = {}
+    left, share, stopped = len(chances), ALPHA, False
+    for key, chance in sorted(chances.items(), key=lambda pair: (pair[1], str(pair[0]))):
+        if not stopped:
+            share = ALPHA / left
+            stopped = chance >= share
+            left -= 1
+        found[key] = share
+    return found
+
+
+def _days_needed(a: Sample, b: Sample, diff: float, threshold: float, alpha: float) -> int | None:
     """Days of each side for the interval to leave zero out or to fit inside the threshold, if
     they keep varying like the ones so far. ``None``: too many to be worth saying."""
     target = abs(diff) if abs(diff) >= threshold else threshold - abs(diff)
+    spread = a.spread + b.spread
     for days in range(min(len(a.days), len(b.days)) + 1, MOST_DAYS + 1):
-        if _t975(2 * days - 2) * math.sqrt((a.spread + b.spread) / days) < target:
+        if t_point(2 * days - 2, alpha) * math.sqrt(spread / days) < target:
             return days
     return None
 
@@ -275,7 +366,11 @@ def _days_needed(a: _Sample, b: _Sample, diff: float, threshold: float) -> int |
 def compare_metric(
     metric: str, a_runs: Sequence[RunMetrics], b_runs: Sequence[RunMetrics]
 ) -> MetricComparison:
-    a, b = _sample(metric, a_runs), _sample(metric, b_runs)
+    """One metric alone, with the whole 5% for it."""
+    return judge(metric, sample(Runs(a_runs).points(metric)), sample(Runs(b_runs).points(metric)))
+
+
+def judge(metric: str, a: Sample, b: Sample, alpha: float = ALPHA) -> MetricComparison:
     value_a, value_b = a.value, b.value
     found = MetricComparison(
         metric, a.runs, b.runs, len(a.days), len(b.days), _rounded(value_a), _rounded(value_b)
@@ -283,11 +378,14 @@ def compare_metric(
     if value_a is None or value_b is None:
         return found
     diff = value_b - value_a
+    threshold = threshold_of(metric, value_a)
     if min(len(a.days), len(b.days)) < MIN_DAYS:
-        return replace(found, diff=_rounded(diff), outcome=Outcome.FEW_DATA)
-    margin = _margin(a, b)
+        return replace(
+            found, diff=_rounded(diff), threshold=_rounded(threshold), outcome=Outcome.FEW_DATA
+        )
+    error, freedom = _error(a, b)
+    margin = t_point(freedom, alpha) * error if error else 0.0
     low, high = diff - margin, diff + margin
-    threshold = ABSOLUTE_THRESHOLDS.get(metric, RELATIVE_THRESHOLD * abs(value_a))
     needed = None
     if -threshold < low and high < threshold:
         outcome = Outcome.SAME
@@ -296,7 +394,7 @@ def compare_metric(
         outcome = Outcome.B_BETTER if b_ahead else Outcome.A_BETTER
     else:
         outcome = Outcome.INCONCLUSIVE
-        needed = _days_needed(a, b, diff, threshold)
+        needed = _days_needed(a, b, diff, threshold, alpha)
     return replace(
         found,
         diff=_rounded(diff),
@@ -306,6 +404,18 @@ def compare_metric(
         outcome=outcome,
         days_needed=needed,
     )
+
+
+def judge_all(
+    pairs: Mapping[Hashable, tuple[str, Sample, Sample]],
+) -> dict[Hashable, MetricComparison]:
+    """Several questions at once, ``key: (metric, a, b)``, each with a wider margin for being one of
+    many. A metric measured on only one side is no question."""
+    asked = {
+        key: _chance(a, b) for key, (_, a, b) in pairs.items() if min(len(a.days), len(b.days))
+    }
+    shares = _shares(asked)
+    return {key: judge(m, a, b, shares.get(key, ALPHA)) for key, (m, a, b) in pairs.items()}
 
 
 def _rounded(value: float | None) -> float | None:
@@ -334,8 +444,8 @@ class Comparison:
 
     def summary(self, name_a: str = "A", name_b: str = "B") -> str:
         """The overall picture in one sentence."""
-        a_wins = [_lower(m.label) for m in self.metrics if m.outcome is Outcome.A_BETTER]
-        b_wins = [_lower(m.label) for m in self.metrics if m.outcome is Outcome.B_BETTER]
+        a_wins = [lowered(m.label) for m in self.metrics if m.outcome is Outcome.A_BETTER]
+        b_wins = [lowered(m.label) for m in self.metrics if m.outcome is Outcome.B_BETTER]
         if not self.measured:
             return tr("Os dois cenários não têm nenhuma métrica medida em comum.")
         if all(m.outcome is Outcome.FEW_DATA for m in self.measured):
@@ -369,7 +479,7 @@ class Comparison:
         return "; ".join(parts) + "."
 
 
-def _lower(label: str) -> str:
+def lowered(label: str) -> str:
     """``Jogos (São Paulo)`` becomes ``jogos (São Paulo)``; ``DNS do sistema`` stays."""
     if len(label) > 1 and label[1].islower():
         return label[0].lower() + label[1:]
@@ -382,75 +492,99 @@ def _join(items: list[str]) -> str:
     return ", ".join(items[:-1]) + tr(" e ") + items[-1]
 
 
-def _any(runs: Sequence[RunMetrics], name: str) -> bool:
-    return any(m.get(name) is not None for m in runs)
+def asked(a: Group, b: Group, metrics: Sequence[str]) -> tuple[str, ...]:
+    """The metrics to compare: the ones given, and those of the local network and the newer ones
+    when both sides have them."""
+    both = [n for n in (*LAN_METRICS, *RECENT_METRICS) if a.points(n) and b.points(n)]
+    lan = [n for n in both if n in LAN_METRICS]
+    recent = [n for n in both if n in RECENT_METRICS and n not in metrics]
+    return (*lan, *(m for m in metrics if m not in lan), *recent)
 
 
 def compare(
-    a_runs: Sequence[RunMetrics],
-    b_runs: Sequence[RunMetrics],
+    a_runs: Sequence[RunMetrics] | Group,
+    b_runs: Sequence[RunMetrics] | Group,
     metrics: Sequence[str] = DEFAULT_METRICS,
     *,
     name_a: str = "A",
     name_b: str = "B",
 ) -> Comparison:
-    both = [n for n in (*LAN_METRICS, *RECENT_METRICS) if _any(a_runs, n) and _any(b_runs, n)]
-    lan = [n for n in both if n in LAN_METRICS]
-    recent = [n for n in both if n in RECENT_METRICS and n not in metrics]
-    metrics = (*lan, *(m for m in metrics if m not in lan), *recent)
-    results = tuple(compare_metric(name, a_runs, b_runs) for name in metrics)
-    share_a = shares(m.local_time for m in a_runs)
-    share_b = shares(m.local_time for m in b_runs)
-    warning = None
+    a: Group = Runs(a_runs) if isinstance(a_runs, Sequence) else a_runs
+    b: Group = Runs(b_runs) if isinstance(b_runs, Sequence) else b_runs
+    names = asked(a, b, metrics)
+
+    def results(first: Group, second: Group) -> tuple[MetricComparison, ...]:
+        pairs: dict[Hashable, tuple[str, Sample, Sample]] = {
+            n: (n, sample(first.points(n)), sample(second.points(n))) for n in names
+        }
+        return tuple(judge_all(pairs).values())
+
+    warning = when_warning(a, b, name_a, name_b)
     by_period: dict[Period, tuple[MetricComparison, ...]] = {}
-    if a_runs and b_runs and distance(share_a, share_b) > PERIOD_GAP:
-        period_a, pct_a = dominant(share_a)
-        period_b, pct_b = dominant(share_b)
-        if period_a is period_b:
-            other = share_b[period_a]
-            when = tr(
-                "{pct_a} das medições de {a} foram de {period}, contra {pct_b} das de {b}"
-            ).format(
-                pct_a=textfmt.pct(100 * pct_a, 0),
-                a=name_a,
-                period=tr(PERIOD_LABELS[period_a]),
-                pct_b=textfmt.pct(100 * other, 0),
-                b=name_b,
-            )
-        else:
-            when = tr(
-                "{a} foi medido mais de {period_a} ({pct_a}) e {b} mais de {period_b} ({pct_b})"
-            ).format(
-                a=name_a,
-                period_a=tr(PERIOD_LABELS[period_a]),
-                pct_a=textfmt.pct(100 * pct_a, 0),
-                b=name_b,
-                period_b=tr(PERIOD_LABELS[period_b]),
-                pct_b=textfmt.pct(100 * pct_b, 0),
-            )
-        warning = tr(
-            "{when}: a hora do dia pode explicar parte da diferença. Compare também período "
-            "por período."
-        ).format(when=when)
+    if warning is not None:
         for period in Period:
-            in_a = [m for m in a_runs if period_of(m.local_time) is period]
-            in_b = [m for m in b_runs if period_of(m.local_time) is period]
-            if in_a and in_b:
-                by_period[period] = tuple(compare_metric(n, in_a, in_b) for n in metrics)
-    versions_a = {m.method_version for m in a_runs}
-    versions_b = {m.method_version for m in b_runs}
+            in_a, in_b = a.during(period), b.during(period)
+            if in_a.times and in_b.times:
+                by_period[period] = results(in_a, in_b)
+    return Comparison(
+        metrics=results(a, b),
+        n_a=len(a.times),
+        n_b=len(b.times),
+        days_a=len({t.date() for t in a.times}),
+        days_b=len({t.date() for t in b.times}),
+        period_warning=warning,
+        method_warning=method_warning([a, b]),
+        by_period=by_period,
+    )
+
+
+def when_warning(a: Group, b: Group, name_a: str, name_b: str) -> str | None:
+    """Whether they were measured at different times of the day."""
+    share_a, share_b = shares(a.times), shares(b.times)
+    if not a.times or not b.times or distance(share_a, share_b) <= PERIOD_GAP:
+        return None
+    period_a, pct_a = dominant(share_a)
+    period_b, pct_b = dominant(share_b)
+    if period_a is period_b:
+        when = tr(
+            "{pct_a} das medições de {a} foram de {period}, contra {pct_b} das de {b}"
+        ).format(
+            pct_a=textfmt.pct(100 * pct_a, 0),
+            a=name_a,
+            period=tr(PERIOD_LABELS[period_a]),
+            pct_b=textfmt.pct(100 * share_b[period_a], 0),
+            b=name_b,
+        )
+    else:
+        when = tr(
+            "{a} foi medido mais de {period_a} ({pct_a}) e {b} mais de {period_b} ({pct_b})"
+        ).format(
+            a=name_a,
+            period_a=tr(PERIOD_LABELS[period_a]),
+            pct_a=textfmt.pct(100 * pct_a, 0),
+            b=name_b,
+            period_b=tr(PERIOD_LABELS[period_b]),
+            pct_b=textfmt.pct(100 * pct_b, 0),
+        )
+    return tr(
+        "{when}: a hora do dia pode explicar parte da diferença. Compare também período por "
+        "período."
+    ).format(when=when)
+
+
+def method_warning(groups: Sequence[Group]) -> str | None:
+    """Whether they were measured in different ways."""
+    versions = {v for g in groups for v in g.versions}
+    providers = {p for g in groups for p in g.providers}
     different = []
-    if len(versions_a | versions_b) > 1:
+    if len(versions) > 1:
         different.append(
             tr(
                 "Há medições feitas com formas de medir diferentes (versões {versions} da "
                 "metodologia). As da ferramenta antiga (versão 0) usavam a média do ping e o "
                 "speedtest-cli."
-            ).format(versions=", ".join(str(v) for v in sorted(versions_a | versions_b)))
+            ).format(versions=", ".join(str(v) for v in sorted(versions)))
         )
-    providers = {
-        m.speed_provider for m in (*a_runs, *b_runs) if m.speed_provider and not m.approximate
-    }
     if len(providers) > 1:
         different.append(
             tr(
@@ -458,13 +592,4 @@ def compare(
                 "próprios. Para comparar velocidades, use o mesmo teste nos dois lados."
             ).format(names=", ".join(sorted(PROVIDER_NAMES.get(p, p) for p in providers)))
         )
-    return Comparison(
-        metrics=results,
-        n_a=len(a_runs),
-        n_b=len(b_runs),
-        days_a=len({m.local_time.date() for m in a_runs}),
-        days_b=len({m.local_time.date() for m in b_runs}),
-        period_warning=warning,
-        method_warning=" ".join(different) or None,
-        by_period=by_period,
-    )
+    return " ".join(different) or None

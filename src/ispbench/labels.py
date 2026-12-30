@@ -3,7 +3,7 @@ scenario. Shared by the command line, the reports and the app."""
 
 from __future__ import annotations
 
-from ispbench.domain import AccessTech, Medium, Scenario, WifiStandard
+from ispbench.domain import AccessTech, Medium, Profile, Scenario, WifiStandard
 from ispbench.i18n import N_, language, tr
 
 MEDIUM_LABELS = {
@@ -29,6 +29,15 @@ ACCESS_LABELS = {
     AccessTech.SATELLITE: N_("Satélite"),
     AccessTech.RADIO: N_("Rádio"),
     AccessTech.OTHER: N_("Outra"),
+}
+
+PROFILE_LABELS = {
+    Profile.QUICK: N_("Rápido"),
+    Profile.STANDARD: N_("Padrão"),
+    Profile.STABILITY: N_("Estabilidade"),
+    Profile.LEGACY: N_("Ferramenta antiga"),
+    Profile.LAN: N_("Rede local"),
+    Profile.SWEEP: N_("Varredura"),
 }
 
 
@@ -69,4 +78,11 @@ def medium_text(
     return f"{text} {band}" if band else text
 
 
-__all__ = ["ACCESS_LABELS", "MEDIUM_LABELS", "STANDARD_LABELS", "describe", "medium_text"]
+__all__ = [
+    "ACCESS_LABELS",
+    "MEDIUM_LABELS",
+    "PROFILE_LABELS",
+    "STANDARD_LABELS",
+    "describe",
+    "medium_text",
+]

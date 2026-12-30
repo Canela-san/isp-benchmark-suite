@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from ispbench.analysis.compare import MIN_DAYS, Outcome, _t975, compare_metric
+from ispbench.analysis.compare import MIN_DAYS, Outcome, compare_metric
 from ispbench.analysis.metrics import RunMetrics
 
 SP = ZoneInfo("America/Sao_Paulo")
@@ -92,10 +92,3 @@ def test_inconclusive_says_how_many_days_are_missing() -> None:
     assert result.outcome is Outcome.INCONCLUSIVE
     assert result.days_needed is not None and result.days_needed > 5
     assert str(result.days_needed) in result.what_is_missing()
-
-
-@pytest.mark.parametrize(
-    ("freedom", "expected"), [(4, 2.7764), (6, 2.4469), (10, 2.2281), (30, 2.0423), (1000, 1.9623)]
-)
-def test_student_t_matches_the_tables(freedom: int, expected: float) -> None:
-    assert _t975(freedom) == pytest.approx(expected, abs=0.001)

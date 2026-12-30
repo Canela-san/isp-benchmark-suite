@@ -68,6 +68,8 @@ class Scenario:
     tags: tuple[str, ...] = ()
     origin: Origin = Origin.LOCAL
     archived: bool = False
+    starred: bool = False
+    """Among the first of every list."""
     created_at: str
     updated_at: str
 
@@ -204,6 +206,9 @@ class Run:
     """The floor plan the spot is on: drawn again, or moved to another home, it is no longer it."""
     ignored: bool = False
     """Kept and shown, but out of every average, verdict and comparison."""
+    tags: tuple[str, ...] = ()
+    """The person's own words to find it by: ``chuva``, ``técnico em casa``."""
+    starred: bool = False
     flags: tuple[str, ...] = ()
     context: Mapping[str, Any] = field(default_factory=dict)
     """The rest of what was read. From the database, it is only read when someone looks."""
@@ -403,3 +408,18 @@ class Milestone:
     def __post_init__(self) -> None:
         if not self.title.strip():
             raise ValueError("a milestone needs a title")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Arranged:
+    """A panel or a filter the person gave a name (``ispbench.explore`` reads ``data``)."""
+
+    id: str
+    name: str
+    data: Mapping[str, Any]
+    created_at: str
+    updated_at: str
+
+    def __post_init__(self) -> None:
+        if not self.name.strip():
+            raise ValueError("it needs a name")

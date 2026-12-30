@@ -25,6 +25,7 @@ from ispbench.domain import Scenario
 from ispbench.gui.context import AppContext
 from ispbench.gui.main_window import MainWindow
 from ispbench.gui.pages.scenario_editor import ScenarioEditor
+from tests.gui.conftest import settle
 
 pytestmark = pytest.mark.gui
 
@@ -63,6 +64,8 @@ def test_every_control_has_a_name(
     problems: list[str] = []
     for key in ("home", "outages", "scenarios", "history", "compare", "settings"):
         window.show_screen(key)
+        if key == "compare":
+            settle(window).adjust(1)
         problems += [f"{key}: {p}" for p in unnamed(window.screens[key])]
     run = ctx.db.runs.select(limit=1)[0]
     for mode in ("result", "diagnosis", "detail"):

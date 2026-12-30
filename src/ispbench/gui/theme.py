@@ -389,6 +389,63 @@ def stylesheet(t: Tokens) -> str:
     QToolButton[role="segment"]:hover {{ color: {t.text}; background: {t.surface}; }}
     QToolButton[role="segment"]:focus {{ border-color: {t.text}; }}
     QToolButton[role="segment"]:checked {{ background: {t.accent}; color: {t.accent_text}; }}
+    QFrame[role="toast"] {{
+        background: {t.sidebar}; border: 1px solid {t.sidebar_muted}; border-radius: 12px;
+    }}
+    QFrame[role="toast"] QLabel {{ color: {t.sidebar_text}; }}
+    QPushButton[kind="toast"] {{
+        background: transparent; color: {t.accent}; border: 2px solid transparent;
+        padding: 4px 10px;
+    }}
+    QPushButton[kind="toast"]:hover {{ background: {t.sidebar_hover}; }}
+    QPushButton[kind="toast"]:focus {{ border-color: {t.accent}; }}
+    QFrame[role="cardTarget"] {{
+        background: {t.accent_soft}; border: 2px solid {t.accent}; border-radius: {RADIUS_PX}px;
+    }}
+    QPushButton[kind="title"] {{
+        background: transparent; border: 2px solid transparent; border-radius: 12px;
+        padding: 2px 36px 2px 8px; margin-left: -10px; text-align: left;
+        font-size: {s["h2"]}px; font-weight: 700; letter-spacing: -0.4px;
+    }}
+    QPushButton[kind="title"]:hover {{ background: {t.surface_alt}; }}
+    QPushButton[kind="title"]:focus {{ border-color: {t.text}; }}
+    QFrame[role="chip"] {{
+        background: {t.surface}; border: 1px solid {t.border}; border-radius: 15px;
+    }}
+    QFrame[role="chip"]:hover {{ border-color: {t.outline}; }}
+    QToolButton[role="chipName"], QToolButton[role="chipCross"] {{
+        background: transparent; border: 2px solid transparent; border-radius: 13px;
+    }}
+    QToolButton[role="chipName"] {{ padding: 4px 6px; font-weight: 600; }}
+    QToolButton[role="chipName"][faded="true"] {{ color: {t.text_muted}; font-weight: 500; }}
+    QToolButton[role="chipCross"] {{ padding: 4px; }}
+    QToolButton[role="chipCross"]:hover {{ background: {t.surface_alt}; }}
+    QToolButton[role="chipName"]:focus, QToolButton[role="chipCross"]:focus {{
+        border-color: {t.text};
+    }}
+    QToolButton[role="chipAdd"] {{
+        background: transparent; border: 1px dashed {t.outline}; border-radius: 15px;
+        padding: 6px 12px; font-weight: 600; color: {t.text_muted};
+    }}
+    QToolButton[role="chipAdd"]:hover {{ color: {t.text}; border-color: {t.text_muted}; }}
+    QToolButton[role="chipAdd"]:focus {{ border: 2px solid {t.text}; padding: 5px 11px; }}
+    QFrame[role="popup"] {{
+        background: {t.surface}; border: 1px solid {t.outline}; border-radius: 0;
+    }}
+    QListWidget[role="choices"] {{ border: none; border-radius: 0; background: {t.surface}; }}
+    QListWidget[role="choices"]::item {{ padding: 5px 8px; border-radius: 7px; }}
+    QListWidget[role="choices"]::item:hover, QListWidget[role="choices"]::item:selected {{
+        background: {t.selection}; color: {t.text};
+    }}
+    QListWidget[role="choices"]::item:disabled {{ background: transparent; }}
+    QListWidget[role="choices"]::indicator {{
+        width: 14px; height: 14px; border-radius: 5px;
+        border: 2px solid {t.text_muted}; background: {t.surface};
+    }}
+    QListWidget[role="choices"]::indicator:checked {{
+        border-color: {t.accent}; background: {t.accent}; image: url("{CHECK_ICON}");
+    }}
+    QFrame[role="drawer"] {{ background: {t.surface}; border-left: 1px solid {t.border}; }}
     QToolButton[role="dots"] {{
         background: transparent; border: 2px solid transparent; border-radius: 9px; padding: 3px;
     }}

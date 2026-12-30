@@ -15,10 +15,11 @@ from ispbench import events
 from ispbench.domain import Scenario
 from ispbench.gui import dialogs
 from ispbench.gui import events as events_ui
-from ispbench.gui.charts import DotStrip, LineChart
+from ispbench.gui.charts import LineChart
 from ispbench.gui.context import AppContext
 from ispbench.gui.events import EventDialog, EventsDialog
 from ispbench.gui.main_window import MainWindow
+from tests.gui.conftest import settle
 
 pytestmark = pytest.mark.gui
 
@@ -78,18 +79,21 @@ def test_before_and_after(
 ) -> None:
     page = window.compare
     window.show_screen("compare")
-    page.by.setCurrentIndex(page.by.findData("event"))
+    page.open_ready("event")
+    settle(window)
     assert "Nenhum evento anotado ainda" in words(page)
     runs = ctx.db.runs.select(scenario_id=two_scenarios[0].id)
     middle = datetime.fromisoformat(runs[len(runs) // 2].started_at)
     event = events.write(ctx.db, "Troquei o roteador", middle + timedelta(seconds=1))
     window._compare_event(event.id)
-    assert "Antes de " in words(page) and "Depois de " in words(page)
-    assert page.findChildren(DotStrip)
+    settle(window)
+    assert page.answer is not None
+    assert [s.name for s in page.answer.sides] == ["Antes", "Depois"]
+    assert "Falta um dos lados" not in words(page)
     late = events.write(ctx.db, "Agora há pouco", datetime.now(UTC))
     window._compare_event(late.id)
+    settle(window)
     assert "Falta um dos lados" in words(page)
-    assert not page.findChildren(DotStrip)
 
 
 def test_from_what_the_app_noticed(window: MainWindow, ctx: AppContext) -> None:

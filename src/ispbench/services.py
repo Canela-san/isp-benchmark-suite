@@ -92,18 +92,27 @@ def _best_known(kind: ConnectionKind, every: Sequence[ConnectionKind]) -> Connec
     return full[0] if len(full) == 1 else kind
 
 
+def kinds_of(runs: Sequence[Run]) -> list[ConnectionKind | None]:
+    """The connection of each run, oldest first. One that does not know it, like a run made with
+    the network down, takes the one before it."""
+    kinds = [connection_of(run) for run in runs]
+    every = [k for k in dict.fromkeys(kinds) if k is not None]
+    best = {k: _best_known(k, every) for k in every}
+    last: ConnectionKind | None = next((best[k] for k in kinds if k is not None), None)
+    found = []
+    for kind in kinds:
+        last = best[kind] if kind is not None else last
+        found.append(last)
+    return found
+
+
 def connections(items: Sequence[Measured]) -> list[Connection]:
     """The runs (newest first) of each connection apart: the average of the cable with the Wi-Fi
-    is the speed of nothing. A run that does not know its connection, like one made with the
-    network down, goes with the one before it."""
-    kinds = [connection_of(m.run) for m in items]
-    every = [k for k in dict.fromkeys(kinds) if k is not None]
+    is the speed of nothing."""
     groups: dict[ConnectionKind | None, list[Measured]] = defaultdict(list)
-    last: ConnectionKind | None = next((k for k in reversed(kinds) if k is not None), None)
-    for item, kind in zip(reversed(items), reversed(kinds), strict=True):
-        if kind is not None:
-            last = _best_known(kind, every)
-        groups[last].append(item)
+    oldest_first = items[::-1]
+    for item, kind in zip(oldest_first, kinds_of([m.run for m in oldest_first]), strict=True):
+        groups[kind].append(item)
     ordered = sorted(groups.items(), key=lambda pair: pair[0].order if pair[0] else (9, 0, 0.0))
     return [
         Connection(

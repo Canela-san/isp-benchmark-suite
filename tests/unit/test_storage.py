@@ -32,11 +32,12 @@ def _tables(conn: sqlite3.Connection) -> set[str]:
 
 
 def test_new_database_has_the_whole_schema(db: Database) -> None:
-    assert db.schema_version == migrations_module.latest_version() == 5
+    assert db.schema_version == migrations_module.latest_version() == 6
     assert {
         "scenario", "campaign", "campaign_skip", "run", "run_private", "target", "latency_series",
         "latency_sample", "throughput_test", "throughput_sample", "route_trace", "route_hop",
         "run_event", "computer", "run_summary", "watch_span", "outage", "milestone",
+        "board", "saved_filter",
     } <= _tables(db.conn)  # fmt: skip
     assert db.migration.from_version == 0
     assert db.migration.backup is None
@@ -93,7 +94,7 @@ def test_existing_database_is_backed_up_before_migrating(
         copy.close()
 
 
-@pytest.mark.parametrize("version", [1, 2, 3], ids=["0.2", "0.3", "0.4"])
+@pytest.mark.parametrize("version", [1, 2, 3, 4, 5], ids=["0.2", "0.3", "0.4", "0.5", "0.6"])
 def test_the_measurements_of_older_versions_stay(tmp_path: Path, version: int) -> None:
     path = tmp_path / "x.db"
     scenario = make_scenario()

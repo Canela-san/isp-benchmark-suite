@@ -22,8 +22,8 @@ from ispbench import __version__
 from ispbench.domain import Profile
 from ispbench.gui import dialogs, icons
 from ispbench.gui.context import AppContext
+from ispbench.gui.pages.analysis import AnalysisPage
 from ispbench.gui.pages.campaigns import CampaignsPage
-from ispbench.gui.pages.compare import ComparePage
 from ispbench.gui.pages.history import HistoryPage
 from ispbench.gui.pages.home import HomePage
 from ispbench.gui.pages.home_map import MapPage
@@ -35,6 +35,7 @@ from ispbench.gui.pages.scenarios import ScenariosPage, edit_scenario
 from ispbench.gui.pages.settings import SettingsPage
 from ispbench.gui.pages.tools import ToolsPage
 from ispbench.gui.pages.wizard import Wizard
+from ispbench.gui.toast import Toast
 from ispbench.gui.widgets import NameCombo, label, row
 from ispbench.i18n import N_, tr
 
@@ -45,7 +46,7 @@ NAV = (
     ("outages", "unplug", N_("Quedas")),
     ("scenarios", "layers", N_("Cenários")),
     ("history", "rotate-ccw-clock", N_("Histórico")),
-    ("compare", "git-compare-arrows", N_("Comparar")),
+    ("compare", "chart-column", N_("Análise")),
     ("lan", "router", N_("Rede local")),
     ("tools", "wrench", N_("Ferramentas")),
 )
@@ -71,6 +72,8 @@ class MainWindow(QMainWindow):
         self.measuring.done.connect(self._measured)
         self.measuring.failed.connect(self._measure_failed)
         ctx.measuring = lambda: self.measuring.running or self.lan.running or self.map.running
+        self.toast = Toast(self)
+        ctx.said.connect(self.toast.say)
         self.ready: tuple[str, str] | None = None
         self.shell = self._build_shell()
         self.top.addWidget(self.shell)
@@ -135,7 +138,9 @@ class MainWindow(QMainWindow):
         self.history = HistoryPage(self.ctx)
         self.history.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
         self.history.compare_event.connect(self._compare_event)
-        self.compare = ComparePage(self.ctx)
+        self.compare = AnalysisPage(self.ctx)
+        self.compare.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
+        self.compare.show_runs.connect(self._show_runs)
         self.lan = LanPage(self.ctx)
         self.lan.compare_requested.connect(self._compare_pair)
         self.lan.over.connect(self.measurement_over.emit)
@@ -305,7 +310,9 @@ class MainWindow(QMainWindow):
     def open_run(self, run_id: str, mode: str = "detail") -> None:
         current = self.pages.currentWidget()
         origin = next((k for k, w in self.screens.items() if w is current), "home")
-        self._run_origin = origin if origin in ("home", "map", "history", "campaigns") else "home"
+        self._run_origin = (
+            origin if origin in ("home", "map", "history", "campaigns", "compare") else "home"
+        )
         if self.ready is not None and self.ready[0] == run_id:
             self.ready = None
         if self.run_page.show_run(run_id, mode):
@@ -318,6 +325,10 @@ class MainWindow(QMainWindow):
     def _compare_rooms(self, scenario_id: str, first: str, second: str) -> None:
         self.show_screen("compare")
         self.compare.choose_rooms(scenario_id, first, second)
+
+    def _show_runs(self, run_ids: list[str], what: str) -> None:
+        self.show_screen("history")
+        self.history.show_only(run_ids, what)
 
     def _compare_dns(self) -> None:
         self.show_screen("tools")
@@ -439,6 +450,7 @@ class MainWindow(QMainWindow):
         self.lan.shut_down()
         self.map.shut_down()
         self.tools.shut_down()
+        self.compare.shut_down()
 
     # --- opening and closing --------------------------------------------------------------------
 
