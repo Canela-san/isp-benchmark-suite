@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import statistics
 from collections.abc import Sequence
+from math import hypot, sqrt
+from statistics import median
 
 from ispbench import textfmt
-from ispbench.analysis.compare import lowered
+from ispbench.analysis.compare import MIN_DAYS, lowered
 from ispbench.analysis.stability import word
 from ispbench.analysis.verdicts import builtin_thresholds
 from ispbench.explore import data, fields, metrics
@@ -17,6 +19,10 @@ from ispbench.explore.board import (
 from ispbench.i18n import tr, trn
 
 FEW = 3
+LEAST_GROUPS = 4
+"""Fewer rooms, or fewer ISPs, than this in the same order happens by chance."""
+SURE = 1.3
+"""How much wider the margin of a difference is when four numbers are compared at once."""
 """Under this many runs, a point of a line or a square is drawn faded."""
 MOST_NAMED = 3
 """With more sides than this, a sentence that names each one is longer than the chart."""
@@ -148,13 +154,23 @@ def _steadiest(found: data.Steady) -> str:
     worst = min(groups, key=lambda g: g.score)
     if best.score - worst.score < 5:
         return tr("Todos são parecidos: {word}.").format(word=lowered(names[best.name]))
+    margins = [(g.high - g.low) / 2 for g in (best, worst)
+               if g.high is not None and g.low is not None]  # fmt: skip
+    few = min(best.days, worst.days) < MIN_DAYS
+    if not few and best.score - worst.score < SURE * hypot(*margins):
+        return tr("{name} tem a maior nota, mas a diferença cabe na margem de erro.").format(
+            name=best.name
+        )
     text = tr("{name} é o mais estável").format(name=best.name)
     why = spoiled(worst)
-    if worst.score >= 75 or not why:
-        return tr("{text}; {name} é o que mais varia.").format(text=text, name=worst.name)
-    return tr("{text}; {name} é o que mais varia ({why}).").format(
-        text=text, name=worst.name, why=why
+    text = (
+        tr("{text}; {name} é o que mais varia.").format(text=text, name=worst.name)
+        if worst.score >= 75 or not why
+        else tr("{text}; {name} é o que mais varia ({why}).").format(
+            text=text, name=worst.name, why=why
+        )
     )
+    return f"{text} {tr('São poucos dias: ainda pode mudar.')}" if few else text
 
 
 def _ranks(values: Sequence[float]) -> list[float]:
@@ -171,10 +187,10 @@ def _ranks(values: Sequence[float]) -> list[float]:
     return ranks
 
 
-def moves_together(pairs: Sequence[tuple[float, float]]) -> float | None:
+def moves_together(pairs: Sequence[tuple[float, float]], least: int = 10) -> float | None:
     """Spearman's correlation: whether one goes up when the other does, in a straight line or not.
     ``None`` with too few pairs, or when one of them never changes."""
-    if len(pairs) < 10:
+    if len(pairs) < least:
         return None
     a, b = _ranks([x for x, _ in pairs]), _ranks([y for _, y in pairs])
     try:
@@ -190,12 +206,22 @@ def _together(cloud: data.Cloud) -> str:
         for _, _, dots in cloud.groups
         if (r := moves_together([(x, y) for x, y, _ in dots])) is not None
     ]
-    if not found:
-        return ""
-    r = sum(v * n for v, n in found) / sum(n for _, n in found)
     x, y = cloud.name_x, lowered(cloud.name_y)
-    if abs(r) < 0.3:
-        return tr("{x} e {y} não parecem andar juntos.").format(x=x, y=y)
+    n = sum(count for _, count in found)
+    r = sum(v * count for v, count in found) / n if n else 0.0
+    if abs(r) < max(0.3, 2 / sqrt(n) if n else 1.0):
+        # In one room the signal hardly changes; from one room to the next, it does.
+        among = moves_together(
+            [(median(a for a, _, _ in dots), median(b for _, b, _ in dots))
+             for _, _, dots in cloud.groups if dots], LEAST_GROUPS,
+        )  # fmt: skip
+        if among is not None and among >= 0.8:
+            return tr("{x} e {y} sobem juntos de uma linha para a outra.").format(x=x, y=y)
+        if among is not None and among <= -0.8:
+            return tr("De uma linha para a outra, {y} cai quando {x} sobe.").format(
+                x=lowered(x), y=y
+            )
+        return tr("{x} e {y} não parecem andar juntos.").format(x=x, y=y) if n else ""
     if r > 0:
         text = (
             tr("{x} e {y} costumam subir juntos.")

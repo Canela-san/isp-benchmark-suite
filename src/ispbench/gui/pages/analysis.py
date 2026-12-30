@@ -95,8 +95,8 @@ ONLY_ONE = {
     "isp": N_("Todas as medições são da mesma operadora. Para comparar com outra, crie um segundo "
               "cenário para ela e meça nele."),
     "source": N_(
-        "Para comparar cabo e Wi-Fi, meça pelos dois no mesmo cenário: cada conexão vira uma linha. "
-        "Para comparar operadoras ou casas, crie um segundo cenário."
+        "Para comparar cabo e Wi-Fi, meça pelos dois no mesmo cenário: cada conexão vira uma "
+        "linha. Para comparar operadoras ou casas, crie um segundo cenário."
     ),
 }  # fmt: skip
 TAB_ICONS = {

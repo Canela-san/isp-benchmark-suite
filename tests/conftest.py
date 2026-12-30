@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from ispbench import example
 from ispbench.storage import Database
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -28,3 +29,9 @@ def db(tmp_path: Path) -> Iterator[Database]:
 @pytest.fixture
 def legacy_files() -> list[Path]:
     return sorted(LEGACY.glob("Dataset_*.jsonl"))
+
+
+@pytest.fixture(scope="session")
+def example_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Six weeks of two made-up ISPs, by cable and Wi-Fi in four rooms, made once."""
+    return example.create(tmp_path_factory.mktemp("example") / "example.db", per_day=6)

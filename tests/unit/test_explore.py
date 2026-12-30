@@ -19,7 +19,19 @@ from ispbench.domain import Medium, Milestone, RunStatus
 from ispbench.domain import flags as run_flags
 from ispbench.domain.clock import format_utc
 from ispbench.environment import connection_of
-from ispbench.explore import Board, Chart, Filter, Side, Table, View, fields, load, metrics
+from ispbench.explore import (
+    Board,
+    Chart,
+    Filter,
+    Side,
+    Table,
+    View,
+    data,
+    fields,
+    findings,
+    load,
+    metrics,
+)
 from ispbench.explore.answer import answer
 from ispbench.explore.board import REPEATED, loads
 from ispbench.explore.even import even
@@ -520,3 +532,52 @@ def test_a_year_of_runs_answers_quickly() -> None:
 
 def test_plain_text() -> None:
     assert plain("Água Quente") == "agua quente"
+
+
+# --- what is said -------------------------------------------------------------------------------
+
+
+def _cloud(*rooms: tuple[float, float, int]) -> data.Cloud:
+    """``(signal, download, runs)`` of each room, with nothing in common inside one."""
+    rng = random.Random(8)  # noqa: S311 - statistics
+    groups = [
+        (f"Cômodo {i}", i, [(signal + rng.gauss(0, 1), speed + rng.gauss(0, 5), n)
+                            for n in range(runs)])
+        for i, (signal, speed, runs) in enumerate(rooms)
+    ]  # fmt: skip
+    return data.Cloud(groups=groups, name_x="Sinal do Wi-Fi", name_y="Download", unit_x="dBm",
+                      unit_y="Mbps")  # fmt: skip
+
+
+def test_the_signal_of_each_room_explains_its_speed() -> None:
+    """Inside a room the signal hardly changes: looking only there would hide it, or say the
+    opposite."""
+    rooms = [(-45.0, 500.0, 12), (-55.0, 450.0, 3), (-66.0, 300.0, 12), (-75.0, 160.0, 2)]
+    text = findings._together(_cloud(*rooms))
+    assert text == "Sinal do Wi-Fi e download sobem juntos de uma linha para a outra."
+    assert "não parecem" in findings._together(_cloud(*rooms[:3]))  # three may be chance
+    backwards = [(x, 600 - y, n) for x, y, n in rooms]
+    assert findings._together(_cloud(*backwards)) == (
+        "De uma linha para a outra, download cai quando sinal do Wi-Fi sobe."
+    )
+    assert findings._together(_cloud((-60.0, 300.0, 3))) == ""
+
+
+def _steady(*groups: tuple[str, float, float, int]) -> data.Steady:
+    """``(name, score, margin, days)`` of each."""
+    return data.Steady([], [
+        data.Steady.Group(name, i, score, score - margin, score + margin, 20, days, 0, [])
+        for i, (name, score, margin, days) in enumerate(groups)
+    ])  # fmt: skip
+
+
+def test_who_is_steadier_is_only_said_when_it_is_known() -> None:
+    sure = findings._steadiest(_steady(("Sala", 95, 2, 9), ("Quarto", 70, 3, 9)))
+    assert sure == "Sala é o mais estável; Quarto é o que mais varia."
+    unsure = findings._steadiest(_steady(("Sala", 85, 9, 9), ("Quarto", 78, 9, 9)))
+    assert unsure == "Sala tem a maior nota, mas a diferença cabe na margem de erro."
+    early = findings._steadiest(_steady(("Sala", 95, 2, 2), ("Quarto", 70, 3, 9)))
+    assert early.endswith("São poucos dias: ainda pode mudar.")
+    assert findings._steadiest(_steady(("Sala", 95, 2, 9), ("Quarto", 93, 2, 9))) == (
+        "Todos são parecidos: muito estável."
+    )

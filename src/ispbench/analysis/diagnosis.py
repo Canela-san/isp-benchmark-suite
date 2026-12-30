@@ -23,10 +23,11 @@ from ispbench.domain import Medium, ResultStatus, RunBundle, RunStatus
 from ispbench.domain import flags as run_flags
 from ispbench.i18n import N_, tr
 
-VERSION = 4
+VERSION = 5
 """2: a run whose speed test failed is no longer called good. 3: a dead internet behind a router
 that answers is told apart from a computer without a network. 4: a DNS that is slow only for sites
-few people open, or leaves them without an answer, is found too."""
+few people open, or leaves them without an answer, is found too. 5: a cable whose port is slower
+than it has been there."""
 
 WIFI_WEAK_DBM = -70.0
 CROWDED_PCT = 50.0

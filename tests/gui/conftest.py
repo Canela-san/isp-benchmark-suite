@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
 from ispbench import config as config_module
-from ispbench import example, i18n, paths
+from ispbench import i18n, paths
 from ispbench.detect import Provider
 from ispbench.domain import Medium, Profile, RunBundle, Scenario
 from ispbench.domain.clock import format_utc
@@ -129,12 +129,6 @@ def two_scenarios(
         source.conn.backup(ctx.db.conn)
     ctx.set_active(cable.id)
     return cable, wifi
-
-
-@pytest.fixture(scope="session")
-def example_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Six weeks of two made-up ISPs, by cable and Wi-Fi in four rooms, made once."""
-    return example.create(tmp_path_factory.mktemp("example") / "example.db", per_day=6)
 
 
 @pytest.fixture

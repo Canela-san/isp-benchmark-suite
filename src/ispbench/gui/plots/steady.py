@@ -127,7 +127,9 @@ class SteadyPlot(Plot):
                   color=look.t.text)  # fmt: skip
         text = textfmt.runs(group.runs)
         if group.unsteady:
-            text = tr("{runs}, {n} com problema").format(runs=text, n=group.unsteady)
+            text = trn("{runs}, {n} ruim", "{runs}, {n} ruins", group.unsteady).format(
+                runs=text, n=group.unsteady
+            )
         look.text(QRectF(x + 18, y + 19, width - 18, 15), text)
 
     def _score(self, look: Look, group: Steady.Group, index: int, rect: QRectF) -> None:

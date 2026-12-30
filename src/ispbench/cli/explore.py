@@ -155,7 +155,7 @@ def analyze(
         list[str] | None, typer.Option("--metric", "-m", help="Que número olhar, ex.: latência.")
     ] = None,
     chart: Annotated[
-        list[str] | None, typer.Option("--chart", help="Que gráfico, ex.: 'curva do dia'.")
+        list[str] | None, typer.Option("--chart", help="Que gráfico, ex.: 'ao longo do dia'.")
     ] = None,
     even: Annotated[
         bool | None,
