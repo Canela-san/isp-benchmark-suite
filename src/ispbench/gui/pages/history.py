@@ -259,6 +259,8 @@ class _Table(QTableView):
         if not self.chosen:
             wanted = [c for c in wanted if c not in self.empty]
         shown = [PICK, *wanted]
+        for column in shown:  # a hidden one says that its title needs no room
+            self.setColumnHidden(column, False)
         needed = {
             c: NAME_WIDTH
             if c in (SCENARIO, COMPUTER)

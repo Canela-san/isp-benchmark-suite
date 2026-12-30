@@ -170,6 +170,19 @@ def test_the_columns_are_the_persons(
     assert history.table.order() == usual and ctx.config.history_columns == ()
 
 
+def test_the_same_width_shows_the_same_columns(window: MainWindow, history: HistoryPage) -> None:
+    """Whatever was on the screen before: a column must not come and go each time it is filled."""
+    seen = set()
+    for width in range(1300, 970, -6):
+        window.resize(width, 760)
+        QApplication.processEvents()
+        first = history.table.order()
+        history.table.fit_columns()
+        assert history.table.order() == first, width
+        seen.add(first)
+    assert len(seen) > 2  # it did hide some on the way
+
+
 def test_every_column_has_something_to_say(six_weeks: AppContext, window: MainWindow) -> None:
     window.show_screen("history")
     history = window.history

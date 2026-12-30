@@ -58,6 +58,7 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ### Corrigido
 
+- Em algumas larguras de janela, uma coluna do Histórico aparecia e sumia a cada atualização.
 - Excluir, pausar ou mudar uma campanha enquanto ela media interrompia a medição, e o que já tinha sido medido se perdia. Agora a medição vai até o fim e fica no cenário.
 - A tela Mapa registrava um erro interno ao mudar de tamanho depois de mostrar o convite para desenhar a planta.
 - Ao criar uma campanha, "Usa cerca de 3 GB por dia" parecia espaço em disco. Agora o app diz que é tráfego de internet e que nada disso fica no computador.
