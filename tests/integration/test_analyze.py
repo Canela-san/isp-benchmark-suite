@@ -55,7 +55,13 @@ def test_only_what_was_asked_for(example_path: Path) -> None:
     assert 0 < some["runs"]["shown"] < everything["runs"]["shown"]
     cable = asked(example_path, "free", "--connection", "cabo")
     assert all("Wi-Fi" not in s["name"] for s in cable["sides"])
-    night = asked(example_path, "--side", "Noite: hora=20,23", "--side", "Manhã: hora=8,11")
+    night = asked(
+        example_path,
+        "--side",
+        "Noite: período do dia=noite",
+        "--side",
+        "Manhã: período do dia=manhã",
+    )
     assert [s["name"] for s in night["sides"]] == ["Noite", "Manhã"]
 
 

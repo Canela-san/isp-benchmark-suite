@@ -195,6 +195,7 @@ def test_filters_typed_by_people(home: Table) -> None:
     assert parse("Latência<=30,5", home) == Filter("metric:latency_ms", (), None, 30.5)
     assert parse("período=last:30", home) == Filter(WHEN, ("last:30",))
     assert parse("texto=chuva", home) == Filter(TEXT, ("chuva",))
+    assert parse("dia da semana != seg", home) == Filter("weekday", ("0",), exclude=True)
     for wrong, says in (("Sala", "não é um filtro"), ("cor=azul", "Não conheço"),
                         ("cômodo=Varanda", "Cozinha"), ("download>=x", "número")):  # fmt: skip
         with pytest.raises(ValueError, match=says):

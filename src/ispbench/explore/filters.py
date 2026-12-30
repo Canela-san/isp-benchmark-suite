@@ -277,7 +277,7 @@ def describe(wanted: Filter, table: Table | None = None) -> str:
 
 # --- typed ----------------------------------------------------------------------------------------
 
-_TYPED = re.compile(r"\s*([\w:.-]+?)\s*(!=|>=|<=|=)\s*(.+?)\s*")
+_TYPED = re.compile(r"\s*([\w:.-][\w:. -]*?)\s*(!=|>=|<=|=)\s*(.+?)\s*")
 
 
 def parse(text: str, table: Table) -> Filter:

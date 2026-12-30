@@ -4,6 +4,11 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+### Corrigido
+
+- As letras e os números sobre o mapa da casa tinham pequenos furos.
+- Em `ispbench analyze --filter`, um nome com mais de uma palavra não era aceito, como em "período do dia=noite".
+
 ## [0.7.0] - 2026-12-30
 
 Uma tela de análise para comparar operadoras, cabo, Wi-Fi e cômodos sem misturar as coisas, um vigia que anota cada queda e uma comparação que só conclui quando há dados para isso. Reúne o que estava previsto para a 0.6.0 e a 0.7.0.
