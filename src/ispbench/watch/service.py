@@ -10,11 +10,14 @@ from datetime import UTC, date, datetime, timedelta
 
 from ispbench import textfmt
 from ispbench.analysis import outages as analysis
+from ispbench.analysis.cable import Cable
+from ispbench.analysis.cable import cable as find_cable
 from ispbench.analysis.outages import Availability, Day
 from ispbench.config import Config
 from ispbench.domain import Medium, Outage, Place, Scenario, WatchSpan
 from ispbench.domain.clock import format_utc
 from ispbench.i18n import N_, tr, trn
+from ispbench.measured import measured
 from ispbench.storage import Database
 from ispbench.watch import state as state_module
 from ispbench.watch.state import State, Status
@@ -97,6 +100,13 @@ def seen(
     return Seen(
         [s for s in spans if s.ended_at >= since], db.outages.list(scenario_id, since), moment
     )
+
+
+def cable(db: Database, scenario_id: str, *, days: int | None = None) -> Cable | None:
+    """The port of the cable of a scenario, from the runs and from what the watch saw."""
+    since = "" if days is None else format_utc(datetime.now(UTC) - timedelta(days=days))
+    runs = [m.run for m in measured(db, scenario_id=scenario_id, days=days)]
+    return find_cable(runs, db.ports.list(scenario_id, since), db.outages.spans(scenario_id, since))
 
 
 def current(now: Callable[[], float] = time.time) -> State | None:

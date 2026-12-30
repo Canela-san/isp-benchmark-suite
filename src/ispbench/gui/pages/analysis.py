@@ -18,21 +18,23 @@ from PySide6.QtWidgets import (
     QFrame,
     QInputDialog,
     QMenu,
-    QVBoxLayout,
     QWidget,
 )  # fmt: skip
 
 from ispbench import textfmt
-from ispbench.analysis.compare import lowered
+from ispbench.analysis.compare import Outcome, lowered, sample
+from ispbench.analysis.stability import word
 from ispbench.domain.clock import utc_now
+from ispbench.domain.flags import PORT_BELOW, PORT_SLOWED
 from ispbench.domain.ids import new_id
 from ispbench.domain.models import Arranged
 from ispbench.explore import Board, Chart, Filter, Side, Table, View, fields, metrics
-from ispbench.explore.answer import Answer, Notice
+from ispbench.explore.answer import Answer, Leader, Notice
 from ispbench.explore.board import CHARTS, COLUMNS, MOST_SIDES, loads
 from ispbench.explore.explain import explain
 from ispbench.explore.filters import METRIC, PRESETS, WHEN, between, describe, when_name
-from ispbench.explore.panels import READY, ready, restored, suggested
+from ispbench.explore.panels import COMPARE, OTHERS, READY, ready, restored, suggested, usual
+from ispbench.explore.sides import short_names
 from ispbench.gui import dialogs, icons, palette, reports, takeaway
 from ispbench.gui.adjust import WIDTH, AdjustDrawer
 from ispbench.gui.analyst import Analyst
@@ -50,13 +52,14 @@ from ispbench.gui.choosers import (
 )  # fmt: skip
 from ispbench.gui.context import AppContext
 from ispbench.gui.events import note as note_event
+from ispbench.gui.lines_bar import Choice, LineSwitch, Segments, Tabs, named
 from ispbench.gui.pages.analysis_dialogs import AssembleDialog, PanelsDialog, SideDialog
 from ispbench.gui.widgets import (
     Card,
     Flow,
+    LeaderTile,
     MediumPicker,
     Page,
-    TitleButton,
     button,
     clear_layout,
     empty_state,
@@ -96,6 +99,20 @@ ONLY_ONE = {
         "Para comparar operadoras ou casas, crie um segundo cenário."
     ),
 }  # fmt: skip
+TAB_ICONS = {
+    "one": "chart-line", "isps": "git-compare-arrows", "medium": "ethernet-port",
+    "home": "door-open",
+}  # fmt: skip
+SPLITS = {
+    "one": ("source",),
+    "isps": ("scenario", "source"),
+    "medium": ("medium", "connection"),
+    "home": ("room",),
+}
+"""What each of the four comparisons may have as its lines. Separated by anything else, it is
+another analysis, with the tools of one."""
+MOST_SWITCHES = 10
+"""Lines in sight to turn on; the others are in the list of "+ Linha"."""
 Question = Board | Callable[[Table], Board]
 
 
@@ -146,8 +163,10 @@ class AnalysisPage(QWidget):
 
     def _build(self) -> None:
         t, page = self.ctx.tokens, self.page
-        self.title = TitleButton(self._pick_panel)
-        self.title.setToolTip(tr("Escolher outro painel"))
+        self.title = label(tr("Análise"), "h1", wrap=False)
+        self.tabs = Tabs(t, [(r.key, r.title, TAB_ICONS[r.key], tr(r.question)) for r in COMPARE])
+        self.tabs.chosen.connect(self.open_ready)
+        self.tabs.asked.connect(self._pick_panel)
         self.question = label("", "muted")
         self.save_button = button(tr("Salvar"), icon_name="bookmark", tokens=t)
         self.save_button.clicked.connect(lambda: self._menu(self._save_menu(), self.save_button))
@@ -157,12 +176,11 @@ class AnalysisPage(QWidget):
         )
         head = row(self.title, None, self.save_button, self.export_button)
         page.add(page.fold(head))
+        page.add(self.tabs)
         page.add(self.question)
 
-        bar = QWidget()
-        lines = QVBoxLayout(bar)
-        lines.setContentsMargins(0, 0, 0, 0)
-        lines.setSpacing(12)
+        bar = Card(margins=(18, 14, 18, 14))
+        bar.body.setSpacing(12)
         self.medium = MediumPicker(t)
         self.medium.chosen.connect(self._look_only_at)
         self.count = label("", "muted", wrap=False)
@@ -172,14 +190,15 @@ class AnalysisPage(QWidget):
         self.filters.show_only([self.medium, self.add_filter, self.count])
         holder = QWidget()
         holder.setLayout(self.filters)
-        lines.addWidget(holder)
+        bar.add(holder)
         self.split_button = chip_button("", t, "git-compare-arrows", on_click=self._pick_split)
-        self.add_side = chip_button(tr("Lado"), t, "plus", on_click=self._pick_side)
-        self.add_side.setAccessibleName(tr("Mais um lado"))
+        self.add_side = chip_button(tr("Linha"), t, "plus", on_click=self._pick_side)
+        self.add_side.setAccessibleName(tr("Mais uma linha"))
+        self.lines_word = label(tr("Linhas"), "muted", wrap=False)
         self.sides_line = Flow()
         holder = QWidget()
         holder.setLayout(self.sides_line)
-        lines.addWidget(holder)
+        bar.add(holder)
         self.even = QCheckBox(tr("Igualar condições"))
         self.even.setToolTip(
             tr(
@@ -188,7 +207,7 @@ class AnalysisPage(QWidget):
             )
         )
         self.even.clicked.connect(lambda on: self.change(even=on))
-        self.sides_line.show_only([self.split_button, self.add_side, self.even])
+        self.sides_line.show_only([self.lines_word, self.split_button, self.add_side, self.even])
         page.add(bar)
 
         self.summary = Card(margins=(24, 20, 24, 20))
@@ -254,14 +273,19 @@ class AnalysisPage(QWidget):
             else:
                 self.saved = mine.id
                 return board
-        return self._ready(key if any(r.key == key for r in READY) else "compare")
+        return self._ready(key if any(r.key == key for r in READY) else "")
 
-    def _ready(self, key: str) -> Question:
+    def _ready(self, key: str, when: Filter | None = None) -> Question:
+        """A ready-made panel, looking inside the active home; without a ``key``, the comparison
+        there is most to see in."""
         medium = self.ctx.config.medium(None)
+        home = self.ctx.config.active_scenario or ""
 
         def make(table: Table) -> Board:
-            board = ready(key, table)
-            return board.only(medium) if medium and board.filter("medium") is None else board
+            board = ready(key or usual(table), table, home)
+            if medium and board.ready not in SPLITS and board.filter("medium") is None:
+                board = board.only(medium)
+            return board if when is None else board.with_filter(when)
 
         return make
 
@@ -298,10 +322,12 @@ class AnalysisPage(QWidget):
             self._ask(self.board)
 
     def open_ready(self, key: str) -> None:
+        """The dates stay: they are about what is being looked at, not about how."""
+        when = self.board.filter(WHEN) if self.board is not None else None
         self.saved = None
         self._why = ""
         self._remember(key)
-        self._start(self._ready(key))
+        self._start(self._ready(key, when if key in SPLITS else None))
 
     def open_saved(self, item: Arranged) -> None:
         try:
@@ -340,7 +366,8 @@ class AnalysisPage(QWidget):
                 return wanted if wanted in names else (kin or [wanted])[0]
 
             picked = tuple(dict.fromkeys((own(first), own(second))))
-            return ready("compare", table).with_(picked=picked, reference=picked[0])
+            board = ready("isps", table).without("medium")
+            return board.with_(split="source", picked=picked, reference=picked[0])
 
         self._elsewhere(make)
 
@@ -348,11 +375,9 @@ class AnalysisPage(QWidget):
         medium = self.ctx.config.medium(scenario_id)
 
         def make(table: Table) -> Board:
-            board = ready("home", table).with_(
-                filters=(Filter("scenario", (scenario_id,)),), picked=(first, second),
-                reference=first,
-            )  # fmt: skip
-            return board.only(medium)
+            board = ready("home", table, scenario_id).with_(picked=(first, second),
+                                                            reference=first)  # fmt: skip
+            return board if medium != "ethernet" else board.only(medium)
 
         self._elsewhere(make)
 
@@ -361,7 +386,7 @@ class AnalysisPage(QWidget):
 
     def look_at(self, wanted: Sequence[Filter]) -> None:
         """The usual panel with these filters: from the history."""
-        self._elsewhere(lambda table: ready("compare", table).with_(filters=tuple(wanted)))
+        self._elsewhere(lambda table: ready("free", table).with_(filters=tuple(wanted)))
 
     def _elsewhere(self, question: Question) -> None:
         self.saved = None
@@ -396,9 +421,8 @@ class AnalysisPage(QWidget):
     def _show_head(self, found: Answer) -> None:
         board = found.board
         name = board.name or tr("Análise")
-        changed = self._changed()
-        self.title.setText(f"{name} •" if changed else name)
-        self.title.setAccessibleName(tr("Painel {name}. Escolher outro").format(name=name))
+        own = self.saved is not None or board.ready not in SPLITS
+        self.tabs.select("" if own else board.ready, f"{name} •" if self._changed() else name)
         about = next((r for r in READY if r.key == board.ready), None)
         text = tr(about.question) if about is not None and not self.saved else board.note
         self.question.setText(text)
@@ -415,6 +439,9 @@ class AnalysisPage(QWidget):
 
     def _show_filters(self, found: Answer) -> None:
         t, board, table = self.ctx.tokens, found.board, found.table
+        kind = self._kind(board)
+        context, shown_already = self._context(found, kind) if kind else ([], set())
+        self.medium.setVisible(not kind)
         self.medium.select(board.medium)
         self.medium.show_counts({k or None: n for k, n in found.media.items()})
         when = board.filter(WHEN)
@@ -427,6 +454,8 @@ class AnalysisPage(QWidget):
         for wanted in board.filters:
             if wanted.field == WHEN or (wanted.field == "medium" and board.medium):
                 continue
+            if wanted.field in shown_already and not wanted.exclude:
+                continue
             text = describe(wanted, table)
             name = fields.named(wanted.field).title if fields.known(wanted.field) else ""
             chip = Chip(_short(text), t, tip=f"{name}: {text}" if name else text)
@@ -436,7 +465,102 @@ class AnalysisPage(QWidget):
         shown, total = (textfmt.number(n, 0) for n in (found.shown, found.total))
         text = tr("{n} de {total} medições").format(n=shown, total=total)
         self.count.setText(text)
-        self.filters.show_only([self.medium, *chips, self.add_filter, self.count])
+        self.filters.show_only([self.medium, *context, *chips, self.add_filter, self.count])
+
+    # --- what is held equal ---------------------------------------------------------------------
+
+    @staticmethod
+    def _kind(board: Board) -> str:
+        """Which of the four comparisons it still is, after whatever was changed in it."""
+        found = board.ready if board.split in SPLITS.get(board.ready, ()) else ""
+        return "" if board.sides else found
+
+    def _context(self, found: Answer, kind: str) -> tuple[list[QWidget], set[str]]:
+        """The controls of a comparison: what is the same for every line. And the filters they
+        already show, which then have no chip."""
+        board, table, t = found.board, found.table, self.ctx.tokens
+        parts: list[QWidget] = []
+        shown = {"scenario", "medium"} if kind != "isps" else {"medium"}
+        homes = table.names("scenario")
+        if kind != "isps" and len(homes) > 1:
+            now = board.filter("scenario")
+            key = now.values[0] if now and len(now.values) == 1 else ""
+            self.home_choice = Choice(t, _short(homes.get(key, tr("Todas"))), tr("Internet"))
+            self.home_choice.clicked.connect(self._pick_home)
+            parts.append(named(tr("Internet"), self.home_choice))
+        if kind == "isps":
+            by = {"": tr("Os dois, separados"), "ethernet": tr("Cabo"), "wifi": tr("Wi-Fi")}
+            icon_names = {"": "", "ethernet": "ethernet-port", "wifi": "wifi"}
+            options = [
+                (value, f"{by[value]} · {textfmt.number(found.media.get(value, 0), 0)}"
+                 if value else by[value], icon_names[value])
+                for value in ("ethernet", "wifi", "")
+            ]  # fmt: skip
+            self.by = Segments(t, tr("Meio"), options, board.medium)
+            self.by.chosen.connect(self._isps_by)
+            parts.append(named(tr("Meio"), self.by))
+        if kind == "medium":
+            options = [("medium", tr("Cabo e Wi-Fi"), ""),
+                       ("connection", tr("Cada tipo de Wi-Fi"), "")]  # fmt: skip
+            self.by = Segments(t, tr("Uma linha para"), options, board.split)
+            self.by.chosen.connect(lambda split: self.change(split=split, picked=(), reference=""))
+            parts.append(named(tr("Uma linha para"), self.by))
+        if kind == "home":
+            bands = table.counts("band", board.filters)
+            names = table.names("band")
+            now = board.filter("band")
+            if len(bands) > 1 or now is not None:
+                shown.add("band")
+                options = [("", tr("Todo o Wi-Fi"), ""), *((k, names[k], "") for k in names)]
+                self.by = Segments(t, tr("Por"), options, now.values[0] if now else "")
+                self.by.chosen.connect(
+                    lambda band: self._set_filter(Filter("band", (band,) if band else ()))
+                )
+                parts.append(named(tr("Por"), self.by))
+        rooms = table.counts("room", board.filters)
+        now = board.filter("room")
+        if kind in ("one", "isps") and board.medium != "ethernet" and (len(rooms) > 1 or now):
+            shown.add("room")
+            text = describe(now, table) if now else tr("Todos")
+            self.room_choice = Choice(t, _short(text, 28), tr("Cômodo"))
+            self.room_choice.clicked.connect(
+                lambda: self._edit_filter(now or Filter("room"), self.room_choice)
+            )
+            parts.append(named(tr("Cômodo"), self.room_choice))
+        return parts, shown
+
+    def _isps_by(self, medium: str) -> None:
+        """Apart, never added up: a line by the cable and another by each Wi-Fi."""
+        if self.board is None:
+            return
+        split = "scenario" if medium else "source"
+        board = self.board.only(medium).with_(split=split, picked=(), reference="")
+        self.show_board(board.without("room") if medium == "ethernet" else board)
+
+    def _pick_home(self) -> ListPopup | None:
+        if self.answer is None or self.board is None:
+            return None
+        table = self.answer.table
+        counts = table.counts("scenario")
+        entries = [
+            Entry(key, name, note=textfmt.number(counts[key], 0))
+            for key, name in table.names("scenario").items()
+        ]
+        now = self.board.filter("scenario")
+        popup = ListPopup(self, self.ctx.tokens, tr("Internet"), entries,
+                          now.values[0] if now else "")  # fmt: skip
+        popup.chosen.connect(self.look_inside)
+        popup.open_under(self.home_choice)
+        return popup
+
+    def look_inside(self, scenario_id: str) -> None:
+        """The same comparison, in another home."""
+        if self.board is None or self.answer is None:
+            return
+        board = ready(self.board.ready, self.answer.table, scenario_id)
+        when = self.board.filter(WHEN)
+        board = board.with_(views=self.board.views, columns=self.board.columns)
+        self.show_board(board.with_filter(when) if when is not None else board)
 
     def _without(self, field: str) -> None:
         if self.board is not None:
@@ -557,31 +681,103 @@ class AnalysisPage(QWidget):
     # --- sides ----------------------------------------------------------------------------------
 
     def _show_sides(self, found: Answer) -> None:
-        t, board = self.ctx.tokens, found.board
-        name = tr("lados feitos à mão") if board.sides else (
-            fields.named(board.split).title if board.split else tr("nada")
-        )  # fmt: skip
-        text = tr("Separar por: {what}").format(what=_short(lowered(name), 34))
-        self.split_button.setText(f" {text}")
-        self.split_button.setAccessibleName(text)
-        chips = []
+        """A switch for each line there could be. The separation by anything else is for the
+        panels that are not one of the four comparisons."""
+        board = found.board
         several = len(found.sides) > 1
-        for side in found.sides if board.split or board.sides else ():
+        self.even.setChecked(board.even)
+        self.even.setVisible(several)
+        if board.sides:
+            chips = self._own_lines(found)
+        else:
+            chips = self._switches(found) if board.split else []
+        self.add_side.setVisible(bool(board.split or board.sides))
+        kind = self._kind(board)
+        if not kind:
+            name = tr("linhas sob medida") if board.sides else (
+                fields.named(board.split).title if board.split else tr("nada")
+            )  # fmt: skip
+            text = tr("Separar por: {what}").format(what=_short(lowered(name), 34))
+            if board.sides and board.ready in SPLITS:
+                text = tr("Voltar às linhas da aba")
+            self.split_button.setText(f" {text}")
+            self.split_button.setAccessibleName(text)
+        self.split_button.setVisible(not kind)
+        self.lines_word.setText(tr("Conexão") if kind == "one" else tr("Linhas"))
+        self.lines_word.setVisible(bool(chips))
+        self.sides_line.show_only(
+            [self.split_button, self.lines_word, *chips, self.add_side, self.even]
+        )
+
+    def _switches(self, found: Answer) -> list[QWidget]:
+        t, board = self.ctx.tokens, found.board
+        sides = {s.key: s for s in found.sides}
+        some = [c for c in found.choices if c.chosen or c.count]
+        most = sorted(some, key=lambda c: (not c.chosen, -c.count))[:MOST_SWITCHES]
+        shown = [c for c in some if c in most]
+        texts = short_names([c.name for c in shown])
+        chips: list[QWidget] = []
+        for choice, text in zip(shown, texts, strict=True):
+            side = sides.get(choice.key)
+            on = choice.chosen and side is not None
+            tip = "" if text == choice.name else choice.name
+            if on and side is not None and side.place == found.sides[0].place and len(sides) > 2:
+                tip = f"{choice.name}\n" + tr("As outras são comparadas com esta.")
+            chip = LineSwitch(
+                t, _short(board.names.get(choice.key) or text),
+                len(side.rows) if side is not None else choice.count, on=on,
+                color=palette.shade(t, side.color) if side is not None else "", tip=tip,
+            )  # fmt: skip
+            chip.toggled.connect(partial(self.switch_line, choice.key))
+            chip.asked.connect(partial(self._side_menu, choice.key, chip))
+            chips.append(chip)
+        return chips
+
+    def _own_lines(self, found: Answer) -> list[QWidget]:
+        """The ones made by hand: there is no list of others to turn on."""
+        t = self.ctx.tokens
+        chips: list[QWidget] = []
+        for side in found.sides:
             text = f"{_short(side.name)} · {textfmt.number(len(side.rows), 0)}"
-            tip = side.name
-            if several and side.place == found.sides[0].place and len(found.sides) > 2:
-                tip += "\n" + tr("Os outros são comparados com este.")
-            chip = Chip(text, t, color=palette.shade(t, side.color), removable=several, tip=tip)
+            chip = Chip(text, t, color=palette.shade(t, side.color),
+                        removable=len(found.sides) > 1, tip=side.name)  # fmt: skip
             chip.opened.connect(partial(self._side_menu, side.key, chip))
             chip.removed.connect(partial(self._drop_side, side.key))
             chips.append(chip)
-        self.add_side.setEnabled(len(found.sides) < MOST_SIDES)
-        self.even.setChecked(board.even)
-        self.even.setVisible(several)
-        self.sides_line.show_only([self.split_button, *chips, self.add_side, self.even])
+        return chips
+
+    def switch_line(self, key: str) -> None:
+        """On or off; in "Uma conexão", this one in the place of the other."""
+        if self.board is None or self.answer is None:
+            return
+        now = [c.key for c in self.answer.choices if c.chosen]
+        if self._kind(self.board) == "one":
+            self.change(picked=(key,), reference="")
+        elif key in now:
+            if len(now) > 1:
+                self._drop_side(key)
+            else:
+                self.ctx.say(tr("O gráfico precisa de pelo menos uma linha"))
+        elif len(now) >= MOST_SIDES:
+            self.ctx.say(
+                tr("São no máximo {n} linhas no mesmo gráfico: tire uma antes").format(n=MOST_SIDES)
+            )
+        else:
+            self.change(
+                picked=tuple(c.key for c in self.answer.choices if c.chosen or c.key == key)
+            )
+        # A switch that was clicked and did not change must not look as if it had.
+        self._show_sides(self.answer)
+
+    def only_line(self, key: str) -> None:
+        """This connection by itself, in the same charts."""
+        self.change(picked=(key,), reference="")
 
     def _pick_split(self, anchor: QWidget) -> ListPopup | None:
         if self.answer is None or self.board is None:
+            return None
+        if self.board.sides and self.board.ready in SPLITS:
+            self.open_ready(self.board.ready)
             return None
         popup = ListPopup(self, self.ctx.tokens, tr("Separar por"),
                           split_entries(self.answer.table), self.board.split)  # fmt: skip
@@ -609,6 +805,7 @@ class AnalysisPage(QWidget):
             self.change(picked=left, reference="" if board.reference == key else board.reference)
 
     def _pick_side(self, anchor: QWidget) -> ListPopup | None:
+        """What did not fit among the switches, and one made to measure."""
         if self.answer is None:
             return None
         entries = [
@@ -616,8 +813,13 @@ class AnalysisPage(QWidget):
             for c in self.answer.choices
             if c.key not in self._keys()
         ]
-        entries.append(Entry("own", tr("Um lado com filtros próprios…")))
-        popup = ListPopup(self, self.ctx.tokens, tr("Mais um lado"), entries)
+        if len(entries) <= MOST_SWITCHES and self.board is not None and self._kind(self.board):
+            entries = []  # they are all in sight already
+        if not entries:
+            self.edit_side(None)
+            return None
+        entries.append(Entry("own", tr("Uma linha sob medida…")))
+        popup = ListPopup(self, self.ctx.tokens, tr("Mais uma linha"), entries)
         popup.chosen.connect(self._add_side)
         popup.open_under(anchor)
         return popup
@@ -626,21 +828,32 @@ class AnalysisPage(QWidget):
         if key == "own":
             self.edit_side(None)
         else:
-            self.change(picked=(*self._keys(), key))
+            self.switch_line(key)
 
-    def _by_hand(self) -> tuple[Side, ...]:
-        """The sides on the screen, each one as filters of its own."""
+    def _by_hand(self) -> Board | None:
+        """The panel with each line as filters of its own. What was the same for all of them (whose
+        internet, by what, where) goes into each, so a new one can be of somewhere else."""
         board, answer = self.board, self.answer
         if board is None or answer is None or board.sides:
-            return board.sides if board else ()
-        if not board.split:
-            return ()
-        return tuple(Side(s.name, (Filter(board.split, (s.key,)),), s.color) for s in answer.sides)
+            return board
+        equal = tuple(
+            f for f in board.filters
+            if f.field in ("scenario", "medium", "room", "band") and not f.exclude
+        )  # fmt: skip
+        own = (lambda key: (Filter(board.split, (key,)),)) if board.split else (lambda _: ())
+        return board.with_(
+            sides=tuple(Side(s.name, (*own(s.key), *equal), s.color) for s in answer.sides)
+            if board.split
+            else (),
+            filters=tuple(f for f in board.filters if f not in equal),
+            picked=(), reference="", names={}, colors={},
+        )  # fmt: skip
 
     def edit_side(self, place: int | None) -> None:
-        if self.answer is None:
+        board = self._by_hand()
+        if self.answer is None or board is None:
             return
-        sides = list(self._by_hand())
+        sides = list(board.sides)
         dialog = SideDialog(
             self.ctx, self, self.answer.table, sides[place] if place is not None else None
         )
@@ -649,7 +862,7 @@ class AnalysisPage(QWidget):
                 sides.append(dialog.side)
             else:
                 sides[place] = dialog.side
-            self.change(sides=tuple(sides), picked=(), reference="", names={}, colors={})
+            self.show_board(board.with_(sides=tuple(sides)))
         dialog.deleteLater()
 
     def _side_menu(self, key: str, chip: QWidget) -> None:
@@ -678,15 +891,17 @@ class AnalysisPage(QWidget):
         colors.addAction(tr("Outra cor…"), lambda: self._other_color(key, side.color))
         if len(self._keys()) > 2 and place > 0 and not board.sides:
             keys = tuple(self._keys())
-            add("flag", tr("Comparar os outros com este"),
+            add("flag", tr("Comparar as outras com esta"),
                 lambda: self.change(picked=keys, reference=key))  # fmt: skip
         if board.sides:
             add("sliders-horizontal", tr("Mudar os filtros…"), lambda: self.edit_side(place))
         add("rotate-ccw-clock", tr("Ver estas medições"),
             lambda: self._runs_of(side.rows, side.name))  # fmt: skip
         if len(self._keys()) > 1:
+            if not board.sides:
+                add("chart-line", tr("Ver só esta linha"), lambda: self.only_line(key))
             menu.addSeparator()
-            add("x", tr("Tirar este lado"), lambda: self._drop_side(key))
+            add("x", tr("Tirar esta linha"), lambda: self._drop_side(key))
         return menu
 
     def _rename_side(self, key: str, now: str) -> None:
@@ -740,18 +955,18 @@ class AnalysisPage(QWidget):
             card.add(headline)
         if found.detail:
             card.add(label(found.detail, "muted"))
+        if found.leaders:
+            tiles = QWidget()  # they go together, and the page stops arranging them
+            tiles.setLayout(
+                self.page.flow([self._leader(found, one) for one in found.leaders], most=4)
+            )
+            card.add(tiles)
         notices = list(found.notices)
         if self._why and found.board.medium:
             notices.insert(0, Notice(self._why))
-        elif found.board.ready == "isps" and found.board.medium == "ethernet" and (
-            not self.ctx.config.medium(None)
-        ):  # fmt: skip
-            notices.insert(0, Notice(tr(
-                "Este painel usa só o cabo, porque todas as operadoras têm dias suficientes "
-                "medidos por ele: o Wi-Fi põe os próprios limites nos números."
-            )))  # fmt: skip
         split = found.board.split
-        if len(found.sides) < 2 and split and not found.board.sides:
+        kind = self._kind(found.board)
+        if len(found.sides) < 2 and split and not found.board.sides and kind != "one":
             text = ONLY_ONE.get(split, N_("Só há um lado para comparar."))
             if split.startswith(fields.EVENT):
                 text = N_("Falta um dos lados: ainda não há medições de antes ou de depois do "
@@ -780,11 +995,70 @@ class AnalysisPage(QWidget):
         if not card.body.count():
             card.hide()
 
+    def _leader(self, found: Answer, one: Leader) -> QWidget:
+        """One of the four main numbers: who is ahead and by how much. A click goes to its chart."""
+        about = metrics.named(one.metric)
+        unit = about.unit
+        titles = {
+            "latency_ms": (N_("Menor latência"), N_("Latência")),
+            "download_mbps": (N_("Maior download"), N_("Download")),
+            "upload_mbps": (N_("Maior upload"), N_("Upload")),
+            "stability": (N_("Mais estável"), N_("Estabilidade")),
+        }
+        title, alone = titles[one.metric]
+        value = textfmt.unit(one.value, unit)
+        if one.metric == "stability":
+            value = f"{value} · {word(one.value)}"
+        other = "" if one.second_value is None else textfmt.unit(one.second_value, unit)
+        match one.outcome:
+            case None:
+                detail = self._of_the_plan(found, one)
+            case Outcome.B_BETTER:
+                far = textfmt.unit(abs(one.value - (one.second_value or 0.0)), unit)
+                more = tr("{far} a mais que {name}") if about.higher_is_better else tr(
+                    "{far} a menos que {name}")  # fmt: skip
+                detail = more.format(far=far, name=one.second)
+            case Outcome.SAME:
+                detail = tr("igual a {name} ({value})").format(name=one.second, value=other)
+            case Outcome.FEW_DATA:
+                detail = tr("poucos dias; {name} tem {value}").format(name=one.second, value=other)
+            case _:
+                detail = tr("sem certeza; {name} tem {value}").format(name=one.second, value=other)
+        if one.last:
+            worst = textfmt.unit(one.last_value, unit)
+            detail += "\n" + tr("o pior: {name} ({value})").format(name=one.last, value=worst)
+        color = palette.shade(self.ctx.tokens, found.sides[0].color)
+        for side in found.sides:
+            if side.place == one.side:
+                color = palette.shade(self.ctx.tokens, side.color)
+        tile = LeaderTile(tr(title if one.outcome is not None else alone), value,
+                          one.name if one.outcome is not None else "", color, detail,
+                          sure=one.outcome in (None, Outcome.B_BETTER))  # fmt: skip
+        tile.clicked.connect(partial(self._go_to_chart, one.metric))
+        return tile
+
+    @staticmethod
+    def _of_the_plan(found: Answer, one: Leader) -> str:
+        if one.metric not in ("download_mbps", "upload_mbps") or not found.sides:
+            return ""
+        key = "plan_down_pct" if one.metric == "download_mbps" else "plan_up_pct"
+        share = sample(found.sides[0].points(key), key).value
+        return "" if share is None else tr("{pct} do plano").format(pct=textfmt.pct(share, 0))
+
+    def _go_to_chart(self, metric: str) -> None:
+        for card, view in zip(self.cards, self.board.views if self.board else (), strict=False):
+            if (view.metric == metric and view.chart is Chart.DAY) or (
+                metric == "stability" and view.chart is Chart.STABILITY
+            ):  # fmt: skip
+                self.page.ensureWidgetVisible(card, 0, 40)
+                return
+
     def _notice(self, notice: Notice) -> QWidget:
         actions = {
             "ethernet": (tr("Usar só cabo"), lambda: self._look_only_at("ethernet")),
             "wifi": (tr("Usar só Wi-Fi"), lambda: self._look_only_at("wifi")),
             "even": (tr("Igualar condições"), lambda: self.change(even=True)),
+            "port": (tr("Tirar estas medições"), self.without_slow_port),
         }
         if notice.action not in actions:
             return label(notice.text, "callout")
@@ -796,6 +1070,9 @@ class AnalysisPage(QWidget):
         line.setStretch(0, 1)
         bar.setLayout(line)
         return bar
+
+    def without_slow_port(self) -> None:
+        self._set_filter(Filter("flag", (PORT_BELOW, PORT_SLOWED), exclude=True))
 
     def toggle_explanation(self) -> None:
         self.explaining = not self.explaining
@@ -1132,11 +1409,11 @@ class AnalysisPage(QWidget):
         mine = [
             Entry(f"mine:{b.id}", b.name, tr("Meus painéis")) for b in self.ctx.db.boards.list()
         ]
-        entries = [Entry(r.key, r.title, tr("Prontos"), tr(r.question)) for r in READY]
+        entries = [Entry(r.key, r.title, tr("Prontos"), tr(r.question)) for r in OTHERS]
         current = f"mine:{self.saved}" if self.saved else (self.board.ready if self.board else "")
-        popup = ListPopup(self, self.ctx.tokens, tr("Painéis"), [*mine, *entries], current)
+        popup = ListPopup(self, self.ctx.tokens, tr("Mais análises"), [*mine, *entries], current)
         popup.chosen.connect(self._open_panel)
-        popup.open_under(self.title)
+        popup.open_under(self.tabs.more)
         return popup
 
     def _open_panel(self, key: str) -> None:
@@ -1220,7 +1497,7 @@ class AnalysisPage(QWidget):
         dialog.deleteLater()
         if self.saved and self.ctx.db.boards.get(self.saved) is None:
             self.saved = None
-            self._remember("compare")
+            self._remember("")
         if chosen is not None:
             self.open_saved(chosen)
         elif self.answer is not None:

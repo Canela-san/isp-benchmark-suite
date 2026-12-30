@@ -12,9 +12,11 @@ from rich.table import Table
 
 from ispbench import config as config_module
 from ispbench import paths, textfmt
+from ispbench.analysis.cable import says as cable_says
 from ispbench.campaigns.schedule import SchedulerError
 from ispbench.cli.base import CliError, DbOption, console, watch_app, write_json
 from ispbench.cli.scenarios import resolve_scenario
+from ispbench.domain.clock import format_utc
 from ispbench.i18n import tr
 from ispbench.runner.lock import RunInProgressError, RunLock
 from ispbench.storage import Database, SchemaTooNewError
@@ -86,6 +88,7 @@ def watch_list(
     with Database.open(db_path) as db:
         target = resolve_scenario(db, scenario)
         found = service.seen(db, target.id, days=days, state=service.current())
+        wire = service.cable(db, target.id, days=days)
     total = found.availability(days)
     if as_json:
         write_json(
@@ -107,9 +110,28 @@ def watch_list(
                     }
                     for f in (total.falls if total else ())
                 ],
+                "cable": None
+                if wire is None
+                else {
+                    "best_mbps": wire.best,
+                    "now_mbps": wire.last,
+                    "drops": [
+                        {
+                            "started_at": format_utc(e.start),
+                            "ended_at": None if e.end is None else format_utc(e.end),
+                            "before_mbps": e.before,
+                            "after_mbps": e.after,
+                            "runs": e.runs,
+                        }
+                        for e in wire.episodes
+                    ],
+                },
             }
         )
         return
+    if wire is not None and wire.episodes:
+        title, text = cable_says(wire)
+        console.print(f"[yellow]![/] {title}. {text}", highlight=False)
     if total is None:
         console.print("O vigia ainda não viu nada aqui. Para ligar: ispbench watch on")
         return

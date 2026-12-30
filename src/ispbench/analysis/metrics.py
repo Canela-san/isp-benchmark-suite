@@ -149,6 +149,21 @@ class RunMetrics:
     limited_by: str | None = None
     """``port`` or ``wifi`` when the download came close to that."""
 
+    @property
+    def peaks_ms(self) -> float | None:
+        """How much longer the bad moments take than the usual ones."""
+        if self.latency_p95_ms is None or self.latency_ms is None:
+            return None
+        return round(max(0.0, self.latency_p95_ms - self.latency_ms), 3)
+
+    @property
+    def stability(self) -> float | None:
+        """From 0 to 100 (``analysis.stability``)."""
+        from ispbench.analysis.stability import stability
+
+        found = stability(self)
+        return None if found is None else found.score
+
     def get(self, name: str) -> float | None:
         value = getattr(self, name)
         return None if value is None else float(value)
@@ -415,6 +430,9 @@ LABELS: dict[str, tuple[str, str]] = {
     "ipv4_ms": (N_("Latência no IPv4"), "ms"),
     "ipv6_ms": (N_("Latência no IPv6"), "ms"),
     "loss_pct": (N_("Perda"), "%"),
+    "stability": (N_("Estabilidade"), "0-100"),
+    "peaks_ms": (N_("Picos de latência"), "ms"),
+    "port_mbps": (N_("Porta do cabo"), "Mbps"),
     "max_loss_burst": (N_("Pacotes perdidos seguidos"), ""),
     "gateway_ms": (N_("Até o roteador"), "ms"),
     "isp_edge_ms": (N_("Até a operadora"), "ms"),
@@ -459,6 +477,8 @@ HIGHER_IS_BETTER = frozenset(
         "steadiness_pct",
         "plan_down_pct",
         "plan_up_pct",
+        "stability",
+        "port_mbps",
         "call_mos",
         "signal_dbm",
         "wifi_agreed_mbps",

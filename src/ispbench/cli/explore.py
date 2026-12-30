@@ -20,7 +20,7 @@ from ispbench.explore import Board, Chart, Filter, Side, Table, View, export, fi
 from ispbench.explore.answer import Answer, answer
 from ispbench.explore.board import CHARTS, MOST_SIDES, loads
 from ispbench.explore.filters import WHEN, parse, plain
-from ispbench.explore.panels import READY, ready
+from ispbench.explore.panels import READY, ready, usual
 from ispbench.explore.table import speed_samples
 from ispbench.i18n import tr
 from ispbench.storage import Database
@@ -35,6 +35,8 @@ MOST_LINES = 40
 
 def _panel(db: Database, table: Table, name: str) -> Board:
     """A ready-made one, one of the person's or a file, by name."""
+    if not name:
+        return ready(usual(table), table)
     path = Path(name)
     if path.suffix.lower() == ".json" and path.is_file():
         try:
@@ -123,7 +125,7 @@ def analyze(
         typer.Argument(
             help="Painel pronto, painel seu ou arquivo .json guardado pelo app. Veja --list."
         ),
-    ] = "compare",
+    ] = "",
     wanted: Annotated[
         list[str] | None,
         typer.Option(

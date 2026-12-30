@@ -137,7 +137,7 @@ def _by_hand(table: Table, board: Board, mask: bytes) -> list[Chosen]:
     return found
 
 
-def _short_names(names: list[str]) -> list[str]:
+def short_names(names: list[str]) -> list[str]:
     """Without what all of them say: beside "Casa · Wi-Fi 6", "Casa · Cabo" is "Cabo"."""
     if len(names) < 2:
         return names
@@ -173,7 +173,7 @@ def choose(table: Table, board: Board) -> tuple[list[Chosen], list[Choice]]:
         for key in column[i] or () if several else (column[i],):
             if key in rows:
                 rows[key].append(i)
-    shown = _short_names([names[k] for k in picked])
+    shown = short_names([names[k] for k in picked])
     sides = [
         Chosen(k, board.names.get(k) or name, colors[k], place, table, rows[k])
         for place, (k, name) in enumerate(zip(picked, shown, strict=True))
@@ -190,8 +190,8 @@ def compare_sides(sides: Sequence[Chosen], wanted: Sequence[str]) -> tuple[list[
     for other in others:
         for name in names[other.key]:
             if name not in first:
-                first[name] = sample(reference.points(name))
-            pairs[(other.key, name)] = (name, first[name], sample(other.points(name)))
+                first[name] = sample(reference.points(name), name)
+            pairs[(other.key, name)] = (name, first[name], sample(other.points(name), name))
     judged = judge_all(pairs)
     questions = sum(1 for _, a, b in pairs.values() if a.days and b.days)
     return [
@@ -224,4 +224,4 @@ def summarize(values: Sequence[float], how: str, higher: bool) -> float:
     return statistics.median(values)
 
 
-__all__ = ["COLORS", "Choice", "Chosen", "choose", "compare_sides", "summarize"]
+__all__ = ["COLORS", "Choice", "Chosen", "choose", "compare_sides", "short_names", "summarize"]

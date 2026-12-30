@@ -360,7 +360,7 @@ def share_card(answer: Answer, tokens: Tokens = LIGHT) -> QImage:
         painter.drawLine(0, round(top), round(inside), round(top))
         look.text(QRectF(0, top, names, 58), metric.title, size=20, color=ink.text)
         for place, side in enumerate(sides):
-            value = textfmt.unit(sample(side.points(key)).value, metric.unit)
+            value = textfmt.unit(sample(side.points(key), key).value, metric.unit)
             better = {Outcome.A_BETTER: 0, Outcome.B_BETTER: 1}.get(won.get(key, Outcome.SAME))
             x = names + place * wide
             if better == place:

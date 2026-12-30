@@ -101,7 +101,8 @@ def test_the_command_line_takes_the_whole_medium(filled: tuple[Path, str]) -> No
         assert len(rows) == count, name
     found = json.loads(run("compare", "Claro", "-c", "cabo", "--against", "wifi", "--json"))
     assert (found["a"]["connection"], found["b"]["connection"]) == ("Cabo", "Wi-Fi")
-    assert found["metrics"][0]["value_a"] > 900 > 510 > found["metrics"][0]["value_b"]
+    speed = next(m for m in found["metrics"] if m["metric"] == "download_mbps")
+    assert speed["value_a"] > 900 > 510 > speed["value_b"]
     assert "Claro · Casa · Wi-Fi" in run("verdict", "--connection", "wifi")
 
 

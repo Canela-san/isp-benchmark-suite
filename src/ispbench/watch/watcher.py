@@ -12,16 +12,17 @@ import contextlib
 import sqlite3
 import sys
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 from ispbench import config as config_module
 from ispbench import paths, textfmt
 from ispbench.campaigns.notify import notify
 from ispbench.config import Config
-from ispbench.domain import Medium, Outage, Place, Scenario, WatchSpan, new_id
+from ispbench.domain import Medium, Outage, Place, PortDrop, Scenario, WatchSpan, new_id
 from ispbench.domain.clock import format_utc, parse_utc
 from ispbench.egress import Link
 from ispbench.i18n import N_, tr, trn, using
@@ -29,6 +30,7 @@ from ispbench.netinfo import NetContext
 from ispbench.storage import Database, SchemaTooNewError
 from ispbench.watch import state as state_module
 from ispbench.watch.detector import CameBack, Detector, Event, Look, NeverMind, Slept, WentDown
+from ispbench.watch.ports import Blinked, Dropped, PortEvent, PortWatch, Recovered
 from ispbench.watch.state import State, Status
 
 SERVERS = ("1.1.1.1", "8.8.8.8", "9.9.9.9")
@@ -45,6 +47,8 @@ KEEP_S = 15 * 60.0
 LEFT_S = 30 * 60.0
 """Off the network for this long, the computer was taken away: that is not an outage."""
 TELL_AFTER_S = 20.0
+PORTS_S = 2.0
+"""How often to read the speed of the cable's port: a small file of the system."""
 NIGHT = (23, 7)
 SUMMARY_HOUR = 8
 
@@ -69,6 +73,7 @@ class World:
     wall: Callable[[], float] = time.time
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
     tell: Callable[[str, str], object] = notify
+    ports: Callable[[], Mapping[str, float]] = dict
 
 
 def system_world() -> World:
@@ -88,7 +93,7 @@ def system_world() -> World:
         async def echo(address: str) -> bool:
             return (await icmp.echo(address, timeout=ANSWER_S)).answered
 
-    return World(echo=echo, context=netinfo.collect, links=netinfo.links)
+    return World(echo=echo, context=netinfo.collect, links=netinfo.links, ports=netinfo.ports)
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +149,10 @@ class Watcher:
         self.here: Here | None = None
         self.span: WatchSpan | None = None
         self.outage: Outage | None = None
+        self.ports = PortWatch()
+        self.drops: dict[str, PortDrop] = {}
+        """Of each port, the drop going on now."""
+        self._ports_at = 0.0
         self._gateway: str | None = None
         self._turn = 0
         self._look_around_at = 0.0
@@ -176,6 +185,7 @@ class Watcher:
                 await self._rest(max(0.0, EVERY_S - max(0.0, spent)), stop)
         finally:
             self._finish_span(self._last_seen)
+            self._finish_drops(self._last_seen)
             if self._telling:
                 await asyncio.wait(self._telling, timeout=5)
 
@@ -198,6 +208,10 @@ class Watcher:
         for event in self.detector.feed(look):
             self._note(event)
         self._last_seen = now
+        if now >= self._ports_at:
+            self._ports_at = now + PORTS_S
+            for change in self.ports.feed(now, self.world.ports()):
+                self._note_port(change, now)
         down = self.detector.down_since
         if down is not None:
             if self.detector.was_offline and now - down > LEFT_S:
@@ -240,15 +254,19 @@ class Watcher:
             elif down is not None:  # the cable went, and the Wi-Fi took over
                 self._note(CameBack(now, down, self.detector.place))
             self._finish_span(self._last_seen)
+            self._finish_drops(self._last_seen)
         self.here = here
         if here is not None:
             self.detector = Detector()
+            with Database.open(self.db_path) as db:
+                self.ports = PortWatch(db.runs.best_port(here.scenario_id))
             self._start_span(now)
 
     def _leave(self, since: float) -> None:
         """The computer was taken out of the network: there was no outage from ``since`` on."""
         self._note(NeverMind(since))
         self._finish_span(since)
+        self._finish_drops(since)
         self.detector.forget()
         self.here = None
 
@@ -261,6 +279,7 @@ class Watcher:
         except sqlite3.IntegrityError:
             # The scenario was deleted, or the person went back to an older copy.
             self.span = self.outage = None
+            self.drops.clear()
             self.here = None
             self._look_around_at = 0.0
             self.detector.forget()
@@ -276,6 +295,8 @@ class Watcher:
             seen = _stamp(last.seen_at) if last is not None else ""
             for outage in db.outages.still_down():
                 db.outages.save(replace(outage, ended_at=max(seen, outage.started_at)))
+            for drop in db.ports.still_down():
+                db.ports.save(replace(drop, ended_at=max(seen, drop.started_at)))
             if last is None or last.span_id is None or last.scenario_id is None:
                 return
             for span in db.outages.spans(last.scenario_id):
@@ -325,10 +346,56 @@ class Watcher:
                     self._write(lambda db: db.outages.delete([gone]))
                 self.outage, self._told = None, False
             case Slept(since, at):
+                self.ports.forget()
                 self._finish_span(since)
                 if self.here is not None:
                     self._start_span(at)
                 self._look_around_at = 0.0
+
+    def _finish_drops(self, at: float) -> None:
+        """Nobody is looking at the port any more: the drops end where they were last seen."""
+        for drop in self.drops.values():
+            ended = replace(drop, ended_at=max(drop.started_at, _stamp(at)))
+            self._write(partial(_save_drop, ended))
+        self.drops.clear()
+
+    def _note_port(self, event: PortEvent, now: float) -> None:
+        if self.here is None:
+            return
+        drop: PortDrop | None = None
+        match event:
+            case Dropped(port, at, before, after):
+                drop = PortDrop(
+                    id=new_id(), scenario_id=self.here.scenario_id, started_at=_stamp(at),
+                    before_mbps=before, after_mbps=after,
+                )  # fmt: skip
+                self.drops[port] = drop
+                self._announce_port(before, after, now)
+            case Blinked(_, at, until, before):
+                drop = PortDrop(
+                    id=new_id(), scenario_id=self.here.scenario_id, started_at=_stamp(at),
+                    ended_at=_stamp(until), before_mbps=before, after_mbps=0,
+                )  # fmt: skip
+            case Recovered(port, at):
+                going = self.drops.pop(port, None)
+                if going is not None:
+                    drop = replace(going, ended_at=max(going.started_at, _stamp(at)))
+        if drop is not None:
+            kept = drop
+            self._write(lambda db: db.ports.save(kept))
+
+    def _announce_port(self, before: float, after: float, now: float) -> None:
+        config = self.settings()
+        if config.watch_notify == "none" or _at_night(now):
+            return
+        with using(config.language):
+            self._tell(
+                tr("O cabo caiu para {speed}").format(speed=textfmt.link(after)),
+                tr(
+                    "A porta de rede estava a {before}. Costuma ser um cabo, um conector ou uma "
+                    "porta com defeito."
+                ).format(before=textfmt.link(before)),
+            )
 
     def _beat(self, now: float, status: Status) -> None:
         if now < self._beat_at:
@@ -417,6 +484,10 @@ class Watcher:
                 ),
                 tr("A internet ficou {time} fora, ao todo.").format(time=textfmt.seconds(lost)),
             )
+
+
+def _save_drop(drop: PortDrop, db: Database) -> None:
+    db.ports.save(drop)
 
 
 def outage_seconds(outage: Outage, now: float) -> float:

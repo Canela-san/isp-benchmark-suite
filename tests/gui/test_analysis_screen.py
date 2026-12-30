@@ -20,7 +20,9 @@ from PySide6.QtWidgets import QApplication, QInputDialog, QLabel, QPushButton, Q
 from pytestqt.qtbot import QtBot
 
 from ispbench import events
+from ispbench.analysis.cable import is_below
 from ispbench.explore import Board, Chart, Filter, Side, View
+from ispbench.explore.data import Steady
 from ispbench.explore.export import document
 from ispbench.explore.filters import WHEN
 from ispbench.gui import chart_card, dialogs, takeaway
@@ -31,6 +33,7 @@ from ispbench.gui.pages.analysis import AnalysisPage
 from ispbench.gui.pages.analysis_dialogs import AssembleDialog, PanelsDialog, SideDialog
 from ispbench.gui.plots import CurvesPlot
 from ispbench.gui.theme import LIGHT
+from ispbench.gui.widgets import LeaderTile
 from tests.gui.conftest import settle
 
 
@@ -49,13 +52,110 @@ def names(page: AnalysisPage) -> list[str]:
     return [s.name for s in page.answer.sides]
 
 
+def shown(page: AnalysisPage) -> str:
+    """The name of the panel, when it is not one of the four comparisons."""
+    assert not page.tabs.key and page.tabs.more.isChecked()
+    return page.tabs.more.text().strip()
+
+
 def test_it_opens_with_the_conclusion(page: AnalysisPage) -> None:
     assert page.answer is not None and page.answer.headline in words(page)
+    assert names(page) == ["Operadora A", "Operadora B"]
+    assert page.tabs.key == "isps" and page.board is not None and page.board.medium == "ethernet"
+    assert len(page.cards) == len(page.answer.charts) == 9
+    assert "medições" in page.count.text()
+
+
+def test_each_comparison_in_its_own_place(page: AnalysisPage, window: MainWindow) -> None:
+    """ISPs, cable against Wi-Fi, and rooms: never in the same list."""
+
+    def go(key: str) -> list[str]:
+        page.tabs.buttons[key].click()
+        settle(window)
+        assert page.tabs.key == key and page.tabs.buttons[key].isChecked()
+        assert window.ctx.config.panel == key
+        return names(page)
+
+    assert go("medium") == ["Cabo", "Wi-Fi"]
+    assert page.by.value == "medium" and page.home_choice.text().startswith("Operadora")
+    page.by.buttons["connection"].click()
+    settle(window)
+    assert names(page) == ["Cabo", "Wi-Fi 6 (5 GHz)"] and page.tabs.key == "medium"
+    assert go("home") == ["Cozinha", "Escritório", "Quarto", "Sala"]
+    assert page.board is not None and page.board.medium == "wifi"
+    assert len(go("one")) == 1 and page.even.isHidden()
+    assert go("isps") == ["Operadora A", "Operadora B"]
+    page.by.buttons[""].click()
+    settle(window)
     assert names(page) == ["Operadora A · Cabo", "Operadora A · Wi-Fi 6 (5 GHz)",
                            "Operadora B · Cabo", "Operadora B · Wi-Fi 6 (5 GHz)"]  # fmt: skip
-    assert page.title.text() == "Comparar"
-    assert len(page.cards) == len(page.answer.charts) == 7
-    assert "medições" in page.count.text()
+
+
+def test_one_connection_at_a_time_or_several_together(
+    page: AnalysisPage, window: MainWindow
+) -> None:
+    page.open_ready("one")
+    settle(window)
+    assert page.answer is not None
+    first, second = (c.key for c in page.answer.choices[:2])
+    page.switch_line(second)
+    settle(window)
+    assert [s.key for s in page.answer.sides] == [second] and len(page.cards) == 10
+    page.open_ready("isps")
+    settle(window)
+    page._isps_by("")
+    settle(window)
+    for key in [c.key for c in page.answer.choices][1:]:
+        page.switch_line(key)
+        settle(window)
+    assert len(names(page)) == 1  # what is left, by itself in the same charts
+    chart = page.cards[0].chart
+    assert chart is not None and len(chart.parts[0].data.curves) == 1  # type: ignore[union-attr]
+    assert first
+
+
+def test_the_other_internet_in_the_same_comparison(page: AnalysisPage, window: MainWindow) -> None:
+    page.open_ready("home")
+    settle(window)
+    before = page.home_choice.text()
+    popup = page._pick_home()
+    assert popup is not None and page.answer is not None
+    other = next(k for k, n in page.answer.table.names("scenario").items() if n not in before)
+    popup.pick(other)
+    settle(window)
+    assert page.home_choice.text() != before and page.tabs.key == "home"
+    assert page.board is not None and page.board.filter("scenario") == Filter("scenario", (other,))
+
+
+def test_the_four_main_numbers(page: AnalysisPage, window: MainWindow) -> None:
+    tiles = {t.accessibleName().split(". ")[0]: t for t in page.findChildren(LeaderTile)}
+    assert list(tiles) == ["Menor latência", "Maior download", "Maior upload", "Mais estável"]
+    assert "Operadora A" in tiles["Menor latência"].accessibleName()
+    assert "Operadora B" in tiles["Maior download"].accessibleName()
+    assert [c.title.text() for c in page.cards[:4]] == [
+        "Latência ao longo do dia", "Download ao longo do dia", "Upload ao longo do dia",
+        "Estabilidade",
+    ]  # fmt: skip
+    steady = page.cards[3].chart
+    assert steady is not None and isinstance(steady.parts[0].data, Steady)
+    assert len(steady.parts[0].data.groups) == 2
+
+
+def test_runs_with_the_cable_slow_are_told_and_can_go(
+    page: AnalysisPage, window: MainWindow
+) -> None:
+    assert page.answer is not None
+
+    def slow() -> int:
+        assert page.answer is not None
+        items = page.answer.table.items
+        return sum(is_below(items[i].run) for s in page.answer.sides for i in s.rows)
+
+    assert slow() == 8
+    assert "porta do cabo mais lenta que o normal (Operadora B)" in words(page)
+    next(b for b in page.findChildren(QPushButton) if b.text() == "Tirar estas medições").click()
+    settle(window)
+    assert slow() == 0 and "porta do cabo mais lenta" not in words(page)
 
 
 def test_the_window_answers_while_the_numbers_are_worked_out(
@@ -74,6 +174,8 @@ def test_the_window_answers_while_the_numbers_are_worked_out(
 
 
 def test_only_the_cable(page: AnalysisPage, window: MainWindow) -> None:
+    page.open_ready("free")
+    settle(window)
     page.medium.buttons["ethernet"].click()
     settle(window)
     assert names(page) == ["Operadora A", "Operadora B"]
@@ -83,6 +185,8 @@ def test_only_the_cable(page: AnalysisPage, window: MainWindow) -> None:
 
 
 def test_filters_come_and_go(page: AnalysisPage, window: MainWindow) -> None:
+    page.open_ready("free")
+    settle(window)
     assert page.board is not None and page.answer is not None
     everything = page.answer.shown
     popup = page._edit_filter(Filter("room"), page.add_filter)
@@ -149,7 +253,7 @@ def test_undo_and_redo(page: AnalysisPage, window: MainWindow) -> None:
 
 
 def test_sides(page: AnalysisPage, window: MainWindow) -> None:
-    page.split_by("room")
+    page.open_ready("home")
     settle(window)
     assert names(page) == ["Cozinha", "Escritório", "Quarto", "Sala"]
     colors = {s.key: s.color for s in page.answer.sides}  # type: ignore[union-attr]
@@ -164,12 +268,16 @@ def test_sides(page: AnalysisPage, window: MainWindow) -> None:
     assert names(page)[0] == "Sala de estar"
     assert page.answer is not None and page.answer.sides[0].color == "#D55E00"
     texts = [a.text() for a in page.side_menu("Quarto").actions()]
-    assert "Comparar os outros com este" in texts and "Tirar este lado" in texts
-    popup = page._pick_side(page.add_side)
-    assert popup is not None
-    popup.pick("Escritório")
+    assert "Comparar as outras com esta" in texts and "Tirar esta linha" in texts
+    page.switch_line("Escritório")
     settle(window)
     assert len(names(page)) == 4
+    page.only_line("Sala")
+    settle(window)
+    assert names(page) == ["Sala de estar"]
+    page.switch_line("Sala")  # a chart without any line says nothing
+    settle(window)
+    assert names(page) == ["Sala de estar"] and "pelo menos uma linha" in window.toast.text.text()
 
 
 def test_a_side_with_its_own_filters(page: AnalysisPage, window: MainWindow) -> None:
@@ -177,12 +285,12 @@ def test_a_side_with_its_own_filters(page: AnalysisPage, window: MainWindow) -> 
     dialog = SideDialog(window.ctx, page, page.answer.table, None)
     dialog.put(Filter("hour", ("20", "21", "22")))
     dialog.put(Filter("medium", ("ethernet",)))
-    assert dialog.name.text() == "20h às 23h, Cabo" and dialog.done_button.isEnabled()
+    assert dialog.name.text() == "Cabo · 20h às 23h" and dialog.done_button.isEnabled()
     dialog._done()
     assert dialog.side is not None
     page.change(sides=(dialog.side, Side("Madrugada", (Filter("hour", ("0", "2", "4")),))))
     settle(window)
-    assert names(page)[1] == "Madrugada" and "feitos à mão" in page.split_button.text()
+    assert names(page)[1] == "Madrugada" and "Voltar às linhas" in page.split_button.text()
     page.name_side("side:1", "Tarde da noite")
     settle(window)
     assert names(page)[1] == "Tarde da noite"
@@ -208,7 +316,7 @@ def test_adjusting_a_chart_changes_it_in_place(page: AnalysisPage, window: MainW
     page.drawer._set(metric="latency_ms", summary="p90")
     settle(window)
     assert page.cards[1] is card and card.plots[0] is plot  # it did not blink
-    assert card.title.text() == "Curva do dia: Latência"
+    assert card.title.text() == "Latência ao longo do dia"
     page.drawer._set(chart=Chart.SPREAD)
     settle(window)
     assert card.plots[0] is not plot and "Distribuição" in card.title.text()
@@ -235,19 +343,19 @@ def test_adding_moving_and_removing(page: AnalysisPage, window: MainWindow) -> N
     popup.pick("calendar")
     settle(window)
     assert page.board is not None and page.board.views[-1].chart is Chart.CALENDAR
-    page._chart_asked(7, "before")
-    assert page.board.views[6].chart is Chart.CALENDAR
-    page._chart_asked(6, "again")
-    assert [v.chart for v in page.board.views[6:8]] == [Chart.CALENDAR] * 2
+    page._chart_asked(9, "before")
+    assert page.board.views[8].chart is Chart.CALENDAR
+    page._chart_asked(8, "again")
+    assert [v.chart for v in page.board.views[8:10]] == [Chart.CALENDAR] * 2
     settle(window)
     said: list[object] = []
     window.ctx.said.connect(said.append)
-    page._chart_asked(6, "remove")
+    page._chart_asked(8, "remove")
     settle(window)
-    assert len(page.cards) == 8 and window.toast.isVisible()
+    assert len(page.cards) == 10 and window.toast.isVisible()
     window.toast.act.click()
     settle(window)
-    assert len(page.cards) == 9
+    assert len(page.cards) == 11
 
 
 def test_dropping_a_chart_on_another(page: AnalysisPage, window: MainWindow) -> None:
@@ -368,19 +476,21 @@ def test_filters_that_leave_nothing(page: AnalysisPage, window: MainWindow) -> N
 
 def test_a_panel_of_mine(page: AnalysisPage, window: MainWindow) -> None:
     ctx = window.ctx
+    page.open_ready("free")
+    settle(window)
     page.split_by("room")
     page.keep_as("Minha casa")
     settle(window)
-    assert page.title.text() == "Minha casa" and ctx.config.panel == page.saved
+    assert shown(page) == "Minha casa" and ctx.config.panel == page.saved
     page.change(columns=1)
     settle(window)
-    assert page.title.text() == "Minha casa •"  # not saved yet
+    assert shown(page) == "Minha casa •"  # not saved yet
     page.save()
     settle(window)
-    assert page.title.text() == "Minha casa"
+    assert shown(page) == "Minha casa"
     page.open_ready("isps")
     settle(window)
-    assert page.title.text() == "Operadoras" and page.saved is None
+    assert page.tabs.key == "isps" and page.saved is None
     popup = page._pick_panel()
     popup.pick(f"mine:{ctx.db.boards.list()[0].id}")
     settle(window)
@@ -410,7 +520,7 @@ def test_a_broken_panel_does_not_stop_the_screen(six_weeks: AppContext, window: 
     six_weeks.db.boards.save(broken)
     six_weeks.save_config(six_weeks.config.with_(panel="x"))
     window.show_screen("compare")
-    assert settle(window).title.text() == "Comparar"
+    assert settle(window).tabs.key == "isps"
 
 
 def test_saved_filters(
@@ -460,13 +570,13 @@ def test_everything_can_be_taken_out(
     takeaway.save_board_file(window.ctx, page, found)
     made = {p.name: p for p in saved_as.iterdir() if p.is_file()}
     assert {p.suffix for p in made.values()} == {".pdf", ".png", ".html", ".csv", ".json"}
-    chart = made["curva-do-dia-download.csv"].read_text("utf-8-sig")
+    chart = made["download-ao-longo-do-dia.csv"].read_text("utf-8-sig")
     head, *lines = csv.reader(io.StringIO(chart), delimiter=";")
     assert head[:2] == ["Hora", "Operadora A (Mbps)"]
     assert float(lines[0][1].replace(",", ".")) > 100
-    runs = made["comparar.csv"].read_text("utf-8-sig").splitlines()
+    runs = made["operadoras.csv"].read_text("utf-8-sig").splitlines()
     assert len(runs) == 1 + sum(len(s.rows) for s in found.sides)
-    assert Board.from_dict(json.loads(made["comparar.json"].read_text("utf-8"))) == found.board
+    assert Board.from_dict(json.loads(made["operadoras.json"].read_text("utf-8"))) == found.board
     page._chart_asked(1, "copy")
     assert not QGuiApplication.clipboard().image().isNull()
     page._chart_asked(1, "copy_data")
@@ -475,7 +585,7 @@ def test_everything_can_be_taken_out(
 
 def test_the_picture_has_the_theme_of_the_window(page: AnalysisPage, saved_as: Path) -> None:
     page._chart_asked(1, "image")
-    image = QImage(str(saved_as / "curva-do-dia-download.png"))
+    image = QImage(str(saved_as / "download-ao-longo-do-dia.png"))
     assert image.pixelColor(3, 3).name().upper() == LIGHT.surface
 
 
@@ -486,16 +596,16 @@ def test_a_report_of_several_panels(
     dialog = AssembleDialog(window.ctx, page, page.answer)
     qtbot.addWidget(dialog)
     checks = {check.text(): (check, note) for check, note, _ in dialog.boards}
-    check, note = checks["Casa"]
+    check, note = checks["Cômodos"]
     check.setChecked(True)
     note.setText("O quarto é o pior.")
     card = dialog._cards[[b[0] for b in dialog.boards].index(check)]
     while dialog._cards[0] is not card:
         dialog.move_card(card, -1)
-    assert [a.board.name for a in dialog.answers()] == ["Casa", "Comparar"]
+    assert [a.board.name for a in dialog.answers()] == ["Cômodos", "Operadoras"]
     dialog._save(pdf=False)
     html = (saved_as / "relatório-da-internet.html").read_text("utf-8")
-    assert html.index("O quarto é o pior.") < html.index("Comparar")
+    assert html.index("O quarto é o pior.") < html.index(">Operadoras<")
 
 
 def test_a_panel_from_a_file(
@@ -510,7 +620,7 @@ def test_a_panel_from_a_file(
     monkeypatch.setattr(takeaway, "open_board_file", lambda _: text)
     page.open_file()
     settle(window)
-    assert page.title.text() == "De um amigo" and len(page.cards) == 1
+    assert shown(page) == "De um amigo" and len(page.cards) == 1
 
 
 def test_the_numbers_are_the_same_as_the_answer(page: AnalysisPage) -> None:
@@ -526,7 +636,7 @@ def test_the_numbers_are_the_same_as_the_answer(page: AnalysisPage) -> None:
 
 def test_the_screen_never_stops_for_long(page: AnalysisPage, window: MainWindow) -> None:
     """The goal is 0,05 s; ten times that, for a slow computer with other tests running."""
-    page.split_by("isp")
+    page.open_ready("free")
     settle(window)
     longest = 0.0
     page.split_by("room")

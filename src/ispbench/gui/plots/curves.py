@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QKeyEvent, QMouseEvent, QPainterPath, QWheelEvent
+from PySide6.QtGui import QKeyEvent, QLinearGradient, QMouseEvent, QPainterPath, QWheelEvent
 
 from ispbench import textfmt
 from ispbench.explore.board import View
@@ -93,8 +93,14 @@ class CurvesPlot(Plot):
     def height_at(self, width: int) -> int:
         if self.compact:
             return 190
-        named = [c.name for c in self.curves.curves if not c.faint]
-        return (250 if width > 700 else 220) + max(24, self.legend_high(named, width))
+        named = [c for c in self.curves.curves if not c.faint]
+        # As wide as the name and the number take, whatever their weights.
+        texts = [f"{c.name}   {self._worth(c)}" for c in named]
+        alone = any(c.typical is not None for c in named)
+        return (250 if width > 700 else 220) + max(24, self.legend_high(texts, width, alone=alone))
+
+    def _worth(self, curve: Curve) -> str:
+        return "" if curve.typical is None else textfmt.unit(curve.typical, self.curves.unit)
 
     # --- scales ---------------------------------------------------------------------------------
 
@@ -176,8 +182,9 @@ class CurvesPlot(Plot):
         curves, t = self.curves, look.t
         named = [c for c in curves.curves if not c.faint]
         top = 4.0
-        if len(named) > 1 and not self.compact:
-            top = look.legend([(c.name, c.side) for c in named], 0.0, width)
+        worth = [self._worth(c) for c in named]
+        if (len(named) > 1 or any(worth)) and not self.compact:
+            top = look.legend([(c.name, c.side) for c in named], 0.0, width, worth=worth)
         self._log = self.view.axis == "log" and curves.axis != "value"
         self._y = low, high = self._range()
         self._log = self._log and low > 0
@@ -191,7 +198,8 @@ class CurvesPlot(Plot):
         side = max((look.width_of(text) for text in texts), default=20.0) + 12
         self._box = box = QRectF(side, top + 18, width - side - 12, height - top - 18 - 24)
         if unit:
-            look.text(QRectF(0, top - 2, 120, 16), unit)
+            text = f"{unit}, {curves.caption}" if curves.caption else unit
+            look.text(QRectF(0, top - 2, 200, 16), text)
         for value, text in zip(ticks, texts, strict=True):
             y = self.py(value)
             look.pen(t.chart_grid if value or low < 0 else t.border, 1.0)
@@ -207,6 +215,9 @@ class CurvesPlot(Plot):
         for curve in curves.curves:
             if band and curve.band:
                 self._band(look, curve)
+        # From zero up: under a cut axis, the area would lie about how much there is.
+        if len(curves.curves) == 1 and curves.axis in ("hour", "time") and low == 0:
+            self._area(look, named[0])
         for value, _ in curves.lines:
             self._reference(look, value)
         for curve in curves.curves:
@@ -232,7 +243,8 @@ class CurvesPlot(Plot):
                 QPointF(x + 1, y - 8),
             ]
         )
-        look.text(QRectF(look.width_of(self.curves.unit) + 12, box.top() - 20, 200, 16),
+        unit = self.curves.unit + (f", {self.curves.caption}" if self.curves.caption else "")
+        look.text(QRectF(look.width_of(unit) + 12, box.top() - 20, 200, 16),
                   tr("não começa em zero"), size=10)  # fmt: skip
 
     def _bottom(self, look: Look) -> None:
@@ -258,6 +270,30 @@ class CurvesPlot(Plot):
         if axis == "value" and self.curves.unit:
             look.text(QRectF(box.right() - 100, box.top() - 20, 100 + 10, 16),
                       f"{self.curves.metric} ({self.curves.unit})", RIGHT)  # fmt: skip
+
+    def _area(self, look: Look, curve: Curve) -> None:
+        """A single line stands on a soft floor of its own color."""
+        gap, box = self.curves.gap or math.inf, self._box
+        shade = QLinearGradient(0, box.top(), 0, box.bottom())
+        shade.setColorAt(0, look.ink(look.color(curve.side), 0.20))
+        shade.setColorAt(1, look.ink(look.color(curve.side), 0.0))
+        stretch: list[QPointF] = []
+        last = -math.inf
+        for x, y in [*curve.line, (math.inf, 0.0)]:
+            if x - last > gap or x == math.inf:
+                if len(stretch) > 1:
+                    path = QPainterPath(QPointF(stretch[0].x(), box.bottom()))
+                    for point in stretch:
+                        path.lineTo(point)
+                    path.lineTo(stretch[-1].x(), box.bottom())
+                    path.closeSubpath()
+                    look.painter.setPen(Qt.PenStyle.NoPen)
+                    look.painter.setBrush(shade)
+                    look.painter.drawPath(path)
+                stretch = []
+            if x < math.inf:
+                stretch.append(QPointF(self.px(x), self.py(y)))
+                last = x
 
     def _band(self, look: Look, curve: Curve) -> None:
         gap = self.curves.gap or math.inf

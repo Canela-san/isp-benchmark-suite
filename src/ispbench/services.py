@@ -336,8 +336,11 @@ def move_runs(db: Database, run_ids: Sequence[str], scenario: Scenario) -> int:
     """Put runs in another scenario. The marks that compare a run with what its scenario declares
     ("this was 5 GHz, not 6") are made again for the new one. Returns how many moved."""
     found = [db.runs.get(run_id) for run_id in run_ids]
-    marks = _marks(scenario, [r for r in found if r and r.scenario_id != scenario.id])
-    return _put(db, scenario, marks)
+    moving = [r for r in found if r and r.scenario_id != scenario.id]
+    count = _put(db, scenario, _marks(scenario, moving))
+    for place in {scenario.id, *(r.scenario_id for r in moving)}:
+        db.runs.mark_ports(place)
+    return count
 
 
 def recheck_marks(db: Database, scenario: Scenario) -> int:

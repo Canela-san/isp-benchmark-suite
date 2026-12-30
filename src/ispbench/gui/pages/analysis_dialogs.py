@@ -16,10 +16,12 @@ from PySide6.QtWidgets import (
     QMenu,
     QPlainTextEdit,
     QScrollArea,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )  # fmt: skip
 
+from ispbench import textfmt
 from ispbench.domain.clock import utc_now
 from ispbench.domain.ids import new_id
 from ispbench.domain.models import Arranged
@@ -48,7 +50,7 @@ from ispbench.gui.widgets import (
     label,
     row,
 )  # fmt: skip
-from ispbench.i18n import tr
+from ispbench.i18n import N_, tr
 
 
 def _dialog(dialog: QDialog, title: str) -> QVBoxLayout:
@@ -60,8 +62,17 @@ def _dialog(dialog: QDialog, title: str) -> QVBoxLayout:
     return layout
 
 
+OWN_ROWS = (
+    ("scenario", N_("Internet")),
+    ("connection", N_("Meio")),
+    ("room", N_("Cômodo")),
+)
+"""What makes most of the lines, each in a line of its own: whose internet, by what, and where."""
+
+
 class SideDialog(QDialog):
-    """``Operadora A, à noite, no cabo``: a name and the filters that make it."""
+    """``Operadora A · Cabo``, or ``Operadora B · Wi-Fi 6 · Quarto``: a line made of whose internet
+    it is, by what and where, and of any other filter."""
 
     def __init__(self, ctx: AppContext, parent: QWidget, table: Table, side: Side | None) -> None:
         super().__init__(parent)
@@ -70,31 +81,47 @@ class SideDialog(QDialog):
         self.side: Side | None = side
         self.filters = list(side.filters) if side else []
         self._named = side is not None
-        layout = _dialog(self, tr("Um lado com filtros próprios"))
-        layout.addWidget(label(tr("Entram neste lado as medições que passam por todos os filtros."),
+        layout = _dialog(self, tr("Uma linha sob medida"))
+        layout.addWidget(label(tr("Escolha o que entra nela. O que ficar sem escolha entra todo."),
                                "muted"))  # fmt: skip
+        self.rows: dict[str, Flow] = {}
+        for field, name in OWN_ROWS:
+            holder = QWidget()
+            flow = self.rows[field] = Flow()
+            holder.setLayout(flow)
+            title = label(tr(name), "label")
+            layout.addWidget(title)
+            layout.addWidget(holder)
+        layout.addWidget(label(tr("Horário, data e o que mais quiser"), "label"))
         holder = QWidget()
         self.line = Flow()
         holder.setLayout(self.line)
         layout.addWidget(holder)
-        self.count = label("", "muted")
-        layout.addWidget(self.count)
+        layout.addWidget(label(tr("Nome"), "label"))
         self.name = QLineEdit(side.name if side else "")
         self.name.setAccessibleName(tr("Nome"))
         self.name.setMaxLength(80)
         self.name.textEdited.connect(lambda _: setattr(self, "_named", True))
-        layout.addWidget(label(tr("Nome"), "label"))
         layout.addWidget(self.name)
         layout.addStretch(1)
-        self.done_button = button(tr("Usar este lado"), "primary", on_click=self._done)
-        layout.addLayout(row(None, button(tr("Cancelar"), on_click=self.reject), self.done_button))
-        self.setMinimumSize(520, 300)
+        self.count = label("", "muted", wrap=False)
+        self.done_button = button(tr("Pôr no gráfico"), "primary", on_click=self._done)
+        self.done_button.setDefault(True)
+        layout.addLayout(
+            row(self.count, None, button(tr("Cancelar"), on_click=self.reject), self.done_button)
+        )
+        self.setMinimumSize(600, 440)
         self._fill()
 
     def _fill(self) -> None:
         t = self.ctx.tokens
+        own = [field for field, _ in OWN_ROWS]
+        for field in own:
+            self._fill_row(field)
         clear_layout(self.line)
         for wanted in self.filters:
+            if wanted.field in own and not wanted.exclude:
+                continue
             chip = Chip(describe(wanted, self.table), t)
             chip.opened.connect(partial(self._edit, wanted, chip))
             chip.removed.connect(partial(self.put, Filter(wanted.field)))
@@ -102,10 +129,42 @@ class SideDialog(QDialog):
         self.more = chip_button(tr("Filtro"), t, "plus", on_click=self._pick)
         self.line.addWidget(self.more)
         n = sum(self.table.mask(self.filters))
-        self.count.setText(tr("{n} de {total} medições").format(n=n, total=self.table.size))
+        of_all = (textfmt.number(v, 0) for v in (n, self.table.size))
+        self.count.setText(tr("{n} de {total} medições").format(n=next(of_all), total=next(of_all)))
         if not self._named:
-            self.name.setText(", ".join(describe(f, self.table) for f in self.filters)[:80])
+            order = {field: place for place, field in enumerate((own[0], "medium", *own[1:]))}
+            known = sorted(self.filters, key=lambda f: order.get(f.field, len(order)))
+            self.name.setText(" · ".join(describe(f, self.table) for f in known)[:80])
         self.done_button.setEnabled(n > 0)
+
+    def _now(self, field: str) -> tuple[str, ...]:
+        found = next((f for f in self.filters if f.field == field), None)
+        return found.values if found is not None and not found.exclude else ()
+
+    def _fill_row(self, field: str) -> None:
+        flow, chosen = self.rows[field], self._now(field)
+        counts = self.table.counts(field, self.filters)
+        clear_layout(flow)
+        for key, name in self.table.names(field).items():
+            choice = QToolButton()
+            choice.setProperty("role", "tool")
+            choice.setCheckable(True)
+            choice.setChecked(key in chosen)
+            choice.setText(f"{name} · {textfmt.number(counts[key], 0)}")
+            choice.setAccessibleName(f"{name}, {textfmt.runs(counts[key])}")
+            choice.setEnabled(counts[key] > 0 or key in chosen)
+            choice.setCursor(Qt.CursorShape.PointingHandCursor)
+            choice.clicked.connect(partial(self.turn, field, key))
+            flow.addWidget(choice)
+        if not self.table.names(field):
+            flow.addWidget(label(tr("Nenhuma medição diz isto"), "small"))
+
+    def turn(self, field: str, key: str, on: bool | None = None) -> None:
+        """One of the values, in or out. None in is the same as all of them."""
+        del on
+        now = self._now(field)
+        kept = tuple(v for v in now if v != key) if key in now else (*now, key)
+        self.put(Filter(field, kept))
 
     def _pick(self, anchor: QWidget) -> None:
         entries = [Entry(WHEN + ":" + key, tr(name), tr("Quando")) for key, name in PRESETS]
@@ -140,7 +199,7 @@ class SideDialog(QDialog):
 
     def _done(self) -> None:
         color = self.side.color if self.side else ""
-        name = self.name.text().strip() or tr("Meu lado")
+        name = self.name.text().strip() or tr("Minha linha")
         self.side = Side(name, tuple(self.filters), color)
         self.accept()
 

@@ -77,6 +77,14 @@ HELP: dict[str, tuple[str, str]] = {
         N_("Jitter"),
         N_("O quanto esse tempo varia. Atrapalha chamadas de vídeo e jogos."),
     ),
+    "stability": (
+        N_("Estabilidade"),
+        N_(
+            "De 0 a 100, o quanto dá para contar com a conexão: junta perda, jitter, picos de "
+            "latência, microcortes, constância do download e a porta do cabo. Metade da nota é a "
+            "média deles e metade é o pior."
+        ),
+    ),
     "loss": (
         N_("Perda de pacotes"),
         N_("Dados que se perdem no caminho e precisam ser reenviados."),
@@ -648,6 +656,52 @@ class MetricTile(Card):
         self.body.addStretch(1)  # numbers side by side stay on the same line
         self.setAccessibleName(f"{name}: {value}. {detail}".strip())
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+
+
+class LeaderTile(QPushButton):
+    """Who is ahead in a number, by how much, and whether that is for sure. A click shows where it
+    comes from."""
+
+    def __init__(
+        self, title: str, value: str, name: str, color: str, detail: str, *, sure: bool = True
+    ) -> None:
+        super().__init__()
+        self.setProperty("role", "leader")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        body = QVBoxLayout(self)
+        body.setContentsMargins(16, 12, 14, 12)
+        body.setSpacing(3)
+        body.addWidget(label(title, "label", wrap=False))
+        self.value = tabular(label(value, "number", wrap=False))
+        body.addWidget(self.value)
+        if name:
+            mark = QLabel()
+            mark.setFixedSize(10, 10)
+            fill = color if sure else "transparent"
+            mark.setStyleSheet(
+                f"background: {fill}; border: 2px solid {color}; border-radius: 5px;"
+            )
+            who = label(name, "strong", wrap=False)
+            who.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            who.setToolTip(name)
+            line = row(mark, who, spacing=7)
+            line.setStretch(1, 1)
+            body.addLayout(line)
+        if detail:
+            body.addWidget(label(detail, "small"))
+        body.addStretch(1)
+        self.setAccessibleName(". ".join(part for part in (title, value, name, detail) if part))
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        for child in self.findChildren(QLabel):
+            child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt
+        layout = self.layout()
+        return layout.sizeHint() if layout is not None else super().sizeHint()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt
+        layout = self.layout()
+        return layout.minimumSize() if layout is not None else super().minimumSizeHint()
 
 
 def level_badge(level: Level | None, tokens: Tokens) -> QLabel:

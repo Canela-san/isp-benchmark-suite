@@ -23,6 +23,7 @@ OUTAGE: Final = "outage"
 VPN: Final = "vpn"
 CPU_BUSY: Final = "cpu_busy"
 PORT_SLOWED: Final = "port_slowed"
+PORT_BELOW: Final = "port_below"
 SPEED_TEST_FAILED: Final = "speedtest_failed"
 NO_NETWORK: Final = "no_network"
 LEGACY_IMPORT: Final = "legacy_import"
@@ -57,6 +58,10 @@ DESCRIPTIONS: Final[dict[str, str]] = {
     ),
     PORT_SLOWED: N_(
         "A porta de rede baixou de velocidade durante a medição: confira o cabo e os conectores."
+    ),
+    PORT_BELOW: N_(
+        "A porta de rede estava mais lenta do que já foi aqui: costuma ser o cabo, o conector ou a "
+        "porta do roteador."
     ),
     SPEED_TEST_FAILED: N_("O teste de velocidade falhou."),
     NO_NETWORK: N_("Não havia conexão com a rede."),

@@ -24,6 +24,7 @@ charts of their own."""
 class Chart(StrEnum):
     DIFFERENCE = "difference"
     DAY = "day"
+    STABILITY = "stability"
     TIME = "time"
     DELIVERY = "delivery"
     SPREAD = "spread"
@@ -40,7 +41,8 @@ class Chart(StrEnum):
 
 CHARTS: dict[Chart, tuple[str, str]] = {
     Chart.DIFFERENCE: (N_("Diferença em todas as métricas"), N_("Em que cada lado é melhor?")),
-    Chart.DAY: (N_("Curva do dia"), N_("Em que horário piora?")),
+    Chart.DAY: (N_("Ao longo do dia"), N_("Em que horário piora?")),
+    Chart.STABILITY: (N_("Estabilidade"), N_("Dá para contar com ela?")),
     Chart.TIME: (N_("Linha do tempo"), N_("Como foi ao longo dos dias?")),
     Chart.DELIVERY: (N_("Curva de entrega"), N_("Em quantos por cento das vezes chega a tanto?")),
     Chart.SPREAD: (N_("Distribuição"), N_("É constante ou varia muito?")),
@@ -55,7 +57,9 @@ CHARTS: dict[Chart, tuple[str, str]] = {
     Chart.USES: (N_("Para que cada um serve"), N_("Dá para jogar, trabalhar e ver filmes?")),
 }
 """The name of each chart and the question it answers."""
-WITHOUT_METRIC = frozenset({Chart.DIFFERENCE, Chart.FALLS, Chart.LEGS, Chart.WITHIN, Chart.USES})
+WITHOUT_METRIC = frozenset(
+    {Chart.DIFFERENCE, Chart.STABILITY, Chart.FALLS, Chart.LEGS, Chart.WITHIN, Chart.USES}
+)
 REPEATED = frozenset({Chart.DAY, Chart.TIME, Chart.DELIVERY, Chart.SPREAD, Chart.SCATTER})
 """Charts that can be drawn once for each group, with the same scale."""
 

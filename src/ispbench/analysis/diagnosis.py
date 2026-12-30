@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from ispbench import textfmt
+from ispbench.analysis.cable import is_below
 from ispbench.analysis.dns_advice import Problem, dns_advice
 from ispbench.analysis.metrics import RunMetrics
 from ispbench.domain import Medium, ResultStatus, RunBundle, RunStatus
@@ -213,6 +214,32 @@ def diagnose(
                 tr("Reinicie o roteador."),
             ),
             tuple(router_evidence),
+            sure=True,
+        )
+
+    if run.iface_kind is Medium.ETHERNET and is_below(run):
+        during = run_flags.PORT_SLOWED in run.flags
+        return Diagnosis(
+            Culprit.SLOW_CABLE,
+            tr("O cabo está mais lento do que pode."),
+            tr(
+                "A porta de rede baixou de velocidade durante a medição. Isso acontece quando um "
+                "dos quatro pares de fios perde o contato."
+            )
+            if during
+            else tr(
+                "A porta de rede combinou {now}, e aqui ela já foi mais rápida. Isso acontece "
+                "quando um dos quatro pares de fios perde o contato."
+            ).format(now=textfmt.link(run.link_mbps)),
+            (
+                tr("Aperte o conector nas duas pontas: a trava precisa clicar."),
+                tr("Troque o cabo por um de categoria 5e ou 6."),
+                tr("Teste outra porta do roteador."),
+            ),
+            (
+                _ev(N_("Velocidade do cabo"), textfmt.link(run.link_mbps)),
+                _ev(N_("Download"), textfmt.mbps(m.download_mbps)),
+            ),
             sure=True,
         )
 

@@ -40,6 +40,8 @@ class FakeWorld:
     """The computer is asleep from one second to the other."""
     network: Callable[[float], str] = lambda _: "Rede de casa"
     """The name of the Wi-Fi at each moment; empty for the cable."""
+    port: tuple[tuple[float, float], ...] = ()
+    """What the port of the cable says from each second on: ``(from, Mbps)``."""
     start: float = NOON
     now: float = 0.0
     asked: int = 0
@@ -79,10 +81,14 @@ class FakeWorld:
                 self.now = end
         await asyncio.sleep(0)
 
+    def ports(self) -> dict[str, float]:
+        said = [speed for since, speed in self.port if since <= self.now]
+        return {"eth0": said[-1]} if said else {}
+
     def world(self) -> World:
         return World(
             echo=self.echo, context=self.context, links=self.links,
-            wall=lambda: self.start + self.now, sleep=self.sleep,
+            wall=lambda: self.start + self.now, sleep=self.sleep, ports=self.ports,
             tell=lambda title, text: self.told.append(f"{title}. {text}"),
         )  # fmt: skip
 
@@ -164,6 +170,33 @@ def test_long_ones_are_told_and_short_ones_are_not(home: tuple[Path, Scenario]) 
         "A internet caiu às 12:05. O roteador responde: a queda é da operadora ou da linha.",
         "A internet voltou. Ficou 3 min fora, das 12:05 às 12:08.",
     ]
+
+
+def test_the_cable_that_goes_to_a_hundred(home: tuple[Path, Scenario]) -> None:
+    path, scenario = home
+    port = ((0.0, 1000.0), (600.0, 0.0), (604.0, 100.0), (1800.0, 0.0), (1804.0, 1000.0),
+            (2400.0, 0.0), (2408.0, 1000.0))  # fmt: skip
+    fake = FakeWorld(network=lambda _: "", port=port)
+    watch(fake, path, 3600, config=Config(watch_scenario=scenario.id))
+    with Database.open(path) as db:
+        loose, slow = db.ports.list(scenario.id)
+        seconds = [parse_utc(t or "").timestamp() - NOON for t in (slow.started_at, slow.ended_at)]
+        assert seconds == pytest.approx([604, 1804], abs=2)
+        assert (slow.before_mbps, slow.after_mbps, loose.after_mbps) == (1000, 100, 0)
+        assert not db.ports.still_down()
+    (told,) = fake.told  # once, and not for the plug that lost contact for a moment
+    assert told.startswith("O cabo caiu para 100 Mbps. A porta de rede estava a 1 Gbps")
+
+
+def test_a_drop_of_the_cable_ends_when_nobody_is_looking(home: tuple[Path, Scenario]) -> None:
+    path, scenario = home
+    fake = FakeWorld(network=lambda _: "", port=((0.0, 1000.0), (600.0, 100.0)))
+    settings = Config(watch_scenario=scenario.id, watch_notify="none")
+    watch(fake, path, 900, config=settings)
+    with Database.open(path) as db:
+        (slow,) = db.ports.list(scenario.id)
+        assert slow.ended_at is not None and not fake.told
+        assert parse_utc(slow.ended_at).timestamp() - NOON == pytest.approx(900, abs=5)
 
 
 def test_nobody_is_woken_up(home: tuple[Path, Scenario]) -> None:

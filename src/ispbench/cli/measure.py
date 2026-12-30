@@ -528,6 +528,10 @@ def measure(
         if campaign_id is not None and db.campaigns.get(campaign_id) is None:
             bundle = replace(bundle, run=replace(bundle.run, campaign_id=None))
         db.runs.add(bundle)
+        if db.runs.mark_ports(scenario.id):  # it takes knowing the runs before to say it is slow
+            marked = db.runs.get(bundle.run.id)
+            if marked is not None:
+                bundle = replace(bundle, run=replace(bundle.run, flags=marked.flags))
         saved.append(bundle)
 
     async def work() -> None:

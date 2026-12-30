@@ -24,6 +24,7 @@ from ispbench.domain import (
     Computer,
     Outage,
     Place,
+    PortDrop,
     Profile,
     RunBundle,
     RunPrivate,
@@ -288,6 +289,10 @@ def test_outages_and_events_travel(filled: Database, tmp_path: Path) -> None:
     )
     filled.outages.save(ended)
     filled.outages.save(replace(ended, id=new_id(), started_at=later, ended_at=None))
+    slow = PortDrop(id=new_id(), scenario_id=scenario.id, started_at=at, ended_at=later,
+                    before_mbps=1000.0, after_mbps=100.0)  # fmt: skip
+    filled.ports.save(slow)
+    filled.ports.save(replace(slow, id=new_id(), started_at=later, ended_at=None))
     everywhere = events.write(filled, "Mudei de plano", datetime(2026, 12, 20, tzinfo=UTC))
     here = events.write(
         filled, "O técnico veio", datetime(2026, 12, 21, tzinfo=UTC), scenario_id=scenario.id
@@ -298,6 +303,7 @@ def test_outages_and_events_travel(filled: Database, tmp_path: Path) -> None:
         import_file(other, target)
         # The one going on would look like an outage of the other computer, now.
         assert other.outages.list(scenario.id) == [ended]
+        assert other.ports.list(scenario.id) == [slow]
         assert len(other.outages.spans(scenario.id)) == 1
         assert other.milestones.list() == [here, everywhere]
         mine = events.write(other, "Do meu jeito", datetime(2026, 12, 20, tzinfo=UTC), old=here)

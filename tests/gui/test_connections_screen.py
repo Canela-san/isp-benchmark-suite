@@ -353,6 +353,7 @@ def test_comparing_the_cable_with_the_wifi_of_another_home_warns(
     copies = [replace(b, run=replace(b.run, id=f"x{b.run.id}"), private=None) for b in pairs]
     fill(ctx, other, copies)
     window.show_screen("compare")
+    window.compare.open_ready("free")
     page = settle(window)
     assert page.answer is not None
     keys = [c.key for c in page.answer.choices]

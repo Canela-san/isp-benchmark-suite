@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from ispbench import paths, textfmt
+from ispbench.analysis.cable import is_below
 from ispbench.analysis.metrics import run_metrics
 from ispbench.campaigns import courtesy, plan
 from ispbench.campaigns.courtesy import NoSpeed
@@ -488,6 +489,16 @@ def message_after(db: Database, campaign: Campaign, bundles: Sequence[RunBundle]
             tr("A medição das {time} ficou registrada como falha.").format(
                 time=textfmt.clock(metrics.local_time)
             ),
+            problem=True,
+        )
+    slow = next((b.run for b in bundles if is_below(b.run)), None)
+    if slow is not None:
+        return Message(
+            tr("O cabo está mais lento do que pode"),
+            tr(
+                "A porta de rede está a {speed}, e aqui já foi mais rápida. Costuma ser um cabo, "
+                "um conector ou uma porta com defeito."
+            ).format(speed=textfmt.link(slow.link_mbps)),
             problem=True,
         )
     if metrics.outages:

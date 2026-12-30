@@ -20,7 +20,7 @@ class Ready:
     name: str
     question: str
     """What it answers."""
-    make: Callable[[Table], Board]
+    make: Callable[[Table, str], Board]
 
     @property
     def title(self) -> str:
@@ -31,40 +31,138 @@ def _month() -> tuple[Filter, ...]:
     return (Filter(WHEN, ("last:30",)),)
 
 
-def _compare(_: Table) -> Board:
-    return Board(
-        split="source",
+MAIN = (
+    View(Chart.DAY, "latency_ms", summary="mean", wide=True),
+    View(Chart.DAY, "download_mbps", summary="mean", lines=("plan",)),
+    View(Chart.DAY, "upload_mbps", summary="mean", lines=("plan",)),
+    View(Chart.STABILITY, wide=True),
+)
+"""What every comparison starts with: how fast it answers, how much it brings and takes through the
+day, and whether it can be counted on."""
+
+# --- the comparisons ------------------------------------------------------------------------------
+
+
+def _sources(table: Table, mask: bytes) -> list[str]:
+    """Each connection of each home, the most measured first."""
+    counts = tally(table, "source", mask)
+    return sorted(counts, key=lambda k: (-counts[k], k))
+
+
+def home_of(table: Table, wanted: str = "") -> str:
+    """The scenario to look inside: the one asked for, or else the most measured."""
+    counts = tally(table, "scenario", table.mask(()))
+    if wanted in counts:
+        return wanted
+    return max(counts, key=lambda k: (counts[k], k), default="")
+
+
+def _inside(board: Board, home: str) -> Board:
+    return board.with_filter(Filter("scenario", (home,))) if home else board
+
+
+def _alone(table: Table, home: str) -> Board:
+    """One connection by itself: the most measured of the home."""
+    where = home_of(table, home)
+    board = _inside(
+        Board(
+            split="source",
+            views=(
+                *MAIN,
+                View(Chart.TIME, "download_mbps", lines=("plan",)),
+                View(Chart.TIME, "latency_ms"),
+                View(Chart.WEEK, "download_mbps"),
+                View(Chart.DELIVERY, "download_mbps", lines=("plan",)),
+                View(Chart.USES),
+                View(Chart.FALLS),
+            ),
+        ),
+        where,
+    )
+    most = _sources(table, table.mask(board.filters))
+    return board.with_(picked=tuple(most[:1]))
+
+
+def _isps(table: Table, _: str) -> Board:
+    """By the cable when it says enough of two of them: the Wi-Fi puts its own limits on all. Else
+    each connection of each ISP is a line of its own."""
+    board = Board(
+        split="scenario",
         views=(
+            *MAIN,
             View(Chart.DIFFERENCE, wide=True),
-            View(Chart.DAY, "download_mbps", lines=("plan",)),
-            View(Chart.DAY, "latency_ms"),
             View(Chart.DELIVERY, "download_mbps", lines=("plan",)),
             View(Chart.SPREAD, "latency_ms"),
             View(Chart.USES, wide=True),
             View(Chart.FALLS, wide=True),
         ),
     )
+    for medium in ("ethernet", "wifi"):
+        found = tally(table, "scenario", table.mask((Filter("medium", (medium,)),)))
+        if len(found) > 1 and len(found) == len(table.names("scenario")):
+            return board.only(medium)
+    return board.with_(split="source")
 
 
-def _isps(table: Table) -> Board:
-    """By the cable when every ISP has enough of it: the Wi-Fi puts its own limits on both."""
-    board = _compare(table).with_(split="isp")
-    counts = tally(table, "medium", table.mask(()))
-    if not counts["ethernet"]:
-        return board
-    by_cable = tally(table, "isp", table.mask((Filter("medium", ("ethernet",)),)))
-    every = list(table.names("isp"))
-    days = {
-        isp: len({d for d, own, medium in zip(table.days, table.column("isp"),
-                                              table.column("medium"), strict=True)
-                  if own == isp and medium == "ethernet"})
-        for isp in every
-    }  # fmt: skip
-    enough = [k for k in every if by_cable[k] and days[k] >= 5]
-    return board.only("ethernet") if len(enough) > 1 and len(enough) == len(every) else board
+def _media(table: Table, home: str) -> Board:
+    where = home_of(table, home)
+    counts = tally(table, "medium", table.mask((Filter("scenario", (where,)),)) if where
+                   else table.mask(()))  # fmt: skip
+    # Only by Wi-Fi, but by more than one kind: those are what there is to compare.
+    split = "medium" if len(counts) > 1 else "connection"
+    return _inside(
+        Board(
+            split=split,
+            views=(
+                *MAIN,
+                View(Chart.DIFFERENCE, wide=True),
+                View(Chart.LEGS),
+                View(Chart.SPREAD, "download_mbps"),
+                View(Chart.SCATTER, "download_mbps", other="signal_dbm"),
+                View(Chart.BARS, "wifi_use_pct", by="connection"),
+            ),
+        ),
+        where,
+    )
 
 
-def _week(_: Table) -> Board:
+def _rooms(table: Table, home: str) -> Board:
+    where = home_of(table, home)
+    return _inside(
+        Board(
+            split="room",
+            views=(
+                *MAIN,
+                View(Chart.BARS, "download_mbps", by="room"),
+                View(Chart.BARS, "signal_dbm", by="room"),
+                View(Chart.SCATTER, "download_mbps", other="signal_dbm"),
+                View(Chart.BARS, "latency_ms", by="room"),
+                View(Chart.DIFFERENCE, wide=True),
+            ),
+        ),
+        where,
+    ).only("wifi")
+
+
+def usual(table: Table) -> str:
+    """Which comparison to open with: the first one there is something to compare in."""
+    if len(table.names("scenario")) > 1:
+        return "isps"
+    everything = table.mask(())
+    if len(tally(table, "medium", everything)) > 1:
+        return "medium"
+    wifi = table.mask((Filter("medium", ("wifi",)),))
+    return "home" if len(tally(table, "room", wifi)) > 1 else "one"
+
+
+# --- other questions ------------------------------------------------------------------------------
+
+
+def _free(_: Table, __: str) -> Board:
+    return Board(split="source", views=(*MAIN, View(Chart.DIFFERENCE, wide=True)))
+
+
+def _week(_: Table, __: str) -> Board:
     return Board(
         filters=(Filter(WHEN, ("last:7",)),),
         split="source",
@@ -78,34 +176,7 @@ def _week(_: Table) -> Board:
     )
 
 
-def _wifi_or_cable(_: Table) -> Board:
-    return Board(
-        split="medium",
-        views=(
-            View(Chart.DIFFERENCE, wide=True),
-            View(Chart.LEGS),
-            View(Chart.SPREAD, "download_mbps"),
-            View(Chart.SCATTER, "download_mbps", other="signal_dbm"),
-            View(Chart.BARS, "wifi_use_pct", by="connection"),
-            View(Chart.DAY, "jitter_ms"),
-        ),
-    )
-
-
-def _home(_: Table) -> Board:
-    return Board(
-        split="room",
-        views=(
-            View(Chart.BARS, "download_mbps", by="room"),
-            View(Chart.BARS, "signal_dbm", by="room"),
-            View(Chart.SCATTER, "download_mbps", other="signal_dbm"),
-            View(Chart.BARS, "latency_ms", by="room"),
-            View(Chart.DIFFERENCE, wide=True),
-        ),
-    ).only("wifi")
-
-
-def _before_after(table: Table) -> Board:
+def _before_after(table: Table, _: str) -> Board:
     newest = next(iter(table.around.events), None)
     split = EVENT + newest.id if newest else "source"
     return Board(
@@ -120,7 +191,7 @@ def _before_after(table: Table) -> Board:
     )
 
 
-def _calls(_: Table) -> Board:
+def _calls(_: Table, __: str) -> Board:
     metrics_ = ("latency_ms", "latency_p95_ms", "jitter_ms", "loss_pct", "micro_per_min",
                 "bufferbloat_ms", "games_ms", "call_mos")  # fmt: skip
     return Board(
@@ -137,7 +208,7 @@ def _calls(_: Table) -> Board:
     )
 
 
-def _complaint(_: Table) -> Board:
+def _complaint(_: Table, __: str) -> Board:
     return Board(
         filters=_month(),
         split="source",
@@ -151,7 +222,7 @@ def _complaint(_: Table) -> Board:
     )
 
 
-def _steady(_: Table) -> Board:
+def _steady(_: Table, __: str) -> Board:
     return Board(
         filters=_month(),
         split="source",
@@ -166,25 +237,30 @@ def _steady(_: Table) -> Board:
     )
 
 
-READY = (
-    Ready("compare", N_("Comparar"), N_("Qual é melhor, e em quê?"), _compare),
-    Ready("isps", N_("Operadoras"), N_("Qual operadora entrega mais?"), _isps),
+COMPARE = (
+    Ready("one", N_("Uma conexão"), N_("Como ela é ao longo do dia?"), _alone),
+    Ready("isps", N_("Operadoras"), N_("Qual entrega mais, e com menos falhas?"), _isps),
+    Ready("medium", N_("Cabo e Wi-Fi"), N_("Quanto o Wi-Fi tira da internet que chega?"), _media),
+    Ready("home", N_("Cômodos"), N_("Em que lugar da casa o Wi-Fi é bom?"), _rooms),
+)
+"""The four ways to compare, each one apart: they are what the screen is about."""
+OTHERS = (
     Ready("week", N_("Minha semana"), N_("Como foram os últimos 7 dias?"), _week),
-    Ready("medium", N_("Wi-Fi ou cabo"), N_("O problema é o Wi-Fi ou a operadora?"),
-          _wifi_or_cable),
-    Ready("home", N_("Casa"), N_("Qual cômodo é melhor?"), _home),
     Ready("event", N_("Antes e depois"), N_("A troca adiantou?"), _before_after),
     Ready("calls", N_("Jogos e chamadas"), N_("Trava? A que horas?"), _calls),
     Ready("steady", N_("Constância"), N_("A velocidade se mantém?"), _steady),
     Ready("complaint", N_("Reclamação"), N_("Recebo o que pago?"), _complaint),
-)  # fmt: skip
+    Ready("free", N_("Do meu jeito"), N_("Separar por qualquer coisa: horário, DNS, mês…"), _free),
+)
+READY = (*COMPARE, *OTHERS)
 _BY_KEY = {r.key: r for r in READY}
 
 
-def ready(key: str, table: Table) -> Board:
-    """Raises ``KeyError`` for one that does not exist."""
+def ready(key: str, table: Table, home: str = "") -> Board:
+    """``home``: the scenario to look inside, in the panels about one. Raises ``KeyError`` for one
+    that does not exist."""
     found = _BY_KEY[key]
-    return found.make(table).with_(name=found.title, ready=key)
+    return found.make(table, home).with_(name=found.title, ready=key)
 
 
 def restored(board: Board, table: Table) -> Board:
@@ -206,4 +282,15 @@ def suggested(metric: str) -> tuple[View, ...]:
     return tuple(found)
 
 
-__all__ = ["READY", "Ready", "ready", "restored", "suggested"]
+__all__ = [
+    "COMPARE",
+    "MAIN",
+    "OTHERS",
+    "READY",
+    "Ready",
+    "home_of",
+    "ready",
+    "restored",
+    "suggested",
+    "usual",
+]

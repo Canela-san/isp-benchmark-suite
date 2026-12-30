@@ -10,10 +10,12 @@ from PySide6.QtGui import QHideEvent, QShowEvent
 from PySide6.QtWidgets import QGridLayout, QLabel, QMenu, QWidget
 
 from ispbench import textfmt
+from ispbench.analysis.cable import Cable, Episode
 from ispbench.analysis.outages import Availability, Fall
 from ispbench.campaigns.schedule import SchedulerError
 from ispbench.domain import Medium, Place, Scenario
 from ispbench.gui import dialogs, icons
+from ispbench.gui.cable_card import cable_card
 from ispbench.gui.context import AppContext
 from ispbench.gui.timeline import OutageDays, fall_text, place_color
 from ispbench.gui.widgets import (
@@ -76,8 +78,8 @@ class OutagesPage(Page):
             header(
                 tr("Quedas"),
                 tr(
-                    "O vigia confere a internet a cada segundo, mesmo com o app fechado, e anota "
-                    "cada vez que ela cai."
+                    "O vigia confere a internet a cada segundo, mesmo com o app fechado. Anota "
+                    "cada vez que ela cai, e quando o cabo cai de gigabit para 100 Mbps."
                 ),
             )
         )
@@ -90,7 +92,10 @@ class OutagesPage(Page):
             return
         found = service.seen(ctx.db, scenario.id, days=self.period, state=service.current())
         everything = service.seen(ctx.db, scenario.id)
+        wire = service.cable(ctx.db, scenario.id, days=max(self.period, 30))
         if not everything.spans and not everything.outages:
+            if wire is not None:
+                self.add(self._cable(wire))
             self.body.addStretch(1)
             return
         media = found.media
@@ -103,10 +108,22 @@ class OutagesPage(Page):
             self.add(self._nothing())
         else:
             self.add(self._tiles(total))
+            if wire is not None and wire.slowed and chosen is not Medium.WIFI:
+                self.add(self._cable(wire))
+                wire = None
             self.add(self._days(found))
             if total.falls:
                 self.add(self._list(total))
+        if wire is not None and chosen is not Medium.WIFI:
+            self.add(self._cable(wire))
         self.body.addStretch(1)
+
+    def _cable(self, wire: Cable) -> Card:
+        def delete(episode: Episode) -> None:
+            self.ctx.db.ports.delete(episode.drops)
+            self.ctx.data_changed.emit()
+
+        return cable_card(self.ctx.tokens, wire, delete=delete)
 
     def _controls(self, scenario: Scenario, media: dict[Medium | None, int], only: str):  # type: ignore[no-untyped-def]
         period = Combo()

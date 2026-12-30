@@ -12,6 +12,8 @@ from typing import Any
 
 from ispbench import textfmt
 from ispbench.analysis import outages
+from ispbench.analysis import stability as steadiness
+from ispbench.analysis.cable import is_below
 from ispbench.analysis.compare import (
     LAN_METRICS,
     Comparison,
@@ -33,6 +35,7 @@ from ispbench.explore.board import (
     CHARTS,
     LINES,
     REPEATED,
+    SUMMARIES,
     WITHOUT_METRIC,
     Board,
     Chart,
@@ -141,6 +144,7 @@ class Maker:
         self.now = now
         self._make: dict[Chart, Callable[[View, Sequence[Chosen]], data.Data | None]] = {
             Chart.DAY: self._day,
+            Chart.STABILITY: self._steady,
             Chart.TIME: self._time,
             Chart.DELIVERY: self._delivery,
             Chart.SPREAD: self._spread,
@@ -163,6 +167,8 @@ class Maker:
             )
         elif not view.title and view.chart is Chart.SCATTER:
             title = tr("{a} e {b}").format(a=metrics.named(view.other).title, b=metric.title)
+        elif not view.title and view.chart is Chart.DAY:
+            title = tr("{metric} ao longo do dia").format(metric=metric.title)
         elif not view.title and view.chart not in WITHOUT_METRIC:
             title = f"{tr(name)}: {metric.title}"
         found = ChartAnswer(view, title, tr(question), [])
@@ -289,11 +295,67 @@ class Maker:
                 )
                 curve.counts.append(len(values))
             curve.line = _smooth(curve.line, view.smooth)
+            curve.typical = self._typical(view, side)
             curves.append(curve)
         return data.Curves(
             "hour", metrics.named(view.metric).title, self._unit(view, view.metric)[0], curves,
             lines=self._lines(view, sides), gap=2.5,
+            caption=tr("{what} de cada hora").format(what=lowered(tr(SUMMARIES[view.summary]))),
         )  # fmt: skip
+
+    def _typical(self, view: View, side: Chosen) -> float | None:
+        """What the comparison takes the side for: every day counts the same."""
+        value = sample(side.points(view.metric), view.metric).value
+        return None if value is None else value * self._unit(view, view.metric)[1]
+
+    def _steady(self, _: View, sides: Sequence[Chosen]) -> data.Steady | None:
+        groups: list[tuple[data.Steady.Group, dict[str, data.Steady.Cell]]] = []
+        for side in sides:
+            values = side.values("stability")
+            each_day = sample([(self.table.days[i], v) for i, v in values], "stability")
+            if each_day.value is None:
+                continue
+            low = high = None
+            if (n := len(each_day.days)) > 1:
+                margin = t_point(n - 1) * math.sqrt(each_day.spread / n)
+                low, high = each_day.value - margin, each_day.value + margin
+            cells = self._steady_cells([i for i, _ in values])
+            group = data.Steady.Group(
+                side.name, side.place, each_day.value,
+                None if low is None else max(0.0, low), None if high is None else min(100.0, high),
+                len(values), n, sum(v < steadiness.UNSTEADY for _, v in values), [],
+            )  # fmt: skip
+            groups.append((group, cells))
+        if not groups:
+            return None
+        columns = [(i.key, i.title, tr(i.help)) for i in steadiness.ITEMS]
+        columns.append((steadiness.PORT, tr(steadiness.PORT_NAME), tr(steadiness.PORT_HELP)))
+        columns = [c for c in columns if any(c[0] in cells for _, cells in groups)]
+        for one, cells in groups:
+            one.cells = [cells.get(key) for key, _, _ in columns]
+        return data.Steady([(title, about) for _, title, about in columns], [g for g, _ in groups])
+
+    def _steady_cells(self, rows: Sequence[int]) -> dict[str, data.Steady.Cell]:
+        """The average of each thing, and what it was worth in the score."""
+        cells = {}
+        items = [self.table.items[i] for i in rows]
+        for item in steadiness.ITEMS:
+            found = [v for m in items if (v := item.read(m.metrics)) is not None]
+            if found:
+                worth = statistics.fmean(item.score(v) for v in found)
+                text = textfmt.unit(statistics.fmean(found), item.unit)
+                if item.key == "micro_per_min":
+                    text = tr("{n}/min").format(n=text)
+                cells[item.key] = data.Steady.Cell(text, worth)
+        wired = [m.run for m in items if m.run.iface_kind is Medium.ETHERNET and m.run.link_mbps]
+        if wired:
+            slow = sum(is_below(r) for r in wired)
+            best = max(r.link_mbps or 0.0 for r in wired)
+            text = tr("lenta em {n}").format(n=slow) if slow else textfmt.link(best)
+            # Once is enough to look at the cable, however many good runs there are.
+            score = 100.0 if not slow else 60.0 if slow < 0.1 * len(wired) else 30.0
+            cells[steadiness.PORT] = data.Steady.Cell(text, score, counted=False)
+        return cells
 
     def _moment(self, day: date, step: str) -> tuple[date, float]:
         """The group of a day and where it goes on the line: at its middle."""
@@ -520,7 +582,9 @@ class Maker:
                     continue
                 values = [v for _, v in found]
                 own = view.metric in LAN_METRICS
-                each_day = sample([(i if own else self.table.days[i], v) for i, v in found])
+                each_day = sample(
+                    [(i if own else self.table.days[i], v) for i, v in found], view.metric
+                )
                 value, low, high = (
                     summarize(values, view.summary, metric.higher_is_better),
                     None,
@@ -554,10 +618,10 @@ class Maker:
     def _legs(self, _: View, sides: Sequence[Chosen]) -> data.Legs:
         found = []
         for side in sides:
-            home = sample(side.points("gateway_ms"))
-            inside = sample(side.points("within_isp_ms"))
-            after = sample(side.points("beyond_isp_ms"))
-            beyond = sample(side.points("beyond_home_ms"))
+            home = sample(side.points("gateway_ms"), "gateway_ms")
+            inside = sample(side.points("within_isp_ms"), "within_isp_ms")
+            after = sample(side.points("beyond_isp_ms"), "beyond_isp_ms")
+            beyond = sample(side.points("beyond_home_ms"), "beyond_home_ms")
             if home.value is None or beyond.value is None:
                 continue
             legs = [(0, home.value)]
@@ -724,6 +788,8 @@ class Maker:
             return tr("Este gráfico compara lados, e só há um. Escolha outro em Separar por.")
         if view.chart is Chart.WEEK_DIFFERENCE:
             return tr("Os lados não foram medidos em nenhuma hora da semana em comum.")
+        if view.chart is Chart.STABILITY:
+            return tr("Nenhuma destas medições mediu perda ou jitter.")
         if view.chart is Chart.FALLS:
             return tr("Ligue o vigia em Quedas: ele anota cada vez que a internet cai.")
         if view.chart is Chart.WITHIN:

@@ -223,6 +223,7 @@ def stylesheet(t: Tokens) -> str:
     QLabel[role="small"] {{ font-size: {s["small"]}px; color: {t.text_muted}; }}
     QLabel[role="label"] {{ font-size: {s["small"]}px; font-weight: 600; color: {t.text_muted}; }}
     QLabel[role="value"] {{ font-size: {s["h2"]}px; font-weight: 700; letter-spacing: -0.4px; }}
+    QLabel[role="number"] {{ font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }}
     QLabel[role="value-small"] {{ font-size: {s["h3"]}px; font-weight: 600; }}
     QLabel[role="live"] {{ font-size: 64px; font-weight: 700; letter-spacing: -1.5px; }}
     QLabel[role="error"] {{ color: {t.error}; }}
@@ -389,6 +390,33 @@ def stylesheet(t: Tokens) -> str:
     QToolButton[role="segment"]:hover {{ color: {t.text}; background: {t.surface}; }}
     QToolButton[role="segment"]:focus {{ border-color: {t.text}; }}
     QToolButton[role="segment"]:checked {{ background: {t.accent}; color: {t.accent_text}; }}
+    QFrame[role="tabs"] {{ border: none; border-bottom: 1px solid {t.border}; border-radius: 0; }}
+    QToolButton[role="tab"] {{
+        background: transparent; border: none; border-bottom: 3px solid transparent;
+        border-radius: 0; padding: 9px 12px 8px 12px; font-size: 15px; font-weight: 600;
+        color: {t.text_muted};
+    }}
+    QToolButton[role="tab"]:hover {{ color: {t.text}; border-bottom-color: {t.outline}; }}
+    QToolButton[role="tab"]:checked {{ color: {t.text}; border-bottom-color: {t.accent}; }}
+    QToolButton[role="tab"]:focus {{ background: {t.surface_alt}; }}
+    QToolButton[role="pick"] {{
+        background: {t.surface}; border: 1px solid {t.border}; border-radius: 15px;
+        padding: 6px 10px 6px 12px; font-weight: 600;
+    }}
+    QToolButton[role="pick"]:hover {{ border-color: {t.outline}; }}
+    QToolButton[role="pick"]:focus {{ border: 2px solid {t.text}; padding: 5px 9px 5px 11px; }}
+    QFrame[role="switch"] {{
+        background: {t.surface}; border: 1px solid {t.border}; border-radius: 15px;
+    }}
+    QFrame[role="switch"][on="true"] {{ border-color: {t.outline}; }}
+    QFrame[role="switch"][on="false"] {{ background: transparent; border-style: dashed; }}
+    QFrame[role="switch"]:hover {{ border-color: {t.text_muted}; }}
+    QPushButton[role="leader"] {{
+        background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px; padding: 0;
+        text-align: left;
+    }}
+    QPushButton[role="leader"]:hover {{ border-color: {t.outline}; }}
+    QPushButton[role="leader"]:focus {{ border: 2px solid {t.text}; }}
     QFrame[role="toast"] {{
         background: {t.sidebar}; border: 1px solid {t.sidebar_muted}; border-radius: 12px;
     }}

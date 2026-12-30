@@ -141,9 +141,25 @@ def soon(moment: datetime, now: datetime | None = None) -> str:
     return when(moment, year=moment.year != reference.year)
 
 
+def link(value: float | None) -> str:
+    """The speed a port agrees on, as it is printed on the box: ``1 Gbps``, ``100 Mbps``."""
+    if value is None:
+        return DASH
+    if value >= 1000:
+        gigabits = value / 1000
+        return f"{number(gigabits, 0 if gigabits == int(gigabits) else 1)} Gbps"
+    return f"{number(value, 0)} Mbps"
+
+
+SCORE = "0-100"
+"""The unit of a score: the number alone, without decimals."""
+
+
 def unit(value: float | None, unit_name: str) -> str:
     """Format by unit name: ``Mbps``, ``ms``, ``%`` or ``s``."""
     match unit_name:
+        case "0-100":
+            return DASH if value is None else number(value, 0)
         case "Mbps":
             return mbps(value)
         case "ms":

@@ -262,11 +262,12 @@ def test_many_metrics_do_not_find_a_winner_by_luck() -> None:
     """Two equal ISPs, nine metrics: one of them "different" in 5% of the comparisons, not in
     5% of the metrics."""
     rng, tries, wrong = random.Random(5), 250, 0  # noqa: S311 - statistics
+    own = [name for name in DEFAULT_METRICS if name != "stability"]  # that one comes from others
 
     def side() -> list[RunMetrics]:
         return [
             RunMetrics(str(day), "s", "", START + timedelta(days=day), 1,
-                       **{name: abs(rng.gauss(50, 9)) for name in DEFAULT_METRICS})
+                       **{name: abs(rng.gauss(50, 9)) for name in own})
             for day in range(8)
         ]  # fmt: skip
 
@@ -506,7 +507,7 @@ def test_a_year_of_runs_answers_quickly() -> None:
         )  # fmt: skip
         items.append(Measured(run, numbers, Seen()))
     table = table_of(items)
-    board = ready("compare", table)
+    board = ready("free", table)
     answer(table, board)
     began = time.process_time()
     found = answer(table, board.only("ethernet"))

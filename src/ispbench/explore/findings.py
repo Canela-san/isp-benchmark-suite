@@ -7,6 +7,7 @@ from collections.abc import Sequence
 
 from ispbench import textfmt
 from ispbench.analysis.compare import lowered
+from ispbench.analysis.stability import word
 from ispbench.analysis.verdicts import builtin_thresholds
 from ispbench.explore import data, fields, metrics
 from ispbench.explore.board import (
@@ -123,6 +124,39 @@ def _longest_leg(legs: data.Legs) -> str:
     return "; ".join(texts)
 
 
+def _steadiest(found: data.Steady) -> str:
+    """Who can be counted on, and what spoils the one that cannot."""
+    groups = found.groups
+    names = {g.name: word(g.score) for g in groups}
+
+    def spoiled(group: data.Steady.Group) -> str:
+        known = [
+            (cell.score, title, cell.text)
+            for (title, _), cell in zip(found.items, group.cells, strict=True)
+            if cell is not None and cell.score is not None and cell.counted
+        ]
+        score, title, text = min(known, default=(100.0, "", ""))
+        return tr("{what}: {value}").format(what=lowered(title), value=text) if score < 75 else ""
+
+    if len(groups) == 1:
+        group = groups[0]
+        text = tr("{word}: nota {score} de 100").format(
+            word=names[group.name], score=textfmt.unit(group.score, textfmt.SCORE)
+        )
+        return f"{text} ({why})." if (why := spoiled(group)) else f"{text}."
+    best = max(groups, key=lambda g: g.score)
+    worst = min(groups, key=lambda g: g.score)
+    if best.score - worst.score < 5:
+        return tr("Todos são parecidos: {word}.").format(word=lowered(names[best.name]))
+    text = tr("{name} é o mais estável").format(name=best.name)
+    why = spoiled(worst)
+    if worst.score >= 75 or not why:
+        return tr("{text}; {name} é o que mais varia.").format(text=text, name=worst.name)
+    return tr("{text}; {name} é o que mais varia ({why}).").format(
+        text=text, name=worst.name, why=why
+    )
+
+
 def _ranks(values: Sequence[float]) -> list[float]:
     order = sorted(range(len(values)), key=lambda i: values[i])
     ranks = [0.0] * len(values)
@@ -208,6 +242,8 @@ def finding(view: View, parts: Sequence[data.Part]) -> str:
         return _hours_to_avoid(parts, higher)
     if isinstance(first, data.Legs):
         return _longest_leg(first)
+    if isinstance(first, data.Steady):
+        return _steadiest(first)
     return ""
 
 

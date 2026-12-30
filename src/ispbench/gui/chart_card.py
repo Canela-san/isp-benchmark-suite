@@ -164,8 +164,16 @@ class ChartCard(Card):
             )
         self.keys.setVisible(several and chart.view.chart in REPEATED)
         notes = chart.notes()
-        if chart.by_wifi and any(
-            answer.table.column("medium")[i] == "wifi" for s in answer.sides for i in s.rows[:50]
+        # Where the Wi-Fi is the question, saying it under every chart would only be noise.
+        about_isps = answer.board.split in ("scenario", "isp", "plan", "tech", "place")
+        if (
+            chart.by_wifi
+            and about_isps
+            and any(
+                answer.table.column("medium")[i] == "wifi"
+                for s in answer.sides
+                for i in s.rows[:50]
+            )
         ):
             notes.append(tr("O Wi-Fi da casa interfere neste número."))
         self.notes.setText(" ".join(notes))

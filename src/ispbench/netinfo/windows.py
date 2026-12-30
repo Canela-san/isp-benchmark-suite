@@ -513,6 +513,15 @@ def _usable(adapters: list[_Adapter]) -> list[_Adapter]:
     return sorted(found, key=lambda a: a.metric)
 
 
+def ports_windows() -> dict[str, float]:
+    try:
+        found = [a for a in _adapters() if a.kind is Medium.ETHERNET]
+    except OSError:
+        return {}
+    # Without a cable Windows keeps the last speed, or says the largest number there is.
+    return {a.name: a.speed_bps / 1e6 if a.up and a.speed_bps < 1e12 else 0.0 for a in found}
+
+
 def links_windows() -> list[Link]:
     try:
         usable = [a for a in _usable(_adapters()) if a.kind is not Medium.OTHER]

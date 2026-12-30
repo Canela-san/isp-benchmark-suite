@@ -18,6 +18,7 @@ from ispbench.gui.plots.lists import (
     SpreadPlot,
     UsesPlot,
 )  # fmt: skip
+from ispbench.gui.plots.steady import SteadyPlot
 from ispbench.gui.theme import Tokens
 
 KINDS: dict[type, type[Plot]] = {
@@ -30,6 +31,7 @@ KINDS: dict[type, type[Plot]] = {
     data.Cloud: CloudPlot,
     data.Falls: FallsPlot,
     data.Uses: UsesPlot,
+    data.Steady: SteadyPlot,
 }
 
 

@@ -47,9 +47,10 @@ PERIOD_GAP = 0.30
 """Distance between the time-of-day distributions above which the comparison warns."""
 
 DEFAULT_METRICS = (
+    "latency_ms",
     "download_mbps",
     "upload_mbps",
-    "latency_ms",
+    "stability",
     "jitter_ms",
     "loss_pct",
     "bufferbloat_ms",
@@ -71,6 +72,8 @@ ABSOLUTE_THRESHOLDS = {
     "latency_ms": 5.0,
     "latency_p95_ms": 10.0,
     "jitter_ms": 2.0,
+    "stability": 5.0,
+    "peaks_ms": 10.0,
     "loss_pct": 0.5,
     "bufferbloat_ms": 10.0,
     "micro_per_min": 1.0,
@@ -300,11 +303,18 @@ class Runs:
         return Runs([m for m in self.runs if period_of(m.local_time) is period])
 
 
-def sample(points: Points) -> Sample:
+RARE = frozenset({"stability", "loss_pct", "max_loss_burst", "micro_per_min", "outage_s"})
+"""What is fine most of the time: the median of a day would hide the run that went wrong."""
+
+
+def sample(points: Points, metric: str = "") -> Sample:
+    """One number for each day: the median of its runs, or the mean of what only goes wrong now
+    and then (``RARE``)."""
     by_day: dict[Hashable, list[float]] = defaultdict(list)
     for day, value in points:
         by_day[day].append(value)
-    return Sample(len(points), tuple(statistics.median(values) for values in by_day.values()))
+    middle = statistics.fmean if metric in RARE else statistics.median
+    return Sample(len(points), tuple(middle(values) for values in by_day.values()))
 
 
 def threshold_of(metric: str, value: float) -> float:
@@ -367,7 +377,11 @@ def compare_metric(
     metric: str, a_runs: Sequence[RunMetrics], b_runs: Sequence[RunMetrics]
 ) -> MetricComparison:
     """One metric alone, with the whole 5% for it."""
-    return judge(metric, sample(Runs(a_runs).points(metric)), sample(Runs(b_runs).points(metric)))
+    return judge(
+        metric,
+        sample(Runs(a_runs).points(metric), metric),
+        sample(Runs(b_runs).points(metric), metric),
+    )
 
 
 def judge(metric: str, a: Sample, b: Sample, alpha: float = ALPHA) -> MetricComparison:
@@ -466,9 +480,9 @@ class Comparison:
             )
         parts = []
         if b_wins:
-            parts.append(tr("{name} é melhor em {what}").format(name=name_b, what=_join(b_wins)))
+            parts.append(tr("{name} é melhor em {what}").format(name=name_b, what=listed(b_wins)))
         if a_wins:
-            parts.append(tr("{name} é melhor em {what}").format(name=name_a, what=_join(a_wins)))
+            parts.append(tr("{name} é melhor em {what}").format(name=name_a, what=listed(a_wins)))
         if not parts:
             same = [m for m in self.metrics if m.outcome is Outcome.SAME]
             if same:
@@ -486,7 +500,7 @@ def lowered(label: str) -> str:
     return label
 
 
-def _join(items: list[str]) -> str:
+def listed(items: list[str]) -> str:
     if len(items) == 1:
         return items[0]
     return ", ".join(items[:-1]) + tr(" e ") + items[-1]
@@ -515,7 +529,7 @@ def compare(
 
     def results(first: Group, second: Group) -> tuple[MetricComparison, ...]:
         pairs: dict[Hashable, tuple[str, Sample, Sample]] = {
-            n: (n, sample(first.points(n)), sample(second.points(n))) for n in names
+            n: (n, sample(first.points(n), n), sample(second.points(n), n)) for n in names
         }
         return tuple(judge_all(pairs).values())
 

@@ -52,8 +52,11 @@ class Config:
     (``wifi``). ``all`` is for the lists with every scenario."""
     dns_notice_off: str = ""
     """Address of the DNS whose notice the person hid from the home screen."""
-    panel: str = "compare"
-    """The panel the analysis opens with: the key of a ready-made one, or the id of a saved one."""
+    panel: str = ""
+    """The panel the analysis opens with: the key of a ready-made one, or the id of a saved one.
+    Empty for the comparison there is most to see in."""
+    cable_notice_off: str = ""
+    """When the drop of the cable that the person says is solved started."""
     scene_notice_off: str = ""
     """Id of the first run after a change of the connection that the person said is fine."""
     services_on: bool = True
@@ -153,7 +156,8 @@ def _from_dict(data: dict[str, Any]) -> Config:
         else {},
         dns_notice_off=str(app.get("dns_notice_off", "")),
         scene_notice_off=str(app.get("scene_notice_off", "")),
-        panel=str(app.get("panel", "")) or "compare",
+        cable_notice_off=str(app.get("cable_notice_off", "")),
+        panel=str(app.get("panel", "")),
         services_on=bool(services.get("enabled", True)),
         services=tuple(str(x) for x in listed) if isinstance(listed, list) else (),
         notify=notify if notify in NOTIFY else "problems",
@@ -191,7 +195,8 @@ def save(config: Config, path: Path | None = None) -> Path:
             "via": config.via,
             "dns_notice_off": config.dns_notice_off or None,
             "scene_notice_off": config.scene_notice_off or None,
-            "panel": None if config.panel == "compare" else config.panel,
+            "cable_notice_off": config.cable_notice_off or None,
+            "panel": config.panel or None,
         },
         "only": {key: medium or None for key, medium in config.only.items()},
         "services": {

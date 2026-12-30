@@ -144,7 +144,7 @@ def document(answer: Answer) -> dict[str, Any]:
     ))  # fmt: skip
     sides = []
     for side in answer.sides:
-        values = {name: sample(side.points(name)) for name in wanted}
+        values = {name: sample(side.points(name), name) for name in wanted}
         sides.append(
             {
                 "name": side.name,

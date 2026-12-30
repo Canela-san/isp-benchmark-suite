@@ -28,6 +28,7 @@ from ispbench.campaigns.plan import Stage
 from ispbench.domain import Medium, Profile, Scenario
 from ispbench.environment import signal_word
 from ispbench.gui import charts, dialogs, library
+from ispbench.gui.cable_card import cable_notice
 from ispbench.gui.context import AppContext
 from ispbench.gui.dns_help import notice_card
 from ispbench.gui.events import note as note_event
@@ -75,6 +76,8 @@ from ispbench.watch import service as watching
 from ispbench.watch.state import Status
 
 VERDICT_DAYS = 30
+CABLE_DAYS = 7
+"""For how long a drop of the cable that is over is still news."""
 LOOK_MS = 15_000
 """How often the connections are looked at while the screen is open."""
 HERO_SIDE_BY_SIDE = 860
@@ -196,6 +199,9 @@ class HomePage(Page):
         if falls is not None and state is not None and state.status is Status.DOWN:
             self.add(falls)  # it is happening now: before any number
             falls = None
+        wire = None if medium is Medium.WIFI else self._cable(scenario)
+        if wire is not None:
+            self.add(wire)
         if medium is not None or all(counts[m] for m in ONLY):
             self.add(self._medium_line(scenario, only, counts))
         if medium is not None and not recent:
@@ -786,6 +792,24 @@ class HomePage(Page):
             )
         )
         return card
+
+    def _cable(self, scenario: Scenario) -> Card | None:
+        """The cable is at a lower speed than it can, or was this week. Until the person says it is
+        solved: only they know they changed the cable."""
+        ctx = self.ctx
+        found = watching.cable(ctx.db, scenario.id, days=CABLE_DAYS)
+        newest = found.slowed[0] if found is not None and found.slowed else None
+        if found is None or newest is None:
+            return None
+        start = newest.start.isoformat()
+        if start <= ctx.config.cable_notice_off:
+            return None
+
+        def hide() -> None:
+            ctx.save_config(ctx.config.with_(cable_notice_off=start))
+            self.refresh()
+
+        return cable_notice(ctx.tokens, found, self.open_outages.emit, hide)
 
     def _dns_notice(self, recent: list[Measured]) -> Card | None:
         found = dns_notice(recent)

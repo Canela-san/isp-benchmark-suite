@@ -8,7 +8,7 @@ import sqlite3
 from collections.abc import Iterable
 
 from ispbench.domain.enums import Medium, Place
-from ispbench.domain.models import Milestone, Outage, WatchSpan
+from ispbench.domain.models import Milestone, Outage, PortDrop, WatchSpan
 from ispbench.storage.transactions import transaction
 
 
@@ -105,6 +105,46 @@ class OutageRepository:
         """Left without an end: going on now, or by a watch that was killed."""
         rows = self._conn.execute("SELECT * FROM outage WHERE ended_at IS NULL")
         return [self._from_row(r) for r in rows]
+
+
+class PortRepository:
+    """When the port of the cable went to a lower speed."""
+
+    _COLUMNS = ("id", "scenario_id", "started_at", "ended_at", "before_mbps", "after_mbps")
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def save(self, drop: PortDrop) -> None:
+        with transaction(self._conn):
+            self.insert(drop)
+
+    def insert(self, drop: PortDrop) -> None:
+        """``save`` inside the caller's transaction: new, or with what is known now."""
+        self._conn.execute(
+            """INSERT INTO port_drop (id, scenario_id, started_at, ended_at, before_mbps,
+                                      after_mbps)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT (id) DO UPDATE SET ended_at = coalesce(excluded.ended_at, ended_at)""",
+            tuple(getattr(drop, name) for name in self._COLUMNS),
+        )
+
+    def list(self, scenario_id: str, since: str = "") -> builtins.list[PortDrop]:
+        """Newest first."""
+        rows = self._conn.execute(
+            """SELECT * FROM port_drop WHERE scenario_id = ? AND coalesce(ended_at, '9') >= ?
+               ORDER BY started_at DESC, id DESC""",
+            (scenario_id, since),
+        )
+        return [PortDrop(**dict(r)) for r in rows]
+
+    def still_down(self) -> builtins.list[PortDrop]:
+        rows = self._conn.execute("SELECT * FROM port_drop WHERE ended_at IS NULL")
+        return [PortDrop(**dict(r)) for r in rows]
+
+    def delete(self, drop_ids: Iterable[str]) -> None:
+        with transaction(self._conn):
+            self._conn.executemany("DELETE FROM port_drop WHERE id = ?", ((i,) for i in drop_ids))
 
 
 class MilestoneRepository:

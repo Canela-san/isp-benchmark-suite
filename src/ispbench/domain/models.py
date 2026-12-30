@@ -393,6 +393,26 @@ class Outage:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class PortDrop:
+    """The port of the cable went from a speed to a lower one, or lost contact for a moment: the
+    sign of a bad cable, a badly crimped plug or a worn port."""
+
+    id: str
+    scenario_id: str
+    started_at: str
+    ended_at: str | None = None
+    """``None``: it had not come back when last seen."""
+    before_mbps: float
+    after_mbps: float
+    """0: no contact."""
+
+    def __post_init__(self) -> None:
+        _check_non_negative("after_mbps", self.after_mbps)
+        if self.before_mbps <= self.after_mbps:
+            raise ValueError("a drop goes to a lower speed")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Milestone:
     """Something that happened, as the person tells it: ``troquei o roteador``."""
 

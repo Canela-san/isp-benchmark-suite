@@ -50,6 +50,10 @@ class NetContext:
     iface_kind: Medium | None = None
     link_mbps: float | None = None
     """Negotiated speed of the cable; for Wi-Fi see ``wifi``."""
+    port_max_mbps: float | None = None
+    """The most this end of the cable can do, and what the other end says it can. Both above
+    ``link_mbps``: what is between them, the cable or a plug, does not let them."""
+    port_peer_mbps: float | None = None
     gateway_v4: str | None = None
     gateway_v6: str | None = None
     vpn: bool = False
@@ -93,6 +97,10 @@ class NetContext:
             "has_gateway_v6": self.gateway_v6 is not None,
             "on_battery": self.on_battery,
         }
+        if self.port_max_mbps is not None:
+            data["port_max_mbps"] = self.port_max_mbps
+        if self.port_peer_mbps is not None:
+            data["port_peer_mbps"] = self.port_peer_mbps
         if self.wifi is not None:
             data["wifi"] = {
                 "standard": None if self.wifi.standard is None else str(self.wifi.standard),
@@ -133,6 +141,21 @@ def links() -> list[Link]:
         return links_linux()
     else:
         return []
+
+
+def ports() -> dict[str, float]:
+    """The speed of every cable port of this computer, in Mbps; 0 with nothing plugged in. Cheap:
+    the outage watch reads it every few seconds."""
+    if sys.platform == "win32":
+        from ispbench.netinfo.windows import ports_windows
+
+        return ports_windows()
+    elif sys.platform == "linux":
+        from ispbench.netinfo.linux import ports_linux
+
+        return ports_linux()
+    else:
+        return {}
 
 
 def collect() -> NetContext:

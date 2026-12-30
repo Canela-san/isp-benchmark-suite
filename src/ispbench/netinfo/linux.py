@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ctypes
+import fcntl
 import ipaddress
 import json
 import shutil
@@ -135,6 +137,44 @@ def link_speed(name: str, sys_net: Path = SYS_NET) -> float | None:
     return float(speed) if speed > 0 else None
 
 
+def ports_linux(sys_net: Path = SYS_NET) -> dict[str, float]:
+    found = {}
+    for base in sorted(sys_net.iterdir()) if sys_net.is_dir() else ():
+        if iface_kind(base.name, sys_net) is Medium.ETHERNET:
+            found[base.name] = link_speed(base.name, sys_net) or 0.0
+    return found
+
+
+SIOCETHTOOL = 0x8946
+ETHTOOL_GSET = 0x1
+_MODES = ((0, 10.0), (1, 10.0), (2, 100.0), (3, 100.0), (4, 1000.0), (5, 1000.0), (12, 10000.0),
+          (15, 2500.0))  # fmt: skip
+"""Bits of the modes of a port and their speeds, from ``linux/ethtool.h``."""
+
+
+def fastest(modes: int) -> float | None:
+    return max((speed for bit, speed in _MODES if modes >> bit & 1), default=None)
+
+
+def parse_modes(answer: bytes) -> tuple[float | None, float | None]:
+    """From a ``struct ethtool_cmd``: the modes supported and the ones of the other end."""
+    supported, partner = (struct.unpack_from("I", answer, at)[0] for at in (4, 32))
+    return fastest(supported), fastest(partner)
+
+
+def abilities(name: str) -> tuple[float | None, float | None]:
+    """What this end of the cable can do and what the other end said it can, as ``ethtool`` shows
+    them. Reading needs no permission; a card that does not say gives ``None``."""
+    answer = ctypes.create_string_buffer(struct.pack("I", ETHTOOL_GSET), 44)
+    request = struct.pack("16sP", name.encode()[:15], ctypes.addressof(answer))
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            fcntl.ioctl(sock.fileno(), SIOCETHTOOL, request)
+    except OSError:
+        return None, None
+    return parse_modes(answer.raw)
+
+
 def links_linux() -> list[Link]:
     found: dict[str, Link] = {}
     for name, _, _ in default_routes_v4():
@@ -250,6 +290,7 @@ def collect_linux(os_name: str) -> NetContext:
         return NetContext(os=os_name, problems=tuple(problems), dns_servers=dns_servers())
     kind = iface_kind(interface)
     wifi = wifi_info(interface) if kind is Medium.WIFI else None
+    own, peer = abilities(interface) if kind is Medium.ETHERNET else (None, None)
     resolvers = (link_dns(interface) if link is not None else ()) or dns_servers()
     if wifi is not None and wifi.problem:
         problems.append(f"wifi:{wifi.problem}")
@@ -258,6 +299,8 @@ def collect_linux(os_name: str) -> NetContext:
         interface=interface,
         iface_kind=kind,
         link_mbps=link_speed(interface) if kind is not Medium.WIFI else None,
+        port_max_mbps=own,
+        port_peer_mbps=peer,
         gateway_v4=gateway4,
         gateway_v6=gateway6,
         vpn=vpn_interface is not None,

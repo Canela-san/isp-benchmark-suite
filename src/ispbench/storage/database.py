@@ -10,7 +10,7 @@ from typing import Any, Self
 from ispbench import paths
 from ispbench.storage import migrations
 from ispbench.storage.arranged import ArrangedRepository
-from ispbench.storage.observations import MilestoneRepository, OutageRepository
+from ispbench.storage.observations import MilestoneRepository, OutageRepository, PortRepository
 from ispbench.storage.repositories import (
     CampaignRepository,
     ComputerRepository,
@@ -78,6 +78,7 @@ class Database:
         self.computers = ComputerRepository(conn)
         self.runs = RunRepository(conn)
         self.outages = OutageRepository(conn)
+        self.ports = PortRepository(conn)
         self.milestones = MilestoneRepository(conn)
         self.boards = ArrangedRepository(conn, "board")
         self.filters = ArrangedRepository(conn, "saved_filter")

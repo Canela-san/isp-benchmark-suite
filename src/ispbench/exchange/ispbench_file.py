@@ -28,6 +28,7 @@ from ispbench.domain import (
     FloorPlan,
     Milestone,
     Outage,
+    PortDrop,
     RouteTrace,
     RunBundle,
     Scenario,
@@ -36,7 +37,7 @@ from ispbench.domain import (
 from ispbench.domain.clock import utc_now
 from ispbench.storage import Database, migrations, transaction
 from ispbench.storage.database import connect
-from ispbench.storage.observations import MilestoneRepository, OutageRepository
+from ispbench.storage.observations import MilestoneRepository, OutageRepository, PortRepository
 from ispbench.storage.repositories import (
     CampaignRepository,
     FloorPlanRepository,
@@ -161,6 +162,9 @@ def export_file(db: Database, path: Path, options: ExportOptions | None = None) 
                     for outage in db.outages.list(scenario.id):
                         if outage.ended_at is not None:  # how long it took is not known yet
                             target.outages.insert(outage)
+                    for drop in db.ports.list(scenario.id):
+                        if drop.ended_at is not None:
+                            target.ports.insert(drop)
                 going = {s.id for s in scenarios} | {None}
                 for event in db.milestones.list() if options.include_notes else ():
                     if event.scenario_id in going:
@@ -300,6 +304,7 @@ class ExportContents:
     spans: list[WatchSpan] = field(default_factory=list)
     outages: list[Outage] = field(default_factory=list)
     events: list[Milestone] = field(default_factory=list)
+    drops: list[PortDrop] = field(default_factory=list)
 
 
 def _bring_up_to_date(path: Path) -> None:
@@ -346,6 +351,8 @@ def read_file(path: Path) -> ExportContents:
                 outages = [
                     o for s in scenarios for o in watched.list(s.id) if o.ended_at is not None
                 ]
+                ports = PortRepository(conn)
+                drops = [d for s in scenarios for d in ports.list(s.id) if d.ended_at is not None]
                 events = MilestoneRepository(conn).list()
                 runs_repo = RunRepository(conn)
                 bundles = []
@@ -371,7 +378,7 @@ def read_file(path: Path) -> ExportContents:
         raise InvalidExportError("há eventos sem cenário no arquivo")
     if {s.plan_id for s in scenarios if s.plan_id} - {p.id for p in plans}:
         raise InvalidExportError("há cenários de uma planta que não está no arquivo")
-    return ExportContents(meta, scenarios, campaigns, bundles, plans, spans, outages, events)
+    return ExportContents(meta, scenarios, campaigns, bundles, plans, spans, outages, events, drops)
 
 
 def _bring_observations(db: Database, contents: ExportContents) -> None:
@@ -389,6 +396,9 @@ def _bring_observations(db: Database, contents: ExportContents) -> None:
         for outage in contents.outages:
             if outage.scenario_id == scenario.id and outage.id not in falls:
                 db.outages.insert(outage)
+    for drop in contents.drops:
+        if db.scenarios.get(drop.scenario_id) is not None:
+            db.ports.insert(drop)
 
 
 def import_file(db: Database, path: Path, *, dry_run: bool = False) -> ImportReport:
@@ -429,4 +439,6 @@ def import_file(db: Database, path: Path, *, dry_run: bool = False) -> ImportRep
                 run = dataclasses.replace(bundle.run, campaign_id=None)
                 bundle = dataclasses.replace(bundle, run=run)
             db.runs.insert(bundle)
+        for scenario in scenarios:
+            db.runs.mark_ports(scenario.id)
     return report

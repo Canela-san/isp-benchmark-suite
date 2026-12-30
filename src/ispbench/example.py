@@ -28,6 +28,7 @@ from ispbench.domain import (
     Outage,
     Phase,
     Place,
+    PortDrop,
     ProbeKind,
     Profile,
     ResultStatus,
@@ -53,6 +54,8 @@ PER_DAY = 12
 DAYS = 42
 SWITCHED = 21
 """Days ago the other ISP came in."""
+CABLE_AT = (6.6, 5.9)
+"""Between these days ago the plug of the cable was loose, and the port went down to 100 Mbps."""
 ROUTER_AT = 10
 """Days ago the router was replaced."""
 ZONE = "America/Sao_Paulo"
@@ -138,11 +141,14 @@ def _speed(
 
 def _run(
     rng: random.Random, scenario: Scenario, isp: _Isp, moment: datetime, days_ago: int,
-    room: tuple[str, float, float] | None, new_router: bool,
+    room: tuple[str, float, float] | None, new_router: bool, port: float = 1000.0,
 ) -> RunBundle:  # fmt: skip
     down, up, ms, wet = isp.at(moment, days_ago)
     jitter, loss, home_ms = 0.6 + 0.02 * ms, 0.02 + 0.5 * wet, 0.5
     cable = room is None
+    if cable and port < 1000:
+        down, up = min(down, 0.94 * port), min(up, 0.94 * port)
+        jitter, loss = jitter + 2.5, loss + 0.9
     signal, name = None, None
     values: dict[str, Any] = {}
     if room is not None:
@@ -210,7 +216,7 @@ def _run(
         ended_at=format_utc(moment + timedelta(seconds=60)), local_tz=ZONE,
         app_version=__version__, method_version=METHOD_VERSION, os="Linux",
         iface_kind=Medium.ETHERNET if cable else Medium.WIFI,
-        link_mbps=1000.0 if cable else None, isp_name_seen=scenario.isp_name,
+        link_mbps=port if cable else None, isp_name_seen=scenario.isp_name,
         computer_id=COMPUTER.id, adapter_name="Realtek RTL8111" if cable else "Qualcomm QCA6174",
         router_name="TP-Link AX55" if new_router else tr("Roteador da operadora"), room=name,
         tags=(tr("chuva"),) if wet else (), flags=tuple(flags),
@@ -259,7 +265,9 @@ def fill(db: Database, now: datetime | None = None, *, per_day: int = PER_DAY) -
         days_ago = (today.date() - moment.date()).days
         scenario, isp = (b, of_b) if days_ago < SWITCHED else (a, of_a)
         new_router = days_ago < ROUTER_AT
-        bundles.append(_run(rng, scenario, isp, moment, days_ago, None, new_router))
+        ago = (today - moment).total_seconds() / 86_400
+        port = 100.0 if CABLE_AT[1] < ago < CABLE_AT[0] else 1000.0
+        bundles.append(_run(rng, scenario, isp, moment, days_ago, None, new_router, port))
         room = rooms[(step + days_ago) % len(rooms)]  # not the same room at the same time
         later = moment + timedelta(minutes=2)
         bundles.append(_run(rng, scenario, isp, later, days_ago, room, new_router))
@@ -268,6 +276,18 @@ def fill(db: Database, now: datetime | None = None, *, per_day: int = PER_DAY) -
     db.scenarios.add(a)
     db.scenarios.add(b)
     db.runs.add_many(bundles)
+    db.runs.mark_ports(b.id)
+    for since, until, speed in ((*CABLE_AT, 100.0), (13.2, 13.1999, 0.0), (13.1, 13.0999, 0.0)):
+        db.ports.save(
+            PortDrop(
+                id=new_id(),
+                scenario_id=b.id,
+                before_mbps=1000.0,
+                after_mbps=speed,
+                started_at=format_utc(today - timedelta(days=since)),
+                ended_at=format_utc(today - timedelta(days=until)),
+            )
+        )
     for scenario, first, days, falls in (
         (a, DAYS, DAYS - SWITCHED, 3),
         (b, SWITCHED, SWITCHED, 16),

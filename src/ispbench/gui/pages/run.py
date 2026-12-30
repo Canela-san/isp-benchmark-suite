@@ -27,6 +27,7 @@ from ispbench import events, targets, textfmt
 from ispbench.analysis.diagnosis import Culprit, Diagnosis, diagnose
 from ispbench.analysis.dns_advice import dns_advice
 from ispbench.analysis.metrics import REFERENCES, RunMetrics, run_metrics
+from ispbench.analysis.stability import stability, word
 from ispbench.campaigns.courtesy import no_speed_text
 from ispbench.domain import (
     Direction,
@@ -436,11 +437,10 @@ class RunPage(Page):
     def _tiles(self, m: RunMetrics, scenario: Scenario | None, bundle: RunBundle) -> QWidget:
         t = self.ctx.tokens
         holder = QWidget()
-        layout = grid(3, 12)
-        holder.setLayout(layout)
         down_share = plan_share(m.download_mbps, scenario.plan_down_mbps if scenario else None)
         up_share = plan_share(m.upload_mbps, scenario.plan_up_mbps if scenario else None)
         bloat = m.bufferbloat_grade or textfmt.DASH
+        steady = stability(m)
 
         def speed_note(direction: Direction, share: float | None) -> str:
             """The share of the plan, or why there is no number."""
@@ -475,7 +475,15 @@ class RunPage(Page):
                 tokens=t,
                 help_key="latency",
             ),
-            MetricTile(tr("Jitter"), textfmt.ms(m.jitter_ms), "", tokens=t, help_key="jitter"),
+            MetricTile(
+                tr("Estabilidade"),
+                f"{textfmt.unit(steady.score, textfmt.SCORE)} · {word(steady.score)}"
+                if steady is not None
+                else textfmt.DASH,
+                tr("jitter de {value}").format(value=textfmt.ms(m.jitter_ms)),
+                tokens=t,
+                help_key="stability",
+            ),
             MetricTile(
                 tr("Perda"),
                 textfmt.pct(m.loss_pct),
@@ -495,8 +503,7 @@ class RunPage(Page):
                 help_key="bufferbloat",
             ),
         ]
-        for index, tile in enumerate(tiles):
-            layout.addWidget(tile, index // 3, index % 3)
+        holder.setLayout(self.flow(tiles, most=3))
         return holder
 
     def _lan_tiles(self, m: RunMetrics) -> QWidget:

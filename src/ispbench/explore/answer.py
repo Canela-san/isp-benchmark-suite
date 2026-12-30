@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from ispbench import textfmt
+from ispbench.analysis.cable import is_below
 from ispbench.analysis.compare import (
     ALPHA,
     DEFAULT_METRICS,
@@ -15,6 +16,8 @@ from ispbench.analysis.compare import (
     Comparison,
     Outcome,
     judge,
+    listed,
+    lowered,
     sample,
 )
 from ispbench.explore import fields, metrics
@@ -34,7 +37,33 @@ from ispbench.i18n import N_, language, tr, trn
 class Notice:
     text: str
     action: str = ""
-    """``ethernet``, ``wifi`` or ``even``: what one click would change."""
+    """``ethernet``, ``wifi``, ``even`` or ``port``: what one click would change."""
+
+
+KEY = ("latency_ms", "download_mbps", "upload_mbps", "stability")
+"""What people ask for first, in the order of the main charts."""
+
+
+@dataclass(frozen=True, slots=True)
+class Leader:
+    """Who is ahead in one of the four main numbers, and whether it is by enough to be said."""
+
+    metric: str
+    name: str
+    side: int
+    value: float
+    """Of the one ahead, or of the only one."""
+    second: str = ""
+    second_value: float | None = None
+    outcome: Outcome | None = None
+    """``B_BETTER``: ahead; ``None``: there is nobody else."""
+    last: str = ""
+    """Of three or more: the one behind the best for sure, when it is the worst of all."""
+    last_value: float | None = None
+
+    @property
+    def ahead(self) -> bool:
+        return self.outcome is Outcome.B_BETTER
 
 
 @dataclass(slots=True)
@@ -57,6 +86,7 @@ class Answer:
     not_even: list[str] = field(default_factory=list)
     comparisons: list[Comparison] = field(default_factory=list)
     """The reference with each of the others, in the order of ``sides``."""
+    leaders: list[Leader] = field(default_factory=list)
     medium: str = ""
     """The only connection in the conclusion, when the other had enough to say too."""
     questions: int = 0
@@ -91,7 +121,7 @@ def _headline(answer: Answer) -> tuple[str, str]:
     if len(others) == 1:
         text = answer.comparisons[0].summary(sides[0].name, others[0].name)
     else:
-        text = _leaders(sides)
+        text = _said(answer.leaders)
     fewest = min(s.days for s in sides)
     if fewest >= 14:
         level = tr("Confiança boa")
@@ -110,36 +140,70 @@ def _headline(answer: Answer) -> tuple[str, str]:
     return text, detail + "."
 
 
-def _leaders(sides: Sequence[Chosen]) -> str:
-    """Of three or more: who is ahead in what people ask for first, and whether it is by enough to
-    be said."""
-    parts = []
-    for metric, text, tie in (
-        ("download_mbps", N_("maior download: {name} ({value})"),
-         N_("download: empate entre {a} e {b}")),
-        ("latency_ms", N_("menor latência: {name} ({value})"),
-         N_("latência: empate entre {a} e {b}")),
-    ):  # fmt: skip
+def _leaders(sides: Sequence[Chosen], comparisons: Sequence[Comparison]) -> list[Leader]:
+    """Of each of the main numbers: the best, and whether the next one is really behind. With two
+    sides, what the comparison of everything already said."""
+    found = []
+    for metric in KEY:
         about = metrics.named(metric)
-        known = [(found, s) for s in sides if (found := sample(s.points(metric))).days]
-        if len(known) < 2:
+        known = [(each, s) for s in sides if (each := sample(s.points(metric), metric)).days]
+        if not known:
             continue
         known.sort(key=lambda pair: pair[0].value or 0.0, reverse=about.higher_is_better)
-        (best, first), (next_, second) = known[:2]
-        result = judge(metric, next_, best, ALPHA / 2)
-        if result.outcome is Outcome.FEW_DATA:
-            return tr(
-                "Ainda é cedo para concluir: são precisos pelo menos {n} dias com medições de cada "
-                "lado."
-            ).format(n=MIN_DAYS)
-        ahead = result.outcome is Outcome.B_BETTER
-        value = textfmt.unit(best.value, about.unit)
-        parts.append(
-            tr(text).format(name=first.name, value=value)
-            if ahead
-            else tr(tie).format(a=first.name, b=second.name)
+        best, first = known[0]
+        if len(known) == 1:
+            found.append(Leader(metric, first.name, first.place, best.value or 0.0))
+            continue
+        next_, second = known[1]
+        told = next((m for m in comparisons[0].metrics if m.metric == metric), None) if (
+            len(comparisons) == 1
+        ) else None  # fmt: skip
+        outcome = told.outcome if told else judge(metric, next_, best, ALPHA / len(KEY)).outcome
+        if outcome in (Outcome.A_BETTER, Outcome.B_BETTER):
+            outcome = Outcome.B_BETTER  # whichever side it is, the best is the one ahead
+        worst, slowest = known[-1]
+        behind = (
+            len(known) > 2
+            and judge(metric, worst, best, ALPHA / len(KEY)).outcome is Outcome.B_BETTER
         )
-    return textfmt.sentence("; ".join(parts)) if parts else ""
+        found.append(
+            Leader(metric, first.name, first.place, best.value or 0.0, second.name, next_.value,
+                   outcome, slowest.name if behind else "", worst.value if behind else None)
+        )  # fmt: skip
+    return found
+
+
+def _said(leaders: Sequence[Leader]) -> str:
+    """The leaders of three sides or more, in a sentence."""
+    if leaders and all(one.outcome is Outcome.FEW_DATA for one in leaders):
+        return tr(
+            "Ainda é cedo para concluir: são precisos pelo menos {n} dias com medições de cada "
+            "lado."
+        ).format(n=MIN_DAYS)
+    texts = {
+        "latency_ms": N_("menor latência: {name} ({value})"),
+        "download_mbps": N_("maior download: {name} ({value})"),
+        "upload_mbps": N_("maior upload: {name} ({value})"),
+        "stability": N_("mais estável: {name} ({value})"),
+    }
+    parts = [
+        tr(texts[one.metric]).format(
+            name=one.name, value=textfmt.unit(one.value, metrics.named(one.metric).unit)
+        )
+        for one in leaders
+        if one.ahead
+    ]
+    behind: dict[str, list[str]] = {}
+    for one in leaders:
+        if one.last:
+            behind.setdefault(one.last, []).append(lowered(metrics.named(one.metric).title))
+    parts += [
+        tr("{name} fica atrás em {what}").format(name=name, what=listed(found))
+        for name, found in behind.items()
+    ]
+    if not parts:
+        return tr("Nenhum se destaca: as diferenças cabem na margem de erro.") if leaders else ""
+    return textfmt.sentence("; ".join(parts))
 
 
 def _alone(side: Chosen) -> str:
@@ -150,12 +214,12 @@ def _alone(side: Chosen) -> str:
         ("latency_ms", N_("latência de {value}")),
         ("loss_pct", N_("perda de {value}")),
     ):
-        value = sample(side.points(metric)).value
+        value = sample(side.points(metric), metric).value
         if value is not None:
             parts.append(tr(text).format(value=textfmt.unit(value, metrics.named(metric).unit)))
     if not parts:
         return ""
-    share = sample(side.points("plan_down_pct")).value
+    share = sample(side.points("plan_down_pct"), "plan_down_pct").value
     if share is not None:
         parts[0] += tr(" ({pct} do plano)").format(pct=textfmt.pct(share, 0))
     listed = ", ".join(parts[:-1]) + tr(" e ") + parts[-1] if len(parts) > 1 else parts[0]
@@ -214,6 +278,8 @@ def _notices(answer: Answer, before: Sequence[Sequence[int]]) -> list[Notice]:
             found.append(Notice(result.method_warning, "" if answer.board.even else "even"))
         if found:
             break  # said once is enough
+    if answer.board.split in ("scenario", "isp", "source") and answer.board.medium != "ethernet":
+        found += _other_rooms(answer)
     if answer.board.split in fields.HIDDEN | {"scenario"}:
         return found
     scenarios = {frozenset(answer.table.items[i].run.scenario_id for i in s.rows) for s in sides}
@@ -238,6 +304,49 @@ def _notices(answer: Answer, before: Sequence[Sequence[int]]) -> list[Notice]:
                 )
             )
     return found
+
+
+def _other_rooms(answer: Answer) -> list[Notice]:
+    """One ISP by the Wi-Fi of the kitchen and the other by the one of the living room: what is
+    compared is the walls."""
+    column = answer.table.column("room")
+    rooms = [{str(column[i]) for i in side.rows if column[i]} for side in answer.sides]
+    known = [r for r in rooms if r]
+    if len(known) < 2 or all(r == known[0] for r in known):
+        return []
+    shared = set.intersection(*known)
+    text = tr(
+        "O Wi-Fi destas linhas não foi medido nos mesmos cômodos, e a distância até o roteador "
+        "muda tudo."
+    )
+    more = (
+        tr("Escolha um cômodo que todas têm: {rooms}.").format(rooms=listed(sorted(shared)))
+        if shared
+        else tr("Meça todas no mesmo cômodo, ou compare só pelo cabo.")
+    )
+    return [Notice(f"{text} {more}")]
+
+
+def _slow_ports(answer: Answer) -> list[Notice]:
+    """Runs by a cable that had dropped its speed say nothing of the ISP."""
+    items = answer.table.items
+    slow = [
+        (side, n)
+        for side in answer.sides
+        if side.key != "port" and (n := sum(is_below(items[i].run) for i in side.rows))
+    ]
+    if not slow or answer.board.split == "port":
+        return []
+    count = sum(n for _, n in slow)
+    names = ", ".join(side.name for side, _ in slow)
+    text = trn(
+        "{n} medição foi feita com a porta do cabo mais lenta que o normal ({names}): o limite "
+        "era o cabo, e não a operadora.",
+        "{n} medições foram feitas com a porta do cabo mais lenta que o normal ({names}): o "
+        "limite era o cabo, e não a operadora.",
+        count,
+    ).format(n=count, names=names)
+    return [Notice(text, "port")]
 
 
 # --- all together ---------------------------------------------------------------------------------
@@ -296,6 +405,7 @@ def _select(table: Table, board: Board, asked_for: Sequence[str]) -> Answer:
     found.media[""] = sum(table.mask(f for f in board.filters if f.field != "medium"))
     filled = [s for s in sides if s.rows]
     if len(filled) < 2:
+        found.leaders = _leaders(filled, ())
         found.headline, found.detail = _headline(found)
         return found
     found.sides = filled
@@ -310,9 +420,10 @@ def _select(table: Table, board: Board, asked_for: Sequence[str]) -> Answer:
         found.medium = evened.medium
         found.shown = len({i for s in filled for i in s.rows})
     found.comparisons, found.questions = compare_sides(filled, asked_for or DEFAULT_METRICS)
+    found.leaders = _leaders(filled, found.comparisons)
     found.headline, found.detail = _headline(found)
-    found.notices = _notices(found, [s for s in before if s])
+    found.notices = _slow_ports(found) + _notices(found, [s for s in before if s])
     return found
 
 
-__all__ = ["Answer", "Notice", "answer"]
+__all__ = ["KEY", "Answer", "Leader", "Notice", "answer"]

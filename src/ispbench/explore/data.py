@@ -39,6 +39,8 @@ class Curve:
     """``(x, y, row of the table)``: each run."""
     faint: bool = False
     """One of many, behind the one that sums them up."""
+    typical: float | None = None
+    """The whole line in a number: what the day is worth, on average."""
 
 
 @dataclass(slots=True)
@@ -56,6 +58,8 @@ class Curves:
     """Values worth a line, with what they are."""
     gap: float | None = None
     """No line joins two points further apart than this."""
+    caption: str = ""
+    """Beside the unit: what each point is."""
 
     @property
     def empty(self) -> bool:
@@ -384,6 +388,69 @@ class Falls:
 
 
 @dataclass(slots=True)
+class Steady:
+    """How steady each side is: the score, and each thing that makes it."""
+
+    @dataclass(frozen=True, slots=True)
+    class Cell:
+        text: str
+        score: float | None
+        """What it is worth from 0 to 100, for the mark beside it."""
+        counted: bool = True
+        """Whether ``score`` is its part in the score of the side."""
+
+    @dataclass(slots=True)
+    class Group:
+        name: str
+        side: int
+        score: float
+        low: float | None
+        high: float | None
+        """The margin; ``None`` with fewer than two days."""
+        runs: int
+        days: int
+        unsteady: int
+        """Runs with a score under 50."""
+        cells: list[Steady.Cell | None]
+        """In the order of ``items``; ``None`` where it was not measured."""
+
+    items: list[tuple[str, str]]
+    """The title and the explanation of each column."""
+    groups: list[Group]
+
+    @property
+    def empty(self) -> bool:
+        return not self.groups
+
+    def rows(self) -> Rows:
+        from ispbench.analysis.stability import word
+
+        head = [tr("Lado"), tr("Nota de 0 a 100"), tr("Como é"), tr("Margem de erro"),
+                *(title for title, _ in self.items), tr("Medições"),
+                tr("Com problema")]  # fmt: skip
+        body = []
+        for group in self.groups:
+            margin = "—"
+            if group.low is not None and group.high is not None:
+                margin = tr("{low} a {high}").format(
+                    low=textfmt.unit(group.low, textfmt.SCORE),
+                    high=textfmt.unit(group.high, textfmt.SCORE),
+                )
+            body.append(
+                [
+                    group.name,
+                    textfmt.unit(group.score, textfmt.SCORE),
+                    word(group.score),
+                    margin,
+                    *("—" if cell is None else cell.text for cell in group.cells),
+                    str(group.runs),
+                    str(group.unsteady),
+                ]
+            )
+        return head, body
+
+
+@dataclass(slots=True)
 class Uses:
     names: list[tuple[str, int]]
     lines: list[tuple[str, list[Verdict | None]]]
@@ -446,6 +513,7 @@ __all__ = [
     "Part",
     "Rows",
     "Spread",
+    "Steady",
     "Uses",
     "union",
 ]

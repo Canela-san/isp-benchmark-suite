@@ -28,6 +28,7 @@ from ispbench.domain.enums import (
     Trigger,
     WifiStandard,
 )
+from ispbench.domain.flags import PORT_BELOW
 from ispbench.domain.floorplan import FloorPlan, from_drawing
 from ispbench.domain.models import (
     Campaign,
@@ -1167,6 +1168,39 @@ class RunRepository:
                 "UPDATE run SET scenario_id = ?, flags = ? WHERE id = ?",
                 ((scenario_id, _json_list(flags), run) for run, flags in flags_by_run.items()),
             )
+
+    def best_port(self, scenario_id: str) -> float:
+        """The fastest the port of the cable was in the runs of a scenario; 0 without any."""
+        row = self._conn.execute(
+            """SELECT max(link_mbps) FROM run WHERE scenario_id = ? AND iface_kind = 'ethernet'
+               AND deleted_at IS NULL""",
+            (scenario_id,),
+        ).fetchone()
+        return float(row[0] or 0.0)
+
+    def mark_ports(self, scenario_id: str) -> int:
+        """Mark the runs by the cable whose port was slower than it already was there, with the
+        same card, or than both ends said they can do. Returns how many marks changed."""
+        best = """(SELECT max(o.link_mbps) FROM run AS o
+                    WHERE o.scenario_id = run.scenario_id AND o.iface_kind = 'ethernet'
+                      AND o.computer_id IS run.computer_id AND o.adapter_key IS run.adapter_key)"""
+        able = """coalesce(min(json_extract(context_json, '$.port_max_mbps'),
+                               json_extract(context_json, '$.port_peer_mbps')), 0)"""
+        rows = self._conn.execute(
+            f"""SELECT id, flags, link_mbps < max({best}, {able}) AS below FROM run
+                WHERE scenario_id = ? AND iface_kind = 'ethernet' AND link_mbps IS NOT NULL""",  # noqa: S608
+            (scenario_id,),
+        )
+        changed = []
+        for row in rows:
+            flags = json.loads(row["flags"])
+            if bool(row["below"]) != (PORT_BELOW in flags):
+                others = [f for f in flags if f != PORT_BELOW]
+                changed.append((_json_list([*others, PORT_BELOW] if row["below"] else others),
+                                row["id"]))  # fmt: skip
+        if changed:
+            self._conn.executemany("UPDATE run SET flags = ? WHERE id = ?", changed)
+        return len(changed)
 
     def discard(self, run_ids: Iterable[str]) -> int:
         """To the trash: out of every list, and back with ``restore`` until ``purge``."""

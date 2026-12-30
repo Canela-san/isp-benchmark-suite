@@ -119,6 +119,11 @@ def _wifi_use(item: Measured, scenario: Scenario | None) -> float | None:
     return round(100 * got / agreed, 1)
 
 
+def _port(item: Measured, _: Scenario | None) -> float | None:
+    run = item.run
+    return run.link_mbps if run.iface_kind is Medium.ETHERNET else None
+
+
 def _calls(item: Measured, _: Scenario | None) -> float | None:
     m = item.metrics
     return call_mos(m.latency_ms, m.jitter_ms, m.loss_pct)
@@ -158,6 +163,12 @@ _LIST = (
            N_("Quanto a latência sobe quando a rede está ocupada."), by_wifi=True),
     Metric("ipv4_ms", _S.RESPONSE, N_("A latência pelo IPv4, o endereço de sempre.")),
     Metric("ipv6_ms", _S.RESPONSE, N_("A latência pelo IPv6, o endereço novo.")),
+    Metric("stability", _S.FAILURES,
+           N_("Uma nota de 0 a 100, a partir de perda, jitter, picos de latência, microcortes, "
+              "constância do download e porta do cabo. Metade é a média deles e metade é o pior."),
+           by_wifi=True),
+    Metric("peaks_ms", _S.FAILURES,
+           N_("Quanto a latência sobe nos piores momentos, além da normal."), by_wifi=True),
     Metric("loss_pct", _S.FAILURES, N_("Pacotes que não voltaram."), by_wifi=True),
     Metric("max_loss_burst", _S.FAILURES, N_("A maior sequência de pacotes perdidos seguidos."),
            by_wifi=True),
@@ -200,6 +211,9 @@ _LIST = (
            by_wifi=True),
     Metric("wifi_retry_pct", _S.LINK, N_("Pacotes que a placa precisou mandar de novo."),
            by_wifi=True),
+    Metric("port_mbps", _S.LINK,
+           N_("A velocidade que a placa e o roteador combinaram pelo cabo. De gigabit para 100 "
+              "Mbps costuma ser cabo ou conector com defeito."), _port),
     Metric("ceiling_mbps", _S.LINK,
            N_("O máximo que a porta de rede ou o Wi-Fi deixam um teste mostrar."),
            lambda m, _: m.metrics.ceiling_mbps, by_wifi=True),

@@ -165,16 +165,23 @@ class Look:
             self.painter.drawEllipse(QPointF(x + KEY / 2, y), 4.5, 4.5)
 
     def legend(self, names: Sequence[tuple[str, int]], top: float, width: float, *,
-               line: bool = True, left: float = 0.0) -> float:  # fmt: skip
-        """The sides, on as many lines as they need. Returns where the chart can begin."""
+               line: bool = True, left: float = 0.0,
+               worth: Sequence[str] = ()) -> float:  # fmt: skip
+        """The sides, each with the number it is ``worth``, on as many lines as they need. Returns
+        where the chart can begin."""
         x, y = left, top
-        for name, side in names:
-            wide = min(self.width_of(name, 12, 500), width - left - KEY - 6)
-            if x > left and x + KEY + 6 + wide > width:
+        for place, (name, side) in enumerate(names):
+            value = worth[place] if worth else ""
+            number = self.width_of(value, 12, 700) + 7 if value else 0.0
+            wide = min(self.width_of(name, 12, 500), width - left - KEY - 6 - number)
+            if x > left and x + KEY + 6 + wide + number > width:
                 x, y = left, y + 18
             self.key(x, y + 8, side, line=line)
             self.text(QRectF(x + KEY + 6, y, wide + 2, 16), name, size=12, color=self.t.text)
-            x += KEY + 6 + wide + 18
+            if value:
+                self.text(QRectF(x + KEY + 13 + wide, y, number, 16), value, size=12, weight=700,
+                          color=self.t.text)  # fmt: skip
+            x += KEY + 6 + wide + number + 18
         return y + 24 if names else top
 
 
@@ -251,9 +258,10 @@ class Plot(QWidget):
     def overlay(self, look: Look) -> None:
         """What follows the mouse."""
 
-    def legend_high(self, names: Sequence[str], width: float) -> int:
-        """What ``Look.legend`` takes with these names."""
-        if len(names) < 2 or self.compact:
+    def legend_high(self, names: Sequence[str], width: float, *, alone: bool = False) -> int:
+        """What ``Look.legend`` takes with these names. A single one has no legend, unless what it
+        is worth is there to say (``alone``)."""
+        if len(names) < (1 if alone else 2) or self.compact:
             return 0
         font = QFont(self.font())
         font.setPixelSize(12)
