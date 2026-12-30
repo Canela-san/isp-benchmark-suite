@@ -12,18 +12,19 @@ pytest.importorskip("PySide6")
 import itertools
 
 from PySide6.QtCore import QEvent, QPointF, Qt
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtGui import QColor, QFont, QImage, QMouseEvent, QPainter
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
 from ispbench.domain import Medium, Profile, RunStatus, Scenario
 from ispbench.domain.floorplan import Point
-from ispbench.gui import dialogs
+from ispbench.gui import dialogs, fonts
 from ispbench.gui.context import AppContext
 from ispbench.gui.main_window import MainWindow
 from ispbench.gui.pages import home_map
 from ispbench.gui.pages.home_map import MapPage
 from ispbench.gui.plan_canvas import RAMP_STEPS, PlanCanvas, Tool, _ramp, _to_oklab
+from ispbench.gui.theme import LIGHT
 from tests.factories import make_scenario
 from tests.homes import SWEEP, draw_home, measure_at
 
@@ -270,3 +271,26 @@ def test_the_scale_only_gets_lighter(dark: bool) -> None:
     light = [_to_oklab(color)[0] for color in _ramp(dark)]
     assert len(light) == RAMP_STEPS
     assert all(b > a for a, b in itertools.pairwise(light))
+
+
+def test_the_words_on_the_map_have_no_holes(qtbot: QtBot) -> None:
+    """The strokes of an "E" overlap in this font, and where they did the letter was cut."""
+    canvas = PlanCanvas(LIGHT)
+    qtbot.addWidget(canvas)
+    family = fonts.load()
+    assert family is not None
+    font = QFont(family)
+    font.setPixelSize(200)
+    font.setWeight(QFont.Weight.Bold)
+    picture = QImage(260, 260, QImage.Format.Format_RGB32)
+    picture.fill(QColor(LIGHT.surface))
+    painter = QPainter(picture)
+    canvas._halo(painter, QPointF(130, 130), "E", font)
+    painter.end()
+    ink = QColor(LIGHT.text)
+    rows = [[picture.pixelColor(x, y) == ink for x in range(260)] for y in range(260)]
+    left = min(x for row in rows for x, on in enumerate(row) if on)
+    for x in range(left + 3, left + 26):  # the upright of the letter, from side to side
+        column = [row[x] for row in rows]
+        first, last = column.index(True), 259 - column[::-1].index(True)
+        assert last - first > 120 and all(column[first : last + 1]), x - left

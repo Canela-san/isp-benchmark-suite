@@ -656,6 +656,8 @@ class PlanCanvas(QWidget):
         width = metrics.horizontalAdvance(text)
         base = QPointF(at.x() - width / 2, at.y() + metrics.capHeight() / 2)
         path = QPainterPath()
+        # The strokes of a letter of this font overlap: painted the usual way, they cut holes.
+        path.setFillRule(Qt.FillRule.WindingFill)
         path.addText(base, font, text)
         halo = QColor(t.surface)
         halo.setAlphaF(0.92)
