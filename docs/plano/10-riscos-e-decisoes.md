@@ -23,6 +23,10 @@
 | R17 | Destinos descartarem a sonda rápida de microcortes, e o app acusar a operadora | média | alto | estudo curto antes; comparar com um segundo destino e com o roteador; na dúvida, o número fica vazio |
 | R18 | A pessoa fatiar os dados até achar uma diferença que não existe | alta | alto | margem por dia, ajuste pelo número de métricas, filtros escritos no gráfico e no relatório ([12.10](12-analise-e-graficos.md#1210-regras-de-precisão)) |
 | R19 | O app ficar lento com meses de campanhas densas | certa sem a base rápida | alto | resumo pronto por medição, contas fora da tela e metas testadas na CI ([12.12](12-analise-e-graficos.md#1212-fluidez)) |
+| R20 | O editor de planta crescer até virar um programa de arquitetura | alta | alto | etapas que funcionam sozinhas, um mínimo para lançar e uma lista do que não entra ([14.16](14-planta-e-mapa.md#1416-ordem-de-entrega), [14.18](14-planta-e-mapa.md#1418-o-que-fica-de-fora)) |
+| R21 | Muitas ferramentas assustarem quem só quer rabiscar a casa | média | alto | rabiscar continua funcionando como hoje; propriedades só aparecem quando algo é selecionado; padrões que servem para quase todo mundo |
+| R22 | A conversão das plantas antigas mudar o desenho ou tirar um ponto do lugar | baixa | alto | cópia de segurança antes, testes com plantas de cada versão, comparação do desenho antes e depois |
+| R23 | O peso dos materiais dar uma cor convincente e errada | média | alto | estudo com medições de verdade antes; o número medido sempre à vista; onde falta medir, a cor some |
 
 ## 10.2 Decisões em aberto
 
@@ -40,7 +44,7 @@ Estas dependem de você. As recomendações já estão refletidas no resto do pl
 | D6 | Provedor padrão de velocidade | Cloudflare; M-Lab só com consentimento | precisão, servidor estável entre medições e privacidade | capítulo 3 |
 | D7 | Sistemas suportados na 1.0 | Debian 12/13, Ubuntu 24.04/26.04, Windows 10 22H2/11 | define a matriz de build e de testes | capítulo 7 |
 | D8 | Plano contratado nos testes de abril | **preciso que você informe** | sem ele os cenários importados não calculam "% do plano" | capítulo 4 |
-| D9 | Ordem das versões | coleta (0.6.0) → análise (0.7.0) → decisão (0.8.0) → casa e acabamento (0.9.0) → 1.0 | define o que chega primeiro; pode mudar com o retorno de quem usa | capítulos 9, 11 e 12 |
+| D9 | Ordem das versões | coleta (0.6.0) → análise (0.7.0) → casa (0.8.0) → decisão e acabamento (0.9.0) → 1.0. A casa trocou de lugar com a decisão em 30/12/2026, depois do uso de verdade | define o que chega primeiro; pode mudar com o retorno de quem usa | capítulos 9, 11, 12 e 14 |
 
 ## 10.3 O que fica a critério de quem implementar
 

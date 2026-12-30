@@ -81,6 +81,8 @@ Duas partes na mesma tela ([ADR 0018](../adr/0018-comodos-e-mapa-da-casa.md)):
 
 O teclado também serve: as setas andam pela planta e Enter mede. Os mesmos números aparecem numa tabela, e o mapa pode ser salvo como imagem.
 
+Isto é o que existe até a 0.7.0. A tela que a substitui na 0.8.0, com zoom, medidas exatas, edição e textos que se escondem, está no [capítulo 14](14-planta-e-mapa.md).
+
 ### Medindo
 
 Num teste por várias conexões, a primeira linha mostra qual está sendo medida ("✓ Cabo ● Wi-Fi, conexão 2 de 2").

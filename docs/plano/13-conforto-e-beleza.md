@@ -63,7 +63,7 @@ O app mede a internet da pessoa enquanto ela a usa. Ele precisa ser educado.
 - **Vazio que ensina.** Em vez de um quadro em branco, um exemplo desenhado e apagado do que vai aparecer ali, com o botão para começar. Sempre escrito que é um exemplo.
 - **Carregando sem pular:** o contorno dos blocos aparece primeiro, e nada muda de lugar quando os dados chegam.
 - **Alinhamento e respiro:** revisão tela por tela de margens, colunas, cabeçalhos e quebras de linha, nos dois temas e em 980, 1.200 e 1.900 pixels de largura. Em telas largas, o conteúdo usa o espaço em vez de esticar.
-- **Mapa da casa** com texturas leves de piso e legenda mais clara.
+- **Mapa da casa** com um editor de planta de verdade e textos que se escondem ([cap. 14](14-planta-e-mapa.md)).
 - **Relatório e imagens** com o mesmo cuidado das telas.
 
 ## 13.6 Do seu jeito

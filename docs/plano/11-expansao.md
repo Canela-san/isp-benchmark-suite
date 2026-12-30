@@ -73,7 +73,7 @@ Mede a velocidade a partir de vários servidores e redes de entrega (CDNs) para 
 
 Um passeio guiado: "Vá para a sala e toque em **Medir aqui**." Em cada ponto, o app faz um teste curto (sinal, banda, taxa do link, latência até o roteador e, com o [modo parceiro](03-metodologia.md#37-comparar-wi-fi-do-jeito-certo), a velocidade da rede local). O resultado é uma lista de cômodos do melhor ao pior, com cor e explicação. Quem quiser pode carregar a planta da casa e marcar os pontos nela. A imagem fica só no computador.
 
-**Situação: implementado em dezembro de 2026**, com a planta rabiscada no próprio app em vez de uma imagem ([ADR 0018](../adr/0018-comodos-e-mapa-da-casa.md)). Faltam casas de vários andares e a velocidade contra o parceiro em cada ponto.
+**Situação: implementado em dezembro de 2026**, com a planta rabiscada no próprio app em vez de uma imagem ([ADR 0018](../adr/0018-comodos-e-mapa-da-casa.md)). Os andares, a planta do imóvel ao fundo e a velocidade contra o parceiro em cada ponto estão no [capítulo 14](14-planta-e-mapa.md).
 
 ### Canais e vizinhança
 
@@ -210,14 +210,16 @@ A ordem segue o valor para muita gente dividido pelo esforço. Em dezembro de 20
 |---|---|---|---|
 | Diagnóstico guiado; IPv6, CGNAT e NAT duplo; veredictos de jogos e chamadas | todos | M | pronto |
 | Caixa de ferramentas, verificador de DNS, mapa da casa | técnicos, famílias | M | pronto |
-| Horário nobre (semana em calor, com qualquer métrica) | todos | P | 0.7.0 |
-| Resumo do mês, planejador de plano | quem tem campanhas, famílias | M | 0.8.0 |
-| Diário da reclamação, relatório para reclamação | quem vai reclamar | M | 0.8.0 |
-| Canais, roaming e mesh, vários andares | famílias | M | 0.9.0 |
-| Modo sessão, teste com e sem VPN, jogos na nuvem, MTU | gamers, trabalho remoto | M | 0.9.0 |
-| Integrações, modo sem tela, cartão para compartilhar | técnicos, todos | M | 0.9.0 |
-| Relatório de SLA, vários pontos, pacote de suporte | empresas, provedores | M | 1.1 |
-| Dois links, velocidade por destino | empresas, todos | G, com pesquisa antes | 1.2 |
+| Horário nobre (semana em calor, com qualquer métrica), cartão para compartilhar | todos | P | pronto |
+| [Editor de planta e mapa que decide](14-planta-e-mapa.md) | famílias, técnicos | G | 0.8.0 |
+| Canais, roaming e mesh, vários andares | famílias | M | 0.8.0 |
+| Resumo do mês, planejador de plano | quem tem campanhas, famílias | M | 0.9.0 |
+| Diário da reclamação, relatório para reclamação | quem vai reclamar | M | 0.9.0 |
+| Modo sessão, teste com e sem VPN | gamers, trabalho remoto | M | 0.9.0 |
+| Aviso de queda no celular | todos | P | 0.9.0 |
+| Modo sem tela, Home Assistant, Prometheus | técnicos | M | 1.1 |
+| Relatório de SLA, vários pontos, pacote de suporte | empresas, provedores | M | 1.2 |
+| Dois links, velocidade por destino, jogos na nuvem, MTU | empresas, gamers | G, com pesquisa antes | 1.3 |
 | Comparação comunitária | todos | G | 2.0, com desenho de privacidade |
 
 Cada versão segue o mesmo processo das fases: critério de "pronto", testes na rede simulada e documentação da metodologia antes de lançar. A ordem pode mudar com o retorno de quem usa.
