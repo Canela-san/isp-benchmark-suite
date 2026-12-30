@@ -4,11 +4,13 @@ what is said and what is compared."""
 from __future__ import annotations
 
 import struct
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
+from ispbench import netinfo
 from ispbench.analysis.cable import cable, episode_text, says
 from ispbench.analysis.diagnosis import Culprit, diagnose
 from ispbench.analysis.metrics import RunMetrics, run_metrics
@@ -16,13 +18,13 @@ from ispbench.analysis.stability import ITEMS, PORT, level, stability, word
 from ispbench.analysis.verdicts import Level
 from ispbench.domain import Medium, PortDrop, Run, RunBundle, WatchSpan, new_id
 from ispbench.domain.flags import PORT_BELOW, PORT_SLOWED
-from ispbench.netinfo.linux import fastest, parse_modes, ports_linux
 from ispbench.storage import Database
 from ispbench.storage import migrations as migrations_module
 from ispbench.storage.database import connect
 from ispbench.watch.ports import Blinked, Dropped, PortWatch, Recovered
 from tests.factories import add_old_run, add_old_scenario, make_run, make_scenario
 
+LINUX = pytest.mark.skipif(sys.platform != "linux", reason="reads what the Linux kernel says")
 GOOD = {
     "loss_pct": 0.0, "jitter_ms": 0.8, "latency_ms": 10.0, "latency_p95_ms": 12.0,
     "micro_per_min": 0.0, "steadiness_pct": 95.0,
@@ -90,7 +92,10 @@ def test_the_words_cover_every_score() -> None:
 # --- what the system says of the port -------------------------------------------------------------
 
 
+@LINUX
 def test_the_modes_of_both_ends() -> None:
+    from ispbench.netinfo.linux import fastest, parse_modes
+
     answer = bytearray(44)
     struct.pack_into("I", answer, 4, 0b10_1111)  # up to 1000 full
     struct.pack_into("I", answer, 32, 0b00_1111)  # the router does 100
@@ -98,7 +103,10 @@ def test_the_modes_of_both_ends() -> None:
     assert fastest(0) is None and fastest(1 << 12) == 10_000.0
 
 
+@LINUX
 def test_only_the_cables_of_the_computer(tmp_path: Path) -> None:
+    from ispbench.netinfo.linux import ports_linux
+
     def card(name: str, speed: str, *, wifi: bool = False, real: bool = True) -> None:
         base = tmp_path / name
         base.mkdir()
@@ -115,6 +123,12 @@ def test_only_the_cables_of_the_computer(tmp_path: Path) -> None:
     card("wlan0", "0\n", wifi=True)
     found = ports_linux(tmp_path)
     assert found["eth0"] == 100.0 and found["eth1"] == 0.0 and "wlan0" not in found
+
+
+def test_the_ports_of_this_computer_can_be_read() -> None:
+    """On the real system, whichever it is: a computer may have no cable, never a broken answer."""
+    found = netinfo.ports()
+    assert all(name and speed >= 0.0 for name, speed in found.items())
 
 
 # --- second by second -----------------------------------------------------------------------------
