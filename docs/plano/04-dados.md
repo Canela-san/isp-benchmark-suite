@@ -211,12 +211,17 @@ Demais tabelas, no mesmo estilo:
 | `run_summary` | os números de cada medição, prontos para as listas e os gráficos. É só um atalho: pode ser apagada e refeita a partir do resto |
 | `watch_span` | por quanto tempo o vigia esteve olhando, por qual conexão |
 | `outage` | cada queda que o vigia viu: começo, fim, de que lado foi |
+| `port_drop` | cada vez que a porta do cabo baixou de velocidade: começo, fim, antes e depois (versão 6) |
+| `board` | os painéis que a pessoa montou na Análise, como texto (versão 6) |
+| `saved_filter` | filtros com nome, para a Análise, o Histórico e a linha de comando (versão 6) |
 | `milestone` | eventos que a pessoa anotou: data, título, nota, de um cenário ou de todos |
 | `campaign` | agendamento: cenário, perfil, horários, dias, testes de velocidade por dia, ativo |
 | `campaign_skip` | horários que chegaram e não foram medidos, com o motivo (outra rede, sem rede, outro meio, computador ocupado) |
 | `target` | catálogo de alvos (embutidos e do usuário), com a versão do catálogo |
 
 **Sondas compactadas.** Desde a versão 5 do banco, as sondas de cada série ficam num bloco só, compactado, em vez de uma linha por sonda. Ocupam cerca de um décimo do que ocupavam. Uma opção de retenção ("apagar sondas individuais com mais de N meses, mantendo os resumos") fica disponível, desligada por padrão.
+
+**Etiquetas e favoritos.** Desde a versão 6, `run` tem `tags` (lista em JSON) e `starred`, e `scenario` tem `starred`.
 
 **Lixeira.** Apagar uma medição preenche `deleted_at`; toda consulta comum deixa de fora o que está na lixeira. Depois de 30 dias, o app apaga de vez ao abrir. Importar um arquivo com uma medição que está na lixeira não a traz de volta.
 
@@ -229,7 +234,7 @@ A tela de comparação funciona de dois jeitos:
 - **Lado contra lado:** dois cenários ("Claro" × "Vivo") ou duas conexões do mesmo ("Claro · Cabo" × "Claro · Wi-Fi 6E"). A conexão é a observada em cada medição, e as medições feitas em sequência num mesmo teste levam o mesmo código em `context_json` (`collection`).
 - **Agrupar por dimensão**, juntando medições de vários cenários: por operadora, tecnologia de acesso, meio, padrão de Wi-Fi, banda, roteador, cômodo, computador, período do dia, dia útil × fim de semana, IPv4 × IPv6.
 
-Já estão no app: cômodo, computador, placa de rede, tipo de conexão e rede, na tela Comparar e nos filtros do Histórico.
+Já estão no app, na tela Análise: todas estas e outras, entre filtros e "separar por" (`src/ispbench/explore/fields.py`).
 
 As dimensões vêm do cenário (o que você declarou) ou da medição (o que foi observado). Quando as duas divergem, como no caso de um cenário "6 GHz" com medição em 5 GHz, vale o observado, e a medição recebe a marca `band_mismatch`.
 

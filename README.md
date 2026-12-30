@@ -12,7 +12,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-blue" alt="Licença MIT"></a>
 </p>
 
-> **Em desenvolvimento.** O aplicativo já mede, sozinho se você quiser, compara, diagnostica e gera relatórios, em português e inglês. Site: [canela-san.github.io/isp-benchmark-suite](https://canela-san.github.io/isp-benchmark-suite/). O plano completo está em [`docs/plano/`](docs/plano/README.md).
+> **Em desenvolvimento.** O aplicativo já mede, sozinho se você quiser, analisa, compara, diagnostica e gera relatórios, em português e inglês. Site: [canela-san.github.io/isp-benchmark-suite](https://canela-san.github.io/isp-benchmark-suite/). O plano completo está em [`docs/plano/`](docs/plano/README.md).
 
 ## O que ele faz
 
@@ -23,7 +23,7 @@
 - **Veredictos por uso:** navegação, vídeo em 4K, chamadas, jogos e trabalho remoto, de ótimo a ruim, dizendo o que pesou.
 - **Está lento agora?** Um teste de um minuto diz se o problema é o Wi-Fi, o cabo, a operadora, o DNS ou outro programa usando a internet, e o que fazer.
 - **Em que condições foi medido:** cada medição guarda o computador, a placa de rede, o roteador e o estado do Wi-Fi. Dá para filtrar e comparar por eles, e o app avisa quando a conexão de um cenário mudou.
-- **Histórico que se arruma:** apagar com desfazer e lixeira, desconsiderar uma medição ruim ou passá-la para outro cenário.
+- **Histórico que se arruma:** etiquetas, favoritos e colunas à escolha; apagar com desfazer e lixeira, desconsiderar uma medição ruim ou passá-la para outro cenário.
 - **Campanhas:** o computador mede sozinho em horários marcados, por uma semana ou um mês, mesmo com o app fechado, e um mapa mostra o que foi medido e o que falta.
 - **Vigia de quedas:** opcional, olha a internet a cada segundo com o app fechado e anota cada queda, quanto durou e se foi a operadora ou a rede de casa. É o que responde "quanto tempo a internet ficou no ar este mês?".
 - **Microcortes e serviços:** acha os cortes de um décimo de segundo que travam chamadas e jogos, e mostra se o YouTube, o WhatsApp e o que você mais usa atendem de perto ou de longe.
@@ -31,7 +31,10 @@
 - **Rede local:** mede o Wi-Fi contra outro computador da casa, sem a operadora no meio, e compara Wi-Fi 5, Wi-Fi 6E e cabo em rodadas alternadas.
 - **DNS lento, sem precisar saber o que é DNS:** cada medição confere se ele atrasa a abertura dos sites. Quando atrasa, o app avisa, compara com os públicos e ensina a trocar.
 - **Ferramentas:** qual DNS é mais rápido na sua conexão, se um site está no ar, o caminho até um servidor e o ping ao vivo.
-- **Comparações com estatística:** por operadora, meio e horário, com intervalo de confiança e aviso quando ainda há poucos dados.
+- **Análise sem misturar as coisas:** uma aba para uma conexão sozinha, outra para comparar operadoras, outra para cabo e Wi-Fi e outra para os cômodos. Latência, download e upload ao longo do dia, com até seis linhas no mesmo gráfico, e dezesseis tipos de gráfico para ajustar, filtrar e guardar. A conclusão sai em palavras, com margem de erro, e só quando há dados para isso.
+- **Estabilidade em uma nota:** de 0 a 100, a partir de perda, jitter, picos, microcortes e constância. Serve para comparar cômodos, meios e operadoras.
+- **O cabo que cai para 100 Mbps:** o app percebe quando a porta deixa de ser gigabit, diz desde quando e o que fazer.
+- **Leve para onde quiser:** PDF, imagem, planilha ou uma página que abre em qualquer navegador.
 - **Relatório HTML** para guardar ou anexar numa reclamação, com indicadores no estilo da Anatel. Como cada número é calculado está na [metodologia](docs/metodologia.md).
 - **[Privacidade](docs/privacidade.md):** os dados ficam no seu computador. IP público e coordenadas não são guardados; o nome da rede Wi-Fi nunca é exportado. Sem telemetria.
 

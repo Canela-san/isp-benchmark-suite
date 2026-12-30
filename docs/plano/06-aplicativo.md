@@ -18,7 +18,7 @@ flowchart LR
     I --> M["Medir"]
     I --> MAPA["Mapa"]
     I --> C["Cenários"]
-    I --> X["Comparar"]
+    I --> X["Análise"]
     I --> H["Histórico"]
     I --> P["Campanhas"]
     I --> L["Rede local"]
@@ -57,7 +57,7 @@ Os esboços abaixo mostram conteúdo e hierarquia, não o visual final.
 │ Início       │  ╭──────────────────╮   Última medição: hoje, 20:14         │
 │ Medir        │  │  TESTAR AGORA    │   Download 486 Mbps (97% do plano)    │
 │ Cenários     │  ╰──────────────────╯   Upload 48 Mbps · Ping 14 ms · 0% perda│
-│ Comparar     │                                                             │
+│ Análise      │                                                             │
 │ Histórico    │  Jogos ● Ótimo   Chamadas ● Bom   4K ● Ótimo   Trabalho ● Bom │
 │ Campanhas    │                                                             │
 │ Rede local   │  Últimos 7 dias                                             │
@@ -132,7 +132,7 @@ Lista em cartões (título, descrição, ícone do meio, cor, número de mediç�
 
 Ações: duplicar (para criar "o mesmo, mas em 5 GHz"), arquivar, exportar.
 
-### Comparar
+### Análise
 
 ```text
   Comparar   [Claro · Cabo ×]  [Claro · Wi-Fi 6E ×]  [+ adicionar]     Agrupar por: [Cenário ▾]
@@ -149,7 +149,7 @@ Ações: duplicar (para criar "o mesmo, mas em 5 GHz"), arquivar, exportar.
   [Distribuição do ping]  [Velocidade por horário]  [Quedas]  [Rotas]
 ```
 
-O esboço acima é o da primeira versão. A tela que a substitui, com filtros, até 6 lados e a galeria de gráficos, está no [capítulo 12](12-analise-e-graficos.md).
+O esboço acima é o da primeira versão. A tela que a substituiu, com filtros, até 6 lados e a galeria de gráficos, está no [capítulo 12](12-analise-e-graficos.md).
 
 Os gráficos mostram a quantidade de medições, faixas de confiança e horários sem dados como lacunas, nunca como linhas ligando pontos distantes. Se os cenários foram medidos em horários diferentes, aparece um aviso.
 

@@ -177,9 +177,22 @@ flowchart LR
 | **J. Dados que já existiam** | histórico longo no Início; IPv4 × IPv6; latência baixando e enviando em separado; pior segundo, constância e aproveitamento do Wi-Fi, também para medições antigas |
 | **K. Conforto na análise** | etiquetas e favoritos, desfazer, avisos curtos no lugar de janelas, colunas à escolha, Ctrl+K, transições, dados de exemplo ([cap. 13](13-conforto-e-beleza.md)) |
 
+| **L. Estabilidade e cabo** | uma nota de 0 a 100 para dizer, de forma simples, se dá para contar com a conexão; aviso quando a porta do cabo cai de gigabit para 100 Mbps |
+
 Os blocos A a D são o mínimo para lançar. Se E a K demorarem, saem em versões 0.7.x.
 
 **Pronto quando:** as [verificações de 12.15](12-analise-e-graficos.md#1215-como-saber-que-está-certo) passam, incluindo as metas de velocidade com um ano de dados, e três pessoas que não são técnicas dizem qual de duas operadoras é melhor, e em quê, usando só a tela.
+
+**Situação: implementada em dezembro de 2026; falta o teste com pessoas.** Os blocos A a L estão no app. Dos critérios de pronto:
+
+- operadoras simuladas idênticas saem como diferentes em no máximo 7% das comparações inteiras, com todas as métricas juntas, e uma diferença de verdade é achada em 80% dos casos ou mais ✔;
+- filtros sorteados dão o mesmo que uma conta simples feita à parte ✔;
+- o app e a linha de comando dão os mesmos números nos dez painéis prontos ✔;
+- com **Só cabo**, nenhuma medição por Wi-Fi entra em nenhum painel ✔;
+- cada gráfico é desenhado nos dois temas, com muitos dados, com um ponto e sem nenhum, e com um ano de medições a resposta sai dentro da meta ✔. Não há comparação automática com imagens de referência: a letra muda de um sistema para outro, e o teste falharia sem haver defeito;
+- três pessoas que não são técnicas usando só a tela: ainda não aconteceu.
+
+O que mudou em relação ao plano: a tela Comparar virou **Análise**, com uma aba para cada tipo de comparação, em vez de uma lista única de lados.
 
 ### 0.8.0 — Decidir entre operadoras
 

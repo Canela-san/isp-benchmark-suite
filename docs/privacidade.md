@@ -11,8 +11,8 @@ O ISP Bench mede a sua internet no seu computador, para você. Não há conta, n
 - A placa de rede: modelo, driver e firmware. E o fabricante e o modelo do roteador, quando ele informa.
 - Quantas redes Wi-Fi havia em volta e quantas dividiam o canal. Só a contagem: os nomes delas não são lidos.
 - O nome da operadora, como a internet a identifica, e os endereços dos equipamentos do caminho.
-- Com o vigia ligado: quando a internet caiu e voltou, de que lado foi e por quanto tempo ele olhou.
-- O que você escreve: cenários, títulos, notas, eventos, campanhas, a lista de serviços e o cômodo de cada medição.
+- Com o vigia ligado: quando a internet caiu e voltou, de que lado foi, por quanto tempo ele olhou e quando a porta do cabo baixou de velocidade.
+- O que você escreve: cenários, títulos, notas, etiquetas, eventos, painéis e filtros com nome, campanhas, a lista de serviços e o cômodo de cada medição.
 - A planta da casa, se você desenhar uma, e o ponto dela em que cada medição foi feita.
 - O nome e o endereço da rede Wi-Fi e o endereço físico (MAC) do roteador, numa tabela à parte. Servem para uma campanha saber se o computador está na rede certa e para o app perceber que o roteador foi trocado.
 
@@ -42,7 +42,7 @@ O ISP Bench mede a sua internet no seu computador, para você. Não há conta, n
 
 ## O que vai numa exportação
 
-Um arquivo `.ispbench`, CSV ou JSON leva os cenários e as medições. O `.ispbench` leva também as quedas que o vigia viu. Os modelos do computador, da placa e do roteador vão junto. **O nome da rede Wi-Fi e o MAC do roteador nunca vão.** Os endereços dos primeiros equipamentos públicos do caminho, que podem indicar a sua região, são removidos. Você decide se os títulos, as notas, os eventos, os cômodos, a planta da casa e o nome que deu ao computador vão junto. O que está na lixeira não vai. Nada é enviado a lugar nenhum: o arquivo fica onde você salvar.
+Um arquivo `.ispbench`, CSV ou JSON leva os cenários e as medições. O `.ispbench` leva também as quedas que o vigia viu, da internet e da porta do cabo. Os modelos do computador, da placa e do roteador vão junto. **O nome da rede Wi-Fi e o MAC do roteador nunca vão.** Os endereços dos primeiros equipamentos públicos do caminho, que podem indicar a sua região, são removidos. Você decide se os títulos, as notas, as etiquetas, os eventos, os cômodos, a planta da casa e o nome que deu ao computador vão junto. O que está na lixeira não vai. Nada é enviado a lugar nenhum: o arquivo fica onde você salvar.
 
 ## Como apagar
 

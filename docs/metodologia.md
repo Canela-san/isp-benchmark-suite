@@ -99,10 +99,36 @@ A lista completa, com os endereços e as sondas de cada destino, fica no catálo
 | Bufferbloat | Quanto a latência até a Cloudflare sobe com a rede ocupada, comparada com a rede parada |
 | Microcorte | Um décimo de segundo ou mais sem chegar nada, nos dois destinos ao mesmo tempo |
 | Queda | Todos os destinos de referência sem resposta por 5 segundos ou mais |
+| Estabilidade | De 0 a 100, o quanto dá para contar com a conexão ([como é feita](#estabilidade)) |
 
 A nota de bufferbloat vai de A a F: A abaixo de 5 ms, B abaixo de 30, C abaixo de 60, D abaixo de 200 e F acima.
 
 O teste de velocidade usa a Cloudflare. O app também sabe usar o NDT7 do M-Lab, que é aberto e usado em pesquisa, mas o M-Lab publica cada resultado junto com o IP de quem testou. Por isso ele só roda depois que você concorda com isso. O NDT7 usa uma conexão só, então costuma dar um número menor que o da Cloudflare, que usa 6: compare medições feitas com o mesmo provedor.
+
+### Estabilidade
+
+Velocidade diz quanto chega; a estabilidade diz se dá para contar com isso. É uma nota de 0 a 100 por medição, feita só de números que já foram medidos:
+
+| Item | O que é | 100 | 60 | 0 |
+|---|---|---|---|---|
+| Perda | pacotes que não voltaram | 0% | 1% | 5% |
+| Jitter | quanto a latência varia de um instante para o outro | até 1 ms | 12 ms | 50 ms |
+| Picos | p95 menos a latência normal | até 3 ms | 24 ms | 100 ms |
+| Microcortes | por minuto | nenhum | 1 | 6 |
+| Constância | quanto o download se mantém durante o teste | 90% ou mais | 60% | 20% |
+| Porta do cabo | só entra quando a porta caiu | — | — | caiu no meio da medição (40 se já estava abaixo do normal) |
+
+Entre dois pontos da tabela a nota segue uma linha reta. **Metade da nota é a média dos itens e metade é o pior deles**: uma coisa só, dando errado, já estraga uma chamada, por melhores que sejam as outras. De 90 para cima é "muito estável"; de 75, "estável"; de 50, "oscila"; abaixo disso, "instável". Sem perda nem jitter medidos não há nota.
+
+A nota é calculada na hora de mostrar (`src/ispbench/analysis/stability.py`). Mudar um limite não muda nenhuma medição.
+
+### Porta do cabo
+
+Uma porta gigabit usa os quatro pares de fios do cabo; 100 Mbps funciona com dois. Quando um par perde o contato, a placa e o roteador combinam a velocidade menor sem avisar ninguém. Um cabo que vai e volta entre as duas tem um defeito físico: crimpagem ruim, conector frouxo, cabo gasto ou porta com pino torto. A operadora não tem culpa, e todo teste a partir dali para em 94 Mbps.
+
+- **Em cada medição,** o app compara a velocidade da porta com a maior que ela já teve ali, com a mesma placa, e com a que as duas pontas dizem suportar. Abaixo disso, a medição ganha um aviso, o diagnóstico aponta o cabo e a Análise oferece tirar aquelas medições da comparação entre operadoras. As medições antigas foram conferidas também.
+- **Entre as medições,** o vigia lê a porta a cada 2 segundos. Uma velocidade menor só conta depois de durar 6 segundos, porque duas pontas passam pelas menores até combinar. Sem contato por até 1 minuto é um mau contato; por mais tempo, alguém tirou o cabo.
+- **Onde aparece:** na tela Quedas, com cada vez que caiu, quanto durou e o que fazer; no Início, enquanto o cabo está abaixo do normal ou se caiu nos últimos 7 dias; e num aviso do sistema na hora em que acontece. Uma placa ou um roteador que só fazem 100 Mbps não são um problema, e não geram aviso.
 
 ### Quedas
 
@@ -132,6 +158,7 @@ Uma campanha mede de meia em meia hora, e uma queda de dois minutos cabe entre d
 - **De quem foi:** junto de cada sonda vai uma para o roteador. Se ele responde durante a queda, ela é da operadora; se não, é do Wi-Fi, do cabo ou do roteador.
 - **Quanto do tempo a operadora esteve no ar** conta só as quedas dela, sobre o tempo em que o vigia estava olhando. Computador desligado, suspenso ou em outra rede não conta para nenhum lado.
 - **Só a rede do cenário.** Em outra rede Wi-Fi ou com VPN ele espera, porque a queda do escritório não é da operadora de casa.
+- **O cabo também:** ele anota quando a [porta de rede](#porta-do-cabo) cai de gigabit para 100 Mbps.
 - **O que custa:** cerca de 20 MB de internet por dia, 0,1% de um núcleo do processador e 40 MB de memória.
 
 ## Eventos
@@ -210,29 +237,49 @@ O app diz, para cada uso, se a conexão está **Ótima**, **Boa**, **Regular** o
 
 **Tipo de NAT.** Para jogos, o app pergunta a dois servidores STUN que endereço e porta eles veem. Mesma porta nos dois é um NAT que facilita (cone); portas diferentes é um NAT estrito (simétrico), o que mais atrapalha jogos com outras pessoas. O endereço público que os servidores devolvem só existe na memória durante o teste e nunca é gravado.
 
-## Comparar
+## Análise
 
-Os dois lados podem ser dois cenários, duas conexões do mesmo cenário (cabo e Wi-Fi 6, por exemplo) ou dois cômodos. Se a velocidade de um lado veio do M-Lab e a do outro da Cloudflare, o app avisa: cada teste tem o seu jeito de medir, e a diferença pode vir daí. A conta é a mesma:
+A tela separa quatro perguntas, cada uma na sua aba, para não misturar o que não se compara:
+
+- **Uma conexão:** como ela é, sozinha, ao longo do dia.
+- **Operadoras:** uma linha para cada, medidas pelo mesmo meio. Com as duas medidas por cabo, a comparação começa por ele, porque o Wi-Fi põe o mesmo teto em todas. Com **Os dois, separados**, cada operadora ganha uma linha por cabo e outra por tipo de Wi-Fi.
+- **Cabo e Wi-Fi:** na mesma casa e na mesma operadora.
+- **Cômodos:** só por Wi-Fi, na mesma casa.
+
+Todas começam pelos mesmos quatro gráficos: latência, download e upload ao longo do dia, e a [estabilidade](#estabilidade). Nos três primeiros, cada ponto é a média das medições daquela hora. Uma hora com menos de 3 medições fica apagada, e uma hora sem nenhuma vira lacuna, nunca uma linha ligando pontos distantes. **+ Linha** monta uma linha sob medida, como "Operadora B, Wi-Fi 6, quarto", e até 6 dividem o mesmo gráfico.
+
+### Igualar condições
+
+Ligado por padrão. Deixa em todas as linhas só o que dá para comparar: as mesmas horas, os mesmos dias da semana, o mesmo computador, cabo com cabo, o mesmo teste de velocidade e, no Wi-Fi, sinal parecido. O que está sendo comparado não é igualado, e a tela diz quantas medições ficaram de fora e por quê. Quando igualar deixaria menos de 5 dias, ele não acontece, e a tela avisa.
+
+### Quem é melhor
+
+Se a velocidade de um lado veio do M-Lab e a do outro da Cloudflare, o app avisa: cada teste tem o seu jeito de medir, e a diferença pode vir daí. A conta é a mesma:
 
 - **A unidade é o dia, não a medição nem a sonda.** Medições do mesmo dia se parecem: um dia em que a operadora teve problema é um dia ruim, tenha ele 5 ou 48 medições. Contar cada medição como independente daria uma certeza falsa. Na rede local, sem a operadora no caminho e com os lados alternados na mesma hora, a unidade é a medição.
-- Para cada número, o valor de um lado é a média das medianas de cada dia, então todo dia pesa igual. A diferença entre os lados ganha um intervalo de confiança de 95% pelo teste t de Welch, que fica mais largo com poucos dias. Em simulações com duas operadoras idênticas, a conclusão errada aparece em no máximo 7% dos casos, com 1, 5 ou 48 medições por dia.
+- **Várias perguntas pedem mais certeza.** Com doze métricas comparadas de uma vez, alguma daria diferente só por sorte. As margens são corrigidas pelo método de Holm, para a chance de um engano ser 5% na comparação inteira, e não em cada número.
+- Para cada número, o valor de um lado é a média das medianas de cada dia, então todo dia pesa igual. O que é raro (perda, microcortes, tempo sem internet e a nota de estabilidade) usa a média do dia: um dia com duas quedas em dez medições tem mediana zero, e o problema sumiria. A diferença entre os lados ganha um intervalo de confiança de 95% pelo teste t de Welch, que fica mais largo com poucos dias. Em simulações com duas operadoras idênticas, a conclusão errada aparece em no máximo 7% dos casos, com 1, 5 ou 48 medições por dia.
 - A conclusão sai em palavras:
   - **A é melhor** ou **B é melhor**: o intervalo não passa pelo zero e a diferença é grande o bastante para notar;
   - **Sem diferença relevante**: o intervalo inteiro fica dentro do que não dá para notar;
   - **Inconclusivo**: ainda não dá para dizer. Pela variação já vista, o app estima quantos dias devem bastar;
   - **Poucos dados**: medições em menos de 5 dias em um dos dois.
-- "Grande o bastante para notar" é 10% da velocidade de A, 5 ms de latência, 2 ms de jitter, 0,5 ponto de perda e 10 ms de bufferbloat.
+- "Grande o bastante para notar" é 10% da velocidade de A, 5 ms de latência, 2 ms de jitter, 0,5 ponto de perda, 10 ms de bufferbloat e 5 pontos de estabilidade.
 - A hora do dia muda muito a internet. Quando A e B foram medidos em horários diferentes, a comparação avisa e compara também período por período: madrugada (0h às 6h), manhã (6h às 12h), tarde (12h às 18h) e noite (18h às 24h).
+
+**Explicar esta diferença** mostra o que mudou junto com o resultado: roteador, canal, DNS, horário, computador. É uma lista de suspeitos, não de culpados: mudar junto não quer dizer que foi a causa.
+
+O app, o relatório e `ispbench analyze` usam a mesma conta (`src/ispbench/explore/`), e um teste confere que dão os mesmos números.
 
 ## Diagnóstico guiado
 
-O botão **Está lento agora?** faz uma medição rápida e procura onde está o problema, trecho por trecho: o computador, o roteador, a operadora, a internet e o DNS. As perguntas seguem esta ordem, e a primeira que responder "sim" dá o diagnóstico (versão 4, `src/ispbench/analysis/diagnosis.py`):
+O botão **Está lento agora?** faz uma medição rápida e procura onde está o problema, trecho por trecho: o computador, o roteador, a operadora, a internet e o DNS. As perguntas seguem esta ordem, e a primeira que responder "sim" dá o diagnóstico (versão 5, `src/ispbench/analysis/diagnosis.py`):
 
 1. **Sem conexão:** nenhum servidor respondeu durante o teste.
 2. **Outros programas usando a internet:** o tráfego do computador passou bastante do que o teste gerou. Os números ficam mais baixos do que a conexão consegue, e o diagnóstico pede para pausar downloads e repetir.
 3. **Wi-Fi:** o computador está no Wi-Fi e a conexão até o roteador está ruim (perda de 1% ou mais, ou p95 de 20 ms ou mais), ou o sinal está muito fraco (−78 dBm ou menos). Com sinal de −70 dBm ou menos, o diagnóstico é firme; com sinal razoável, diz "provavelmente" e aponta interferência.
 4. **Rede local:** pelo cabo, a conexão até o roteador está ruim.
-5. **Cabo lento:** a placa de rede combinou 100 Mbps ou menos com o roteador, e o download chega a 85% desse teto, ou o plano é mais rápido que ele.
+5. **Cabo lento:** a porta baixou de velocidade durante a medição ou está abaixo da que [já teve ali](#porta-do-cabo); ou a placa de rede combinou 100 Mbps ou menos com o roteador, e o download chega a 85% desse teto, ou o plano é mais rápido que ele.
 6. **Operadora:** a operadora soma 30 ms ou mais ao tempo até o roteador, ou a latência até a internet passa de 80 ms, ou a perda até a internet passa de 1%. Com os dois sinais juntos, o diagnóstico é firme; com um só, diz "provavelmente".
 7. **Bufferbloat:** a latência sobe 60 ms ou mais com a rede ocupada (nota D ou pior).
 8. **DNS:** o DNS da rede leva 100 ms ou mais para responder e é pelo menos 50 ms mais lento que um DNS público.

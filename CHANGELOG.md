@@ -6,6 +6,21 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ### Adicionado
 
+- **Tela Análise,** no lugar de Comparar, com uma aba para cada pergunta: **Uma conexão**, **Operadoras**, **Cabo e Wi-Fi** e **Cômodos**. Todas começam por latência, download e upload ao longo do dia, com uma linha ou até seis no mesmo gráfico, e no topo já dizem quem tem a menor latência, o maior download, o maior upload e a conexão mais estável ([detalhes](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#análise)).
+- **Estabilidade,** uma nota de 0 a 100 com o nome do que pesou: perda, jitter, picos de latência, microcortes, constância do download e porta do cabo. Aparece na Análise, no resultado e no Histórico ([como é feita](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#estabilidade)).
+- **O cabo que cai de gigabit para 100 Mbps.** O app marca as medições feitas assim, inclusive as antigas; o vigia vê a queda na hora e avisa; e a tela Quedas mostra cada vez, quanto durou e o que fazer. Na Análise, um clique tira essas medições da comparação ([detalhes](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#porta-do-cabo)).
+- **Dezesseis tipos de gráfico,** entre eles semana em calor, curva de entrega, distribuição, dispersão, trechos da conexão, calendário e linha de quedas. Passar o mouse em um mostra o mesmo momento nos outros; arrastar aproxima ou filtra; e um clique num ponto abre a medição.
+- **Filtros por qualquer coisa:** meio, operadora, cômodo, banda, canal, sinal, horário, feriado, roteador, computador, DNS, VPN e o valor de cada número. Cada opção diz quantas medições tem. Dá para guardar com nome e usar também no Histórico.
+- **Igualar condições:** deixa em cada linha só as mesmas horas, os mesmos dias da semana e o mesmo meio, e diz o que ficou de fora.
+- **Explicar esta diferença:** o que mudou junto com o resultado, como roteador, canal ou horário.
+- **Painéis seus:** mude os gráficos, as cores, os nomes e a ordem, guarde, duplique e abra em outro computador.
+- **Levar para fora:** PDF, imagem PNG ou SVG, página da web, planilha, cartão para compartilhar e um relatório com vários painéis. Na linha de comando: `ispbench analyze`.
+- **Etiquetas e favoritos** nas medições, no resultado e no Histórico, para achar e filtrar depois.
+- **Colunas à escolha no Histórico,** com três conjuntos prontos. Arraste um título para mudar a ordem.
+- **Desfazer com Ctrl+Z** em qualquer tela: apagar, mover, desconsiderar, etiquetar, trocar o cômodo.
+- **Ctrl+K** vai a qualquer lugar: telas, ações, cenários, cômodos, gráficos e medições.
+- **O gráfico do Início** mostra 7, 30, 90 dias ou 1 ano, de download, upload, latência ou estabilidade.
+- **Dados de exemplo:** veja o app com duas operadoras inventadas, à parte das suas medições, e volte com um clique.
 - **Campanhas de hora em hora e a cada 30 minutos,** de madrugada também. O campo de horários aceita "a cada hora" e "a cada 30 min". Na linha de comando: `--template hourly`, `--template half-hour` e `--at "a cada 30 min"`.
 - **Limite do M-Lab respeitado:** as campanhas fazem com ele no máximo 4 testes de velocidade por dia, como ele pede para programas automáticos. As outras medições seguem com latência, perda e DNS. Quando ele recusa um teste por excesso, o app diz o motivo.
 - A comparação avisa quando um lado foi medido com o M-Lab e o outro com a Cloudflare.
@@ -27,10 +42,14 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ### Mudado
 
+- Com várias métricas comparadas ao mesmo tempo, a margem de erro é corrigida para o conjunto. Uma diferença que só aparecia por sorte deixa de aparecer.
+- Salvar, exportar e importar não abrem mais uma janela só para dizer que deu certo: um aviso curto aparece embaixo e some sozinho.
+- As telas trocam com uma transição curta, que respeita a opção de menos movimento do sistema.
+- O banco passa também para a versão 6 (etiquetas, painéis, filtros com nome e quedas da porta do cabo).
 - **A comparação conta dias, e não medições.** Medições do mesmo dia se parecem, e com 48 por dia a margem de erro saía estreita demais: duas operadoras iguais podiam aparecer como diferentes. Agora cada dia pesa igual, são precisos pelo menos 5 dias de cada lado para concluir e, quando ainda não dá, o app estima quantos dias faltam. Em simulações com operadoras idênticas, o erro ficou em no máximo 7%.
 - Em `ispbench compare --json`, `median_a` e `median_b` viraram `value_a` e `value_b` (a média das medianas de cada dia), com `days_a`, `days_b` e `days_needed` ao lado.
 - **Tudo abre mais rápido:** os números de cada medição são calculados uma vez e guardados prontos. Um ano de medições a cada 30 minutos abre em 1 segundo; antes levava 14. As sondas de cada medição ficam compactadas e ocupam cerca de um décimo do espaço. As medições antigas são arrumadas em segundo plano na primeira vez que o app abre.
-- O banco passa para a versão 5, com cópia de segurança antes. Os arquivos `.ispbench` das versões anteriores continuam sendo lidos; os novos precisam desta versão.
+- O banco passa para a versão 5 (resumos prontos, vigia e eventos), com cópia de segurança antes. Os arquivos `.ispbench` das versões anteriores continuam sendo lidos; os novos precisam desta versão.
 - O título sugerido para uma campanha diz a frequência, como "Claro · Casa · a cada hora".
 - O tempo em que uma campanha ficou pausada aparece como pausa, e não como computador desligado.
 - "Ping" e "latência" eram dois nomes para a mesma coisa. Agora é sempre latência.

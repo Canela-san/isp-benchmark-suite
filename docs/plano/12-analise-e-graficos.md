@@ -46,14 +46,20 @@ Toda tela de dados do app passa a ser uma **análise**, que se descreve com seis
 
 Isso traz três ganhos. A tela Comparar, o Início, o relatório e a linha de comando usam a mesma conta, então nunca discordam. Qualquer combinação que faça sentido funciona, sem uma tela nova para cada pergunta. E uma análise é um texto pequeno (JSON), então dá para **salvar, duplicar, exportar e abrir em outro computador**.
 
-Um **painel** é um conjunto de análises na mesma página, com os mesmos filtros e lados. O app traz painéis prontos, e a pessoa monta os seus:
+Um **painel** é um conjunto de análises na mesma página, com os mesmos filtros e lados. O app traz painéis prontos, e a pessoa monta os seus.
 
-| Painel pronto | O que mostra |
+**As quatro comparações ficam separadas,** cada uma numa aba, porque não são a mesma pergunta: operadoras se comparam pelo mesmo meio, cabo e Wi-Fi na mesma operadora, e cômodos só no Wi-Fi da mesma casa. Numa lista só, era fácil comparar o cabo de uma com o Wi-Fi da outra. Todas começam pelos **quatro gráficos principais**: latência, download e upload ao longo do dia, com uma ou várias linhas, e a [estabilidade](../metodologia.md#estabilidade).
+
+| Aba | O que mostra depois dos quatro |
 |---|---|
-| Operadora × operadora | diferença em todas as métricas, curva do dia, quedas, curva de entrega, placar |
+| Uma conexão | linha do tempo, semana em calor, curva de entrega, usos, quedas |
+| Operadoras | diferença em todas as métricas, curva de entrega, distribuição, usos, quedas |
+| Cabo e Wi-Fi | diferença, trechos da conexão, distribuição, sinal × velocidade |
+| Cômodos | barras por cômodo, sinal × velocidade, diferença |
+
+| Outros painéis prontos | O que mostra |
+|---|---|
 | Minha semana | curva do dia, semana em calor, quedas, piores momentos |
-| Wi-Fi × cabo | diferença, trechos da conexão, aproveitamento do Wi-Fi |
-| Casa | barras por cômodo, mapa, sinal × velocidade |
 | Antes e depois | o período antes e depois de um evento anotado |
 | Jogos e chamadas | latência p95, jitter, microcortes e perda por horário |
 | Reclamação | entrega do plano, indicadores no estilo da Anatel, quedas |
@@ -142,7 +148,7 @@ Cada gráfico existe porque responde a uma pergunta. O app sugere os que combina
 | Gráfico | Responde | Detalhes |
 |---|---|---|
 | **Diferença em todas as métricas** | em que cada lado é melhor? | uma linha por métrica com a diferença e a margem de erro, na escala "do que dá para notar". É o resumo da comparação |
-| **Curva do dia** | em que horário piora? | 24 horas, mediana e faixa de cada lado; horas com poucos dados ficam apagadas |
+| **Ao longo do dia** | em que horário piora? | 24 horas, mediana e faixa de cada lado; horas com poucos dados ficam apagadas |
 | **Linha do tempo** | como foi ao longo dos dias? | cada medição, a mediana do dia e os eventos anotados; zoom de meses a minutos |
 | **Curva de entrega** | em quantos % das vezes chega a X? | "em 90% das medições, pelo menos 412 Mbps", com o plano marcado |
 | **Distribuição** | é constante ou varia muito? | cada medição é um ponto, com a caixa dos 50% centrais |
