@@ -253,16 +253,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.exit_on_open:
         result = {"code": 1}
 
+        from ispbench.gui.plan.picture import unreadable
+
         def painted() -> None:
             # grab() renders the window: a broken Qt setup fails here, not on a user's screen.
             # A null icon means the SVG plugin did not make it into the package; no family, the
             # font files; Portuguese where English was asked, the translations.
+            # Each kind of picture that goes under a plan is read by a plugin of its own.
             # The window measures through the command line beside it in the package. Qt's own
             # texts come from a file of its own.
             with i18n.using("en"):
                 translated = i18n.tr("Início") == "Home"
             ok = (
                 not window.grab().isNull()
+                and not unreadable()
                 and not icon.pixmap(64, 64).isNull()
                 and not icons.pixmap("house", "#000000", 24).isNull()
                 and family is not None

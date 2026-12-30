@@ -8,8 +8,10 @@ loading silently):
 - Qt's network stack (the app's network is Python's), its TLS plugins, Kerberos and OpenSSL.
 - The GTK 3 platform theme, which drags the build machine's GTK, Pango and Cairo into the
   package; mixed with the user's own GTK they break themes. The app draws its own style (Fusion).
-- Image formats the app never reads (it only uses SVG and PNG), and Qt's own translations but the
-  Portuguese one of its base texts (the copy and paste menus, its file window).
+- Image formats the app never reads. SVG and ICO are its own; PNG, JPG, WebP and BMP are for the
+  picture under a floor plan (``KINDS`` in ``gui/plan/picture.py``).
+- Qt's own translations, but the Portuguese one of its base texts (the copy and paste menus, its
+  file window).
 
 **From the system**, on Linux (:data:`FROM_THE_SYSTEM`). The package is built on the oldest
 distribution it serves, so every target has these libraries at the same version or newer. They
@@ -47,7 +49,7 @@ LEAVE_OUT = tuple(
         r"^lib(gtk-3|gdk-3|atk-1\.0|atk-bridge-2\.0|atspi|cairo|cairo-gobject|pango-1\.0|pangocairo-1\.0"
         r"|pangoft2-1\.0|gdk_pixbuf-2\.0|epoxy|pixman-1|fribidi|thai|datrie|Xcomposite|Xcursor|Xdamage"
         r"|Xinerama|Xi|Xrandr)\.so[^/]*$",
-        r"imageformats[/\\](lib)?q(gif|icns|jpeg|tga|tiff|wbmp|webp|pdf)\.[^/\\]*$",
+        r"imageformats[/\\](lib)?q(gif|icns|tga|tiff|wbmp|pdf)\.[^/\\]*$",
         r"^lib(jpeg|tiff|webp|webpdemux|webpmux|sharpyuv)\.so[^/]*$",
     )
 )

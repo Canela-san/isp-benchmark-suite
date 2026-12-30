@@ -32,6 +32,12 @@ MOST_SIDE = 4000
 KINDS = ("png", "jpg", "jpeg", "webp", "bmp")
 
 
+def unreadable() -> list[str]:
+    """The kinds this Qt cannot open: each one is a file of its own, that may miss a package."""
+    known = {bytes(f.data()).decode("ascii") for f in QImageReader.supportedImageFormats()}
+    return [kind for kind in KINDS if kind not in known]
+
+
 class PictureError(ValueError):
     """What to say to the person."""
 
