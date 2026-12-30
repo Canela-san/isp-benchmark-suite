@@ -69,6 +69,8 @@ ispbench delete 7f3a91c2                           # vai para a lixeira; ispbenc
 ispbench verdict                                   # serve para vídeo, chamadas, jogos?
 ispbench compare "Casa"                            # cabo ou Wi-Fi: qual é melhor, com margem de erro
 ispbench compare "Casa" "Escritório"               # dois cenários
+ispbench analyze operadoras --connection cabo      # os painéis da tela Análise, no terminal
+ispbench analyze casa --days 30 --out casa.pdf     # ou em PDF, página, imagem, CSV e JSON
 ispbench report relatorio.html                     # relatório para abrir em qualquer navegador
 ispbench export dados.ispbench                     # backup; também .csv e .jsonl
 ispbench serve                                     # no computador do cabo: vira o parceiro

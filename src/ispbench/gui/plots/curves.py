@@ -295,9 +295,11 @@ class CurvesPlot(Plot):
                 look.fill(color, 0.45 if few and few[i] else 1.0)
                 look.painter.drawEllipse(here, 3.4, 3.4)
         look.pen(color, 1.1 if curve.faint else 2.2, 0.28 if curve.faint else 1.0)
-        look.painter.drawPath(solid)
+        if not solid.isEmpty():
+            look.painter.drawPath(solid)
         look.pen(color, 2.0, 0.38)
-        look.painter.drawPath(faded)
+        if not faded.isEmpty():
+            look.painter.drawPath(faded)
 
     def _scatter(self, look: Look, curve: Curve) -> None:
         start, end = self._x

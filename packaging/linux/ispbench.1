@@ -54,6 +54,19 @@ só) com margem de erro e o relatório em HTML.
 aceita
 .BR \-\-room ", " \-\-computer ", " \-\-adapter " e " \-\-network ,
 com parte do nome.
+.TP
+.BR analyze " [PAINEL] [" \-\-filter " TEXTO] [" \-\-split " CAMPO] [" \-\-out " ARQUIVO]"
+Olha as medições de qualquer ângulo, com os mesmos números da tela Análise.
+.B \-\-list
+mostra os painéis;
+.B \-\-filter
+aceita "cômodo=Quarto,Sala", "download>=100" ou "operadora!=Claro" e pode se repetir;
+.B \-\-split
+separa os lados por operadora, cômodo, conexão, mês...;
+.B \-\-connection
+deixa só o cabo ou só o Wi\-Fi;
+.B \-\-out
+grava em .html, .pdf, .png, .json ou .csv.
 .SH ORGANIZAR
 .TP
 .BR delete " ID..."
@@ -115,6 +128,8 @@ interrompida.
 ispbench run \-\-profile standard
 ispbench campaign add \-\-template week
 ispbench compare "Casa, Wi-Fi 6E" "Casa, cabo"
+ispbench analyze operadoras \-\-connection cabo \-\-days 30
+ispbench analyze casa \-\-filter "hora=20,21,22" \-\-out casa.pdf
 .fi
 .SH VEJA TAMBÉM
 .UR https://canela-san.github.io/isp-benchmark-suite/
