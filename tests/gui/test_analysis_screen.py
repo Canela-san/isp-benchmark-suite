@@ -97,7 +97,8 @@ def test_one_connection_at_a_time_or_several_together(
     page.open_ready("one")
     settle(window)
     assert page.answer is not None
-    first, second = (c.key for c in page.answer.choices[:2])
+    # Of the home it opened with: with two just as measured, it may be the second.
+    first, second = (c.key for c in page.answer.choices if c.count)
     page.switch_line(second)
     settle(window)
     assert [s.key for s in page.answer.sides] == [second] and len(page.cards) == 10
