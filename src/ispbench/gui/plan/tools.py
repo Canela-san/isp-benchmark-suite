@@ -83,7 +83,7 @@ class _Drawn(Tool):
         label.at = label.places[0]
         t, base = self.canvas.tokens, self.canvas.font()
         labels.paint(painter, label, base, scale=self.canvas.showing.size, ink=t.info,
-                     muted=t.text_muted, behind=t.surface)  # fmt: skip
+                     muted=t.text_muted, behind=t.surface, quick=True)  # fmt: skip
 
     def _ghost(self, painter: QPainter, a: Sequence[float], b: Sequence[float], thick: int) -> None:
         """A wall that is not there yet."""

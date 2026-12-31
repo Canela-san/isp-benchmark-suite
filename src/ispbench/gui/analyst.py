@@ -17,6 +17,7 @@ from PySide6.QtCore import QObject, Signal
 from ispbench.explore import Board, Table, load
 from ispbench.explore.answer import Answer, answer
 from ispbench.explore.table import speed_samples
+from ispbench.gui import screen_first
 from ispbench.storage import Database
 
 log = logging.getLogger(__name__)
@@ -66,7 +67,8 @@ class Analyst(QObject):
     def wait(self, timeout_s: float = 20.0) -> bool:
         """Until the thread has nothing to do. The answer still has to be delivered by the event
         loop of the window."""
-        return self._idle.wait(timeout_s)
+        with screen_first.waiting():
+            return self._idle.wait(timeout_s)
 
     def close(self) -> None:
         with self._wake:

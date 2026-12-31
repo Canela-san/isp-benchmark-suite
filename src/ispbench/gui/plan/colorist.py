@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -17,6 +18,7 @@ from ispbench.analysis.heatmap import Heat, gathered, heat
 from ispbench.domain import FloorPlan
 from ispbench.domain import plan_shapes as shapes
 from ispbench.domain.floorplan import Point
+from ispbench.gui import screen_first
 from ispbench.gui.plan import colors
 from ispbench.gui.plan.drawing import HeatPicture, heat_picture
 from ispbench.homemap import Grounds, Place, Reading, Suggestion
@@ -233,6 +235,8 @@ class Colorist(QObject):
         self._idle = threading.Event()
         self._idle.set()
         self._last: tuple[int, Painted] | None = None
+        self._took = 0.0
+        """How long the last one took."""
         self._thread: threading.Thread | None = None
         self._done.connect(self._deliver)
 
@@ -247,7 +251,11 @@ class Colorist(QObject):
                 self._thread = threading.Thread(target=self._work, name="ispbench-map", daemon=True)
                 self._thread.start()
             self._wake.notify()
-        if self._idle.wait(BRIEF_S):
+        if self._took > BRIEF_S:
+            return  # it would only stop the screen, and nothing would be ready
+        with screen_first.waiting():
+            ready = self._idle.wait(BRIEF_S)
+        if ready:
             self.flush()
 
     def flush(self) -> None:
@@ -257,7 +265,8 @@ class Colorist(QObject):
             self._deliver(*last)
 
     def wait(self, timeout_s: float = 20.0) -> bool:
-        done = self._idle.wait(timeout_s)
+        with screen_first.waiting():
+            done = self._idle.wait(timeout_s)
         self.flush()
         return done
 
@@ -281,11 +290,13 @@ class Colorist(QObject):
                 question, number = self._question, self._number
                 self._question = None
             assert question is not None  # noqa: S101 - for the type checker
+            began = time.perf_counter()
             try:
                 found = paint(question)
             except ValueError, ArithmeticError, LookupError:
                 log.exception("the map was not painted")
                 found = Painted(question)
+            self._took = time.perf_counter() - began
             self._last = (number, found)
             self._done.emit(number, found)
 

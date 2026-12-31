@@ -17,7 +17,6 @@ from PySide6.QtCore import (
     QPersistentModelIndex,
     QPoint,
     QRectF,
-    QSortFilterProxyModel,
     Qt,
     Signal,
 )
@@ -29,8 +28,6 @@ from PySide6.QtGui import (
     QPainter,
     QPen,
     QResizeEvent,
-    QStandardItem,
-    QStandardItemModel,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -48,12 +45,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ispbench import textfmt
-from ispbench.analysis.stability import stability
 from ispbench.config import Config
-from ispbench.domain import Medium, RunStatus
-from ispbench.domain import flags as run_flags
-from ispbench.environment import Scene, Trait, connection_of
+from ispbench.domain import Medium, Run, RunStatus
+from ispbench.environment import Scene, Trait
 from ispbench.explore import Filter
 from ispbench.explore.table import table_of
 from ispbench.gui import dialogs, icons, library, reports
@@ -61,9 +55,28 @@ from ispbench.gui.choosers import Chip, Popup
 from ispbench.gui.context import AppContext
 from ispbench.gui.events import EventsDialog
 from ispbench.gui.lines_bar import Segments
-from ispbench.gui.pages.run import PROFILE_NAMES
 from ispbench.gui.palette import star_color
 from ispbench.gui.rooms import ask_room
+from ispbench.gui.runs_model import (
+    COLUMNS,
+    COMPUTER,
+    KEYS,
+    LATENCY,
+    LOSS,
+    PICK,
+    PROFILE,
+    ROOM,
+    RUN_ROLE,
+    SCENARIO,
+    SORT_ROLE,
+    STAR,
+    TAGS,
+    UP,
+    WHEN,
+    RunsModel,
+    Shelf,
+    marks,
+)
 from ispbench.gui.tags import TagsPopup
 from ispbench.gui.theme import Tokens
 from ispbench.gui.widgets import (
@@ -93,12 +106,6 @@ from ispbench.services import (
 
 PERIODS = ((7, N_("Últimos 7 dias")), (30, N_("Últimos 30 dias")), (90, N_("Últimos 90 dias")),
            (None, N_("Qualquer data")))  # fmt: skip
-STATUS = {
-    RunStatus.OK: N_("Concluída"),
-    RunStatus.PARTIAL: N_("Em parte"),
-    RunStatus.FAILED: N_("Falhou"),
-    RunStatus.CANCELLED: N_("Interrompida"),
-}
 TRAITS = (
     (Trait.COMPUTER, N_("Computador"), N_("Todos")),
     (Trait.ADAPTER, N_("Placa de rede"), N_("Todas")),
@@ -116,39 +123,6 @@ STATES = (
 )
 UNKNOWN = "?"
 """Runs from before the app looked at the computer, or of a system that did not say."""
-SORT_ROLE = Qt.ItemDataRole.UserRole + 1
-RUN_ROLE = Qt.ItemDataRole.UserRole + 2
-COLUMNS = (
-    ("pick", ""),
-    ("when", N_("Quando")),
-    ("scenario", N_("Cenário")),
-    ("link", N_("Conexão")),
-    ("room", N_("Cômodo")),
-    ("computer", N_("Computador")),
-    ("profile", N_("Perfil")),
-    ("down", N_("Download")),
-    ("up", N_("Upload")),
-    ("latency", N_("Latência")),
-    ("loss", N_("Perda")),
-    ("state", N_("Situação")),
-    ("star", N_("Favorita")),
-    ("tags", N_("Etiquetas")),
-    ("steady", N_("Estabilidade")),
-    ("jitter", N_("Jitter")),
-    ("bloat", N_("Bufferbloat")),
-    ("signal", N_("Sinal")),
-    ("channel", N_("Canal")),
-    ("rate", N_("Taxa do Wi-Fi")),
-    ("port", N_("Porta do cabo")),
-    ("isp", N_("Operadora")),
-    ("router", N_("Roteador")),
-)
-"""``(key, name)`` of each, by its place in the model. The order on the screen is another one."""
-(PICK, WHEN, SCENARIO, LINK, ROOM, COMPUTER, PROFILE, DOWN, UP, LATENCY, LOSS, STATE, STAR, TAGS,
- STEADY, JITTER, BLOAT, SIGNAL, CHANNEL, RATE, PORT, ISP, ROUTER) = range(len(COLUMNS))  # fmt: skip
-KEYS = tuple(key for key, _ in COLUMNS)
-NUMBERS = (DOWN, UP, LATENCY, LOSS, STEADY, JITTER, BLOAT, SIGNAL, CHANNEL, RATE, PORT)
-"""Columns of numbers: aligned to the right, header included."""
 USUAL = ("star", "when", "scenario", "link", "room", "computer", "profile", "down", "up", "latency",
          "loss", "tags", "state")  # fmt: skip
 """What is shown while the person does not choose, as far as it fits and has something to say."""
@@ -164,6 +138,8 @@ SETS = (
 LEAST_WANTED = (PROFILE, LOSS, TAGS, LATENCY, UP)
 """What leaves the table first when the window is narrow."""
 NAME_WIDTH = 150
+MEASURED_ROWS = 60
+"""How many lines are looked at to say how wide a column is."""
 ONE_LINE = 860
 """Room for the filters side by side."""
 
@@ -250,47 +226,58 @@ class _Table(QTableView):
         """Columns where no run has anything to say, or all say the same."""
         self.chosen: tuple[str, ...] = ()
         """The columns the person asked for, in order; none for the usual ones."""
+        self._wide: dict[int, int] = {}
+        """What the words of each column need, asked once for each set of runs."""
+        self._fitted_to = 0
 
-    def fit_columns(self) -> None:
+    def _needs(self, column: int) -> int:
+        header = self.horizontalHeader()
+        if column in (SCENARIO, COMPUTER):
+            return NAME_WIDTH
+        if column in (PICK, STAR):
+            return header.minimumSectionSize()
+        if column not in self._wide:  # a hidden one says that its title needs no room
+            self.setColumnHidden(column, False)
+            self._wide[column] = max(header.sectionSizeHint(column),
+                                     self.sizeHintForColumn(column))  # fmt: skip
+        return self._wide[column]
+
+    def fit_columns(self, *, fresh: bool = False) -> None:
         """The usual columns that fit with the names still readable; the result has them all. The
-        ones the person chose are all there, and the table scrolls when they do not fit."""
+        ones the person chose are all there, and the table scrolls when they do not fit. ``fresh``:
+        there are other runs in the table."""
+        if fresh:
+            self._wide.clear()
         header = self.horizontalHeader()
         wanted = [KEYS.index(k) for k in self.chosen or USUAL if k in KEYS]
         if not self.chosen:
             wanted = [c for c in wanted if c not in self.empty]
         shown = [PICK, *wanted]
-        for column in shown:  # a hidden one says that its title needs no room
-            self.setColumnHidden(column, False)
-        needed = {
-            c: NAME_WIDTH
-            if c in (SCENARIO, COMPUTER)
-            else header.minimumSectionSize()
-            if c in (PICK, STAR)
-            else max(header.sectionSizeHint(c), self.sizeHintForColumn(c))
-            for c in shown
-        }
-        room = self.viewport().width()
+        needed = {c: self._needs(c) for c in shown}
+        room = self._fitted_to = self.viewport().width()
         for column in () if self.chosen else LEAST_WANTED:
             if sum(needed.values()) <= room:
                 break
             needed.pop(column, None)
         for column in range(len(COLUMNS)):
-            self.setColumnHidden(column, column not in needed)
-        header.blockSignals(True)
-        for place, column in enumerate(shown):
-            header.moveSection(header.visualIndex(column), place)
-        header.blockSignals(False)
+            if self.isColumnHidden(column) is (column in needed):
+                self.setColumnHidden(column, column not in needed)
         # A name takes what is left; without anything left, it keeps a width that can be read.
         tight = sum(needed.values()) > room
         modes = QHeaderView.ResizeMode
-        for column in (SCENARIO, COMPUTER):
-            header.setSectionResizeMode(column, modes.Interactive if tight else modes.Stretch)
-            if tight:
-                header.resizeSection(column, NAME_WIDTH)
-        if not {SCENARIO, COMPUTER} & needed.keys():
-            header.setStretchLastSection(True)
-        else:
-            header.setStretchLastSection(False)
+        names = [c for c in (SCENARIO, COMPUTER) if c in needed]
+        header.blockSignals(True)
+        for place, column in enumerate(shown):
+            if header.visualIndex(column) != place:
+                header.moveSection(header.visualIndex(column), place)
+        for column, wide in needed.items():
+            header.setSectionResizeMode(column, modes.Fixed)
+            header.resizeSection(column, wide)
+        header.blockSignals(False)
+        for column in names:
+            header.setSectionResizeMode(column, modes.Fixed if tight else modes.Stretch)
+        header.setStretchLastSection(not names)
+        self.updateGeometries()
 
     def order(self) -> tuple[str, ...]:
         """The columns on the screen, from left to right."""
@@ -300,7 +287,7 @@ class _Table(QTableView):
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 - Qt
         super().resizeEvent(event)
-        if self.model() is not None and self.model().columnCount() == len(COLUMNS):
+        if self.model() is not None and self.viewport().width() != self._fitted_to:
             self.fit_columns()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt
@@ -496,14 +483,13 @@ class HistoryPage(Page):
             self._panel_grid.setColumnStretch(column, int(column < per_line))
 
     def _build_table(self) -> None:
-        self.model = QStandardItemModel(0, len(COLUMNS), self)
-        self.proxy = QSortFilterProxyModel(self)
-        self.proxy.setSourceModel(self.model)
-        self.proxy.setSortRole(SORT_ROLE)
+        self.model = RunsModel(self.ctx.tokens, self)
         self.table = _Table()
-        self.table.setModel(self.proxy)
+        self.table.setModel(self.model)
+        self.table.selectionModel().selectionChanged.connect(lambda *_: self._picked())
         self.table.setItemDelegateForColumn(PICK, _PickBox(self.ctx.tokens, self.table))
         self.table.setItemDelegateForColumn(STAR, _Star(self.ctx.tokens, self.table))
+        self.table.horizontalHeader().setSortIndicator(WHEN, Qt.SortOrder.DescendingOrder)
         self.table.setSortingEnabled(True)
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -522,6 +508,9 @@ class HistoryPage(Page):
         self.table.star_pressed.connect(self.star_selected)
         self.table.clicked.connect(self._star_one)
         header = self.table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+        header.setMinimumSectionSize(36)
+        header.setResizeContentsPrecision(MEASURED_ROWS)
         header.setSectionsMovable(True)
         header.setFirstSectionMovable(False)
         header.sectionMoved.connect(lambda *_: self._keep_columns(self.table.order()))
@@ -704,7 +693,7 @@ class HistoryPage(Page):
             "counted": not run.ignored,
             "ignored": run.ignored,
             "bad": bad,
-            "flagged": bool(_marks(item)),
+            "flagged": bool(marks(item)),
             "starred": run.starred,
         }[self.state_filter.currentData() or ""]
         if not state:
@@ -814,98 +803,16 @@ class HistoryPage(Page):
         where: Scene,
         since: dict[str, datetime],
     ) -> None:
-        t = self.ctx.tokens
         picked = set(self.selected())
-        this_year = datetime.now().astimezone().year
-        header_view = self.table.horizontalHeader()
-        order = (header_view.sortIndicatorSection(), header_view.sortIndicatorOrder())
-        if not WHEN <= order[0] < len(COLUMNS) or self.model.columnCount() == 0:
-            order = (WHEN, Qt.SortOrder.DescendingOrder)
-        # Filled away from the view: with it attached, every row and header re-measures the columns.
-        self.table.setModel(None)
-        self.model.clear()
-        names = [tr(name) if name else "" for _, name in COLUMNS]
-        names[STAR] = ""
-        if self.in_trash:
-            names[STATE] = tr("Apagada")
-        self.model.setHorizontalHeaderLabels(names)
-        self.model.setHeaderData(
-            STAR, Qt.Orientation.Horizontal, tr("Favorita"), Qt.ItemDataRole.ToolTipRole
-        )
-        for column in range(self.model.columnCount()):
-            side = Qt.AlignmentFlag.AlignRight if column in NUMBERS else Qt.AlignmentFlag.AlignLeft
-            self.model.setHeaderData(
-                column,
-                Qt.Orientation.Horizontal,
-                side | Qt.AlignmentFlag.AlignVCenter,
-                Qt.ItemDataRole.TextAlignmentRole,
-            )
-        for item in items:
-            m, run = item.metrics, item.run
-            marks = _marks(item)
-            state = tr(STATUS.get(run.status, str(run.status)))
-            order_of_state: object = state
-            if run.ignored:
-                state = tr("Desconsiderada")
-            elif marks:
-                state += " · " + trn("{n} aviso", "{n} avisos", len(marks)).format(n=len(marks))
-            if run.id in since:
-                state = textfmt.ago(since[run.id].astimezone())
-                order_of_state = since[run.id].timestamp()
-            scenario = titles.get(run.scenario_id, "—")
-            computer = where.of(run, Trait.COMPUTER)
-            kind = connection_of(run)
-            cells: list[tuple[str, object]] = [
-                ("", m.started_at),
-                (textfmt.when(m.local_time, year=m.local_time.year != this_year), m.started_at),
-                (run.title or scenario, scenario),
-                (kind.short if kind else "—", str(kind.order) if kind else "9"),
-                (run.room or "—", run.room or ""),
-                (computer[1] if computer else "—", computer[1] if computer else ""),
-                (tr(PROFILE_NAMES.get(str(run.profile), str(run.profile))), str(run.profile)),
-                (textfmt.mbps(m.download_mbps), m.download_mbps or -1.0),
-                (textfmt.mbps(m.upload_mbps), m.upload_mbps or -1.0),
-                (textfmt.ms(m.latency_ms), m.latency_ms if m.latency_ms is not None else 1e9),
-                (textfmt.pct(m.loss_pct), m.loss_pct if m.loss_pct is not None else 1e9),
-                (state, order_of_state),
-                ("", int(run.starred)),
-                (", ".join(run.tags), ", ".join(run.tags) or "\uffff"),
-                *_others(item),
-            ]
-            tip = "\n".join(
-                [
-                    *(known[1] for trait in Trait if (known := where.of(run, trait))),
-                    *(run_flags.describe(f) for f in marks),
-                ]
-            )
-            row_items = []
-            for column, (text, key) in enumerate(cells):
-                cell = QStandardItem(text)
-                cell.setData(key, SORT_ROLE)
-                cell.setData(run.id, RUN_ROLE)
-                if column in NUMBERS:
-                    cell.setTextAlignment(
-                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-                    )
-                if run.ignored:
-                    cell.setForeground(QColor(t.text_muted))
-                    font = cell.font()
-                    font.setItalic(True)
-                    cell.setFont(font)
-                if tip:
-                    cell.setToolTip(tip)
-                row_items.append(cell)
-            self.model.appendRow(row_items)
-        self.table.setModel(self.proxy)
-        self.table.selectionModel().selectionChanged.connect(lambda *_: self._picked())
-        header_view.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header_view.setSectionResizeMode(SCENARIO, QHeaderView.ResizeMode.Stretch)
-        header_view.setSectionResizeMode(PICK, QHeaderView.ResizeMode.Fixed)
-        header_view.setSectionResizeMode(STAR, QHeaderView.ResizeMode.Fixed)
-        header_view.setMinimumSectionSize(36)
-        header_view.resizeSection(PICK, 36)
-        header_view.resizeSection(STAR, 36)
-        header_view.setSectionResizeMode(COMPUTER, QHeaderView.ResizeMode.Stretch)
+        header = self.table.horizontalHeader()
+        column, order = header.sortIndicatorSection(), header.sortIndicatorOrder()
+        if not WHEN <= column < len(COLUMNS):
+            column, order = WHEN, Qt.SortOrder.DescendingOrder
+        self.table.setUpdatesEnabled(False)
+        header.blockSignals(True)
+        header.setSortIndicator(column, order)
+        header.blockSignals(False)
+        self.model.show(Shelf(items, titles, where, since), column, order)
         # With a single computer, its name on every row would only take room.
         empty = {
             COMPUTER: len(where.computers) < 2,
@@ -914,33 +821,38 @@ class HistoryPage(Page):
         }
         self.table.empty = frozenset(c for c, nothing in empty.items() if nothing)
         self.table.chosen = self.ctx.config.history_columns
-        self.table.fit_columns()
-        self.table.sortByColumn(*order)
+        self.table.fit_columns(fresh=True)
         self._pick(picked)
+        self.table.setUpdatesEnabled(True)
 
     # --- what is picked -------------------------------------------------------------------------
 
     def selected(self) -> list[str]:
         """Ids of the picked runs, in the order they are shown."""
+        return [run.id for run in self._runs()]
+
+    def _runs(self) -> list[Run]:
         chosen = self.table.selectionModel().selectedRows(PICK)
-        rows = sorted(chosen, key=lambda index: index.row())
-        return [str(index.data(RUN_ROLE)) for index in rows]
+        return [self.model.rows[row].run for row in sorted(index.row() for index in chosen)]
 
     def _pick(self, run_ids: set[str]) -> None:
+        places = self.model.places() if run_ids else {}
+        rows = sorted(places[i] for i in run_ids if i in places)
         selection = QItemSelection()
-        for number in range(self.proxy.rowCount()):
-            index = self.proxy.index(number, PICK)
-            if str(index.data(RUN_ROLE)) in run_ids:
-                selection.select(index, index)
+        while rows:  # line after line, together
+            count = next((n for n, r in enumerate(rows) if r != rows[0] + n), len(rows))
+            selection.select(self.model.index(rows[0], PICK),
+                             self.model.index(rows[count - 1], PICK))  # fmt: skip
+            rows = rows[count:]
         flag = QItemSelectionModel.SelectionFlag
         self.table.selectionModel().select(selection, flag.ClearAndSelect | flag.Rows)
 
     def pick(self, run_ids: Sequence[str]) -> None:
         self._pick(set(run_ids))
 
-    def _all_ignored(self, run_ids: Sequence[str]) -> bool:
-        runs = [self.ctx.db.runs.get(i) for i in run_ids]
-        return bool(runs) and all(r is not None and r.ignored for r in runs)
+    def _all_ignored(self) -> bool:
+        runs = self._runs()
+        return bool(runs) and all(run.ignored for run in runs)
 
     def _picked(self) -> None:
         ids = self.selected()
@@ -958,7 +870,7 @@ class HistoryPage(Page):
             action.setVisible(bool(ids) and name in shown)
         thrown = self.ctx.db.runs.trash_count()
         self.trash_link.setVisible(not ids and not self.in_trash and thrown > 0)
-        again = self._all_ignored(ids)
+        again = self._all_ignored()
         self.tools["ignore"].setText(tr("Voltar a considerar") if again else tr("Desconsiderar"))
         self.tools["ignore"].setAccessibleName(self.tools["ignore"].text())
         self._arrange_again()  # with the buttons there, the line may no longer fit
@@ -1011,11 +923,11 @@ class HistoryPage(Page):
         ids = self.selected()
         if not ids:
             return
-        library.ignore(self.ctx, ids, not self._all_ignored(ids))
+        library.ignore(self.ctx, ids, not self._all_ignored())
 
     def star_selected(self) -> None:
-        ids = self.selected()
-        runs = [run for i in ids if (run := self.ctx.db.runs.get(i))]
+        runs = self._runs()
+        ids = [run.id for run in runs]
         if runs:
             library.star(self.ctx, ids, not all(run.starred for run in runs))
 
@@ -1025,8 +937,8 @@ class HistoryPage(Page):
             library.star(self.ctx, [run_id], not index.data(SORT_ROLE))
 
     def tags_of_selected(self) -> TagsPopup | None:
-        ids = self.selected()
-        runs = [run for i in ids if (run := self.ctx.db.runs.get(i))]
+        runs = self._runs()
+        ids = [run.id for run in runs]
         if not runs:
             return None
         counts = Counter(tag for run in runs for tag in run.tags)
@@ -1037,8 +949,8 @@ class HistoryPage(Page):
         return popup
 
     def room_of_selected(self) -> None:
-        ids = self.selected()
-        runs = [run for i in ids if (run := self.ctx.db.runs.get(i))]
+        runs = self._runs()
+        ids = [run.id for run in runs]
         scenario = self.ctx.db.scenarios.get(runs[0].scenario_id) if runs else None
         if scenario is None:
             return
@@ -1067,7 +979,7 @@ class HistoryPage(Page):
 
     def move_selected(self) -> None:
         ids = self.selected()
-        before = {i: run.scenario_id for i in ids if (run := self.ctx.db.runs.get(i))}
+        before = {run.id: run.scenario_id for run in self._runs()}
         target = library.move(self.ctx, self, ids)
         if target is not None:
             self.ctx.did(
@@ -1172,31 +1084,3 @@ class ColumnsPopup(Popup):
         else:
             self.order.remove(key)
         self.changed.emit(tuple(self.order))
-
-
-def _others(item: Measured) -> list[tuple[str, object]]:
-    """The columns that are only there when the person asks for them."""
-    m, run = item.metrics, item.run
-    steady = stability(m)
-    wired = run.iface_kind is Medium.ETHERNET
-    signal = item.seen.signal_dbm
-    numbers: list[tuple[str, float | None]] = [
-        (textfmt.unit(steady.score, textfmt.SCORE) if steady else textfmt.DASH,
-         steady.score if steady else None),
-        (textfmt.ms(m.jitter_ms), m.jitter_ms),
-        (m.bufferbloat_grade or textfmt.DASH, m.bufferbloat_ms),
-        (textfmt.unit(signal, "dBm") if signal is not None else textfmt.DASH, signal),
-        (str(run.wifi_channel or textfmt.DASH), run.wifi_channel),
-        (textfmt.mbps(m.wifi_rate_mbps), m.wifi_rate_mbps),
-        (textfmt.link(run.link_mbps) if wired and run.link_mbps else textfmt.DASH,
-         run.link_mbps if wired else None),
-    ]  # fmt: skip
-    texts = (run.isp_name_seen, run.router_name)
-    return [
-        *((text, -1e9 if key is None else key) for text, key in numbers),
-        *((text or textfmt.DASH, text or "\uffff") for text in texts),
-    ]
-
-
-def _marks(item: Measured) -> list[str]:
-    return [f for f in item.run.flags if f != run_flags.LEGACY_IMPORT]

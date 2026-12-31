@@ -431,3 +431,23 @@ def test_the_ids_are_never_given_twice() -> None:
     floor = edit.with_room(edit.with_room(floor, (2000, 2000), ""), (2000, 2000), "C")
     assert [r.name for r in floor.rooms] == ["B", "C"] and len({r.id for r in floor.rooms}) == 2
     assert [r.name for r in edit.with_room(floor, (1000, 500), "D").rooms] == ["B", "D"]
+
+
+def test_only_what_changed_is_drawn_again() -> None:
+    """While something is pulled, all the rest stays in a picture: nothing that changed may be
+    missing from the list, and what is far away is not to be in it."""
+    floor = grid_home(4, 4)
+    assert edit.redrawn(floor, floor) == frozenset()
+    wall = floor.walls[0]
+    after = edit.moved(floor, [wall.id], 200, 0)
+    names = edit.redrawn(floor, after)
+    before_pieces, after_pieces = shapes.shape(floor).pieces, shapes.shape(after).pieces
+    for each in {*before_pieces, *after_pieces}:
+        if before_pieces.get(each) != after_pieces.get(each):
+            assert each in names, each
+    for each in after.openings:
+        host = after.wall(each.wall)
+        assert host is not None
+        if floor.ends(floor.wall(each.wall) or host) != after.ends(host):
+            assert each.id in names
+    assert len(names & {w.id for w in after.walls}) < len(after.walls) / 2

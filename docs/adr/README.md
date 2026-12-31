@@ -25,3 +25,4 @@ Cada arquivo registra uma decisão importante: o contexto, o que foi decidido, a
 | [0019](0019-vigia-de-quedas.md) | O vigia de quedas é um processo residente, pequeno e opcional | aceita |
 | [0020](0020-nota-de-estabilidade.md) | Uma nota de estabilidade, metade média e metade pior item | aceita |
 | [0021](0021-planta-estruturada.md) | A planta guarda a estrutura da casa, em milímetros | aceita |
+| [0022](0022-tela-primeiro.md) | A tela vem primeiro, com milhares de medições | aceita |

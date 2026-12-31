@@ -356,6 +356,27 @@ def _named(old: Floor, new: Floor) -> Floor:
     return replace(new, rooms=tuple(rooms))
 
 
+def redrawn(old: Floor, new: Floor) -> frozenset[str]:
+    """What looks different when one becomes the other: the parts that changed, and the walls that
+    meet a wall that did, whose ends are cut in another way."""
+    corners = {
+        c for c in {**old.corners, **new.corners} if old.corners.get(c) != new.corners.get(c)
+    }
+    before, after = {w.id: w for w in old.walls}, {w.id: w for w in new.walls}
+    walls = {w for w in {**before, **after} if before.get(w) != after.get(w)}
+    every = [*old.walls, *new.walls]
+    if corners or walls:
+        walls |= {w.id for w in every if w.a in corners or w.b in corners}
+        corners |= {c for w in every if w.id in walls for c in (w.a, w.b)}
+        walls |= {w.id for w in every if w.a in corners or w.b in corners}
+    found = corners | walls | {o.id for f in (old, new) for o in f.openings if o.wall in walls}
+    for group in ("openings", *PARTS):
+        first = {p.id: p for p in getattr(old, group)}
+        last = {p.id: p for p in getattr(new, group)}
+        found |= {name for name in {**first, **last} if first.get(name) != last.get(name)}
+    return frozenset(found)
+
+
 # --- new walls ------------------------------------------------------------------------------------
 
 

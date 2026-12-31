@@ -323,9 +323,9 @@ def test_only_the_cable_on_every_screen(
     assert history.model.rowCount() == 6
     history.medium.buttons["ethernet"].click()
     assert history.model.rowCount() == 3
-    from ispbench.gui.pages.history import LINK
+    from ispbench.gui.runs_model import LINK
 
-    assert {history.model.item(r, LINK).text() for r in range(3)} == {"Cabo"}
+    assert {history.model.index(r, LINK).data() for r in range(3)} == {"Cabo"}
     assert not history.table.isColumnHidden(LINK)
     history.clear_filters()
     assert history.model.rowCount() == 6

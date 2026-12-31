@@ -179,7 +179,7 @@ O mapa mostra onde o Wi-Fi é bom e onde não é. Você desenha a planta, leva o
 
 - **Cada ponto é uma varredura** de cerca de 20 segundos, com o computador parado. O sinal é lido duas vezes por segundo e o mapa usa a mediana, porque uma leitura só varia vários dBm.
 - **O que o mapa mostra:** sinal, download, upload, latência até o roteador, estabilidade, microcortes ou a velocidade contra outro computador da casa. O sinal tem escala fixa, de −85 a −45 dBm, para mapas de dias diferentes terem as mesmas cores. As velocidades começam do zero e vão até a maior medida.
-- **Entre um ponto e outro** (`src/ispbench/analysis/heatmap.py`), o valor é a média dos pontos, pesando menos os mais distantes. A distância é a do caminho: passar por uma porta não custa nada, e atravessar uma parede de tijolo conta como 4 metros a mais. A cor entre os pontos é uma estimativa; os números escritos são os medidos.
+- **Entre um ponto e outro** (`src/ispbench/analysis/heatmap.py`), o valor é a média dos 8 pontos mais próximos, pesando menos os mais distantes. A distância é a do caminho: passar por uma porta não custa nada, e atravessar uma parede de tijolo conta como 4 metros a mais. A cor entre os pontos é uma estimativa; os números escritos são os medidos.
 - **Onde a cor some, falta medir.** Ela é cheia até 3 metros de um ponto e acaba a 7.
 - **Várias medições no mesmo lugar** contam como uma, pela mediana.
 - **Uma conexão de cada vez.** O 2,4 GHz e o 5 GHz chegam a lugares diferentes, então cada um tem o seu mapa.

@@ -53,7 +53,7 @@ jobs:
   tests:
     name: testes (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 10  # it takes less than 3
     strategy:
       fail-fast: false
       matrix:
@@ -78,4 +78,4 @@ jobs:
       - name: pytest
         env:
           QT_QPA_PLATFORM: offscreen
-        run: uv run pytest -n 6
+        run: uv run pytest -n 6 --durations 8

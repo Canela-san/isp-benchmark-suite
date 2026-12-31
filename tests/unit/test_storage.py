@@ -34,7 +34,7 @@ def _tables(conn: sqlite3.Connection) -> set[str]:
 
 
 def test_new_database_has_the_whole_schema(db: Database) -> None:
-    assert db.schema_version == migrations_module.latest_version() == 7
+    assert db.schema_version == migrations_module.latest_version() == 8
     assert {
         "scenario", "campaign", "campaign_skip", "run", "run_private", "target", "latency_series",
         "latency_sample", "throughput_test", "throughput_sample", "route_trace", "route_hop",

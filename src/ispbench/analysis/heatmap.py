@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 from ispbench.analysis.materials import WALL_M, weight
+from ispbench.calm import breathe
 from ispbench.domain import plan_shapes as shapes
 from ispbench.domain.floorplan import Floor, FloorPlan, Point, bounds, to_m, to_mm
 
@@ -189,6 +190,7 @@ class Ground:
         if not faces:
             return
         for number, face in enumerate(faces):
+            breathe()
             rings = [[to_m(p) for p in ring] for ring in (face.outline, *face.holes)]
             ys = [p[1] for p in rings[0]]
             first = max(0, int((min(ys) - self.top) / self.step - 0.5))
@@ -289,6 +291,7 @@ class Ground:
         near: list[list[tuple[int, int]]] = [[] for _ in range(columns * rows)]
         for row in range(rows):
             base = row * columns
+            breathe()
             for column in range(columns):
                 here = base + column
                 if column + 1 < columns:
@@ -369,6 +372,7 @@ class Ground:
                 rings[first].append(cell * count + spot)
         near = self._near
         for so_far in range(most + 1):
+            breathe()
             for both in rings[so_far]:
                 if far[both] < so_far:
                     continue
@@ -481,6 +485,7 @@ def gathered(ground: Ground, samples: Iterable[Sample], most: int = MOST_SPOTS) 
     alone = merged(samples)
     tile = TILE_M
     found = alone
+    breathe()
     while len(found) > most:
         groups: dict[tuple[int, int, int, float], list[Sample]] = defaultdict(list)
         for each in alone:
@@ -520,6 +525,7 @@ def smoothed(
     plain: list[float] = [0.0 if v is None else v for v in values]
     sure = certainty
     for _ in range(SMOOTH):
+        breathe()
         new_plain, new_sure = plain[:], sure[:]
         for index, others in zip(known, beside, strict=True):
             total, certain = plain[index], sure[index]
@@ -614,6 +620,7 @@ def left_out(ground: Ground, samples: Sequence[Sample]) -> list[float]:
     every = max(1, math.ceil(len(alone) / MOST_JUDGES))
     errors = []
     for index in range(0, len(alone), every):
+        breathe()
         sample = alone[index]
         cell = ground.cell(sample.at)
         others = {**spots, cell: [each for each in spots[cell] if each[0] != index]}

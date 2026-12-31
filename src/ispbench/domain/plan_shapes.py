@@ -309,19 +309,35 @@ def _with_holes(rooms: list[Face], outsides: list[tuple[Polygon, Polygon]]) -> l
     return found
 
 
+def _is_rectangle(polygon: Polygon) -> bool:
+    if len(polygon) != 4:
+        return False
+    ways = [direction(polygon[i - 1], polygon[i]) for i in range(4)]
+    return all(abs(a[0] * b[0] + a[1] * b[1]) < 1e-6
+               for a, b in zip(ways, [*ways[1:], ways[0]], strict=True))  # fmt: skip
+
+
 @lru_cache(maxsize=2048)
 def _deepest(polygon: Polygon, holes: tuple[Polygon, ...]) -> Vector:
     """A grid, and then a finer one around the best place."""
     xs, ys = [p[0] for p in polygon], [p[1] for p in polygon]
     left, top, right, bottom = min(xs), min(ys), max(xs), max(ys)
+    best = (left + right) / 2, (top + bottom) / 2
+    if not holes and _is_rectangle(polygon):
+        return best  # most rooms: there is nothing to look for
     edges = [(ring[i - 1], ring[i]) for ring in (polygon, *holes) for i in range(len(ring))]
 
-    def room(p: Vector) -> float:
+    def room(p: Vector, enough: float = 0.0) -> float:
+        """How far from the walls; -1 when it is outside, or no farther than ``enough``."""
         if not contains(polygon, p) or any(contains(h, p) for h in holes):
             return -1.0
-        return min(off_line(p, a, b) for a, b in edges)
+        least = math.inf
+        for a, b in edges:
+            least = min(least, off_line(p, a, b))
+            if least <= enough:
+                return -1.0
+        return least
 
-    best = (left + right) / 2, (top + bottom) / 2
     most = room(best)
     wide, high = right - left, bottom - top
     center = best
@@ -329,7 +345,7 @@ def _deepest(polygon: Polygon, holes: tuple[Polygon, ...]) -> Vector:
         for i in range(-5, 6):
             for j in range(-5, 6):
                 p = center[0] + wide * i / 11, center[1] + high * j / 11
-                if (depth := room(p)) > most * 1.02 + 1:
+                if (depth := room(p, max(0.0, most * 1.02 + 1))) > most * 1.02 + 1:
                     best, most = p, depth
         center, wide, high = best, wide / 8, high / 8
     return best

@@ -42,8 +42,8 @@ def undo(qtbot: QtBot, window: MainWindow) -> None:
 
 
 def ids(history: HistoryPage) -> list[str]:
-    rows = range(history.proxy.rowCount())
-    return [str(history.proxy.index(r, 0).data(RUN_ROLE)) for r in rows]
+    rows = range(history.model.rowCount())
+    return [str(history.model.index(r, 0).data(RUN_ROLE)) for r in rows]
 
 
 # --- stars and labels -----------------------------------------------------------------------------
@@ -52,9 +52,9 @@ def ids(history: HistoryPage) -> list[str]:
 def test_a_star_is_a_click_away(ctx: AppContext, window: MainWindow, history: HistoryPage) -> None:
     first, second, *_ = ids(history)
     index = next(
-        history.proxy.index(r, STAR)
-        for r in range(history.proxy.rowCount())
-        if history.proxy.index(r, STAR).data(RUN_ROLE) == first
+        history.model.index(r, STAR)
+        for r in range(history.model.rowCount())
+        if history.model.index(r, STAR).data(RUN_ROLE) == first
     )
     history.table.clicked.emit(index)
     assert [r.id for r in ctx.db.runs.select() if r.starred] == [first]
@@ -190,7 +190,7 @@ def test_every_column_has_something_to_say(six_weeks: AppContext, window: MainWi
     silent = {"rate"}  # the example does not say it
     model = history.model
     for column, key in enumerate(KEYS):
-        texts = {model.item(r, column).text() for r in range(model.rowCount())}
+        texts = {model.index(r, column).data() for r in range(model.rowCount())}
         if key not in {"pick", "star", *silent}:
             assert texts - {"", "—"}, key
 

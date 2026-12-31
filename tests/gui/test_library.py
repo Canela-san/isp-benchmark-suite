@@ -72,7 +72,7 @@ def ids(page: HistoryPage) -> list[str]:
 
 
 def click(qtbot: QtBot, page: HistoryPage, row: int, column: int) -> None:
-    where = page.table.visualRect(page.proxy.index(row, column)).center()
+    where = page.table.visualRect(page.model.index(row, column)).center()
     qtbot.mouseClick(page.table.viewport(), Qt.MouseButton.LeftButton, pos=where)
 
 
@@ -104,7 +104,7 @@ def test_the_boxes_add_up(qtbot: QtBot, history: HistoryPage) -> None:
 def test_the_box_does_not_open_the_run(
     qtbot: QtBot, window: MainWindow, history: HistoryPage
 ) -> None:
-    index = history.proxy.index(0, PICK)
+    index = history.model.index(0, PICK)
     history.table.doubleClicked.emit(index)
     assert window.pages.currentWidget() is history
 
@@ -414,7 +414,7 @@ def test_the_right_click_menu_picks_the_row(
             offered.extend(a.text() for a in self.actions() if a.text())
 
     monkeypatch.setattr(module, "QMenu", Menu)
-    where: QPoint = history.table.visualRect(history.proxy.index(3, WHEN)).center()
+    where: QPoint = history.table.visualRect(history.model.index(3, WHEN)).center()
     history._menu(where)
     assert len(history.selected()) == 1
     assert offered == [

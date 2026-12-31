@@ -116,6 +116,14 @@ class _Used:
         for part in self._around(box):
             self.parts.setdefault(part, []).append(box)
 
+    def count(self, box: QRectF) -> int:
+        """How many of them ``box`` covers."""
+        parts = self._around(box)
+        if len(parts) == 1:
+            return sum(box.intersects(other) for other in self.parts.get(parts[0], ()))
+        near = {id(o): o for part in parts for o in self.parts.get(part, ())}
+        return sum(box.intersects(other) for other in near.values())
+
     def meets(self, box: QRectF) -> bool:
         return any(
             box.intersects(other)
@@ -157,18 +165,27 @@ def _put(
 
 
 def _put_over(
-    label: Label, base: QFont, scale: float, room: QRectF, used: _Used, dots: Sequence[QRectF]
+    label: Label, base: QFont, scale: float, room: QRectF, used: _Used, dots: _Used
 ) -> bool:
     """Where the words cover the fewest points."""
     for lines in (label.lines, *label.shorter):
-        found: list[tuple[int, int, QPointF, QRectF]] = []
-        for index, place in enumerate(label.places):
-            one = replace(label, places=[place], at=None)
-            if _put(one, lines, size_of(lines, base, scale), room, used, _Used()):
-                over = sum(box.intersects(one.box) for box in dots)
-                found.append((over, index, place, one.box))
-        if found:
-            _, _, label.at, label.box = min(found, key=lambda each: each[:2])
+        wide, high = size_of(lines, base, scale)
+        fits = label.within is None or (wide <= label.within[0] and high <= label.within[1] * 1.05)
+        if not lines or not (fits or label.must):
+            continue
+        box_w, box_h = wide + 6, high + 2
+        best: tuple[int, QPointF, QRectF] | None = None
+        for place in label.places:
+            box = QRectF(place.x() - box_w / 2, place.y() - box_h / 2, box_w, box_h)
+            if not room.contains(box) or used.meets(box):
+                continue
+            over = dots.count(box)
+            if best is not None and over >= best[0]:
+                continue  # looking at the walls takes longer than counting
+            if label.inside is None or label.inside(box):
+                best = over, place, box
+        if best is not None:
+            _, label.at, label.box = best
             label.lines = lines
             return True
     return False
@@ -181,12 +198,13 @@ def arrange(
     """Give each label its place, and count the ones left out, by kind. ``taken`` has something no
     word may cover; ``soft``, something they only cover when there is no other place. The points
     measured, ``dots``, are covered only by the name of a room that would be left without it."""
-    used, light, bare = _Used(), _Used(), _Used()
+    used, light, bare, points = _Used(), _Used(), _Used(), _Used()
     for box in taken:
         used.add(box)
         bare.add(box)
     for box in dots:
         used.add(box)
+        points.add(box)
     for box in soft:
         light.add(box)
     left_out: Counter[int] = Counter()
@@ -197,7 +215,7 @@ def arrange(
                 label.lines = lines
                 break
         if not placed and label.kind == NAME and dots:
-            placed = _put_over(label, base, scale, room, bare, dots)
+            placed = _put_over(label, base, scale, room, bare, points)
         if placed:
             bare.add(label.box)
             used.add(label.box)
@@ -208,13 +226,27 @@ def arrange(
 
 def paint(
     painter: QPainter, label: Label, base: QFont, *, scale: float, ink: str, muted: str,
-    behind: str, strength: float = 0.92,
+    behind: str, strength: float = 0.92, quick: bool = False,
 ) -> None:  # fmt: skip
-    """With an outline of the background around each letter, to be read over any color."""
+    """With an outline of the background around each letter, to be read over any color. ``quick``:
+    a plate instead, for a number that is another one at each step."""
     if label.at is None:
         return
     look = _Look(base.family(), scale, ink, muted, behind if label.halo else "", strength)
     device = painter.device()
+    if quick:
+        wide, high = size_of(label.lines, base, scale)
+        plate = QColor(behind)
+        plate.setAlphaF(strength)
+        painter.save()
+        painter.translate(label.at)
+        painter.rotate(label.angle)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(plate)
+        painter.drawRoundedRect(QRectF(-wide / 2 - 4, -high / 2, wide + 8, high), 4, 4)
+        _write(painter, label.lines, replace(look, behind=""))
+        painter.restore()
+        return
     if isinstance(device, QImage | QPixmap | QWidget):
         # An outline takes a while to draw, and the same words are drawn at every step of a zoom.
         ratio = device.devicePixelRatioF()

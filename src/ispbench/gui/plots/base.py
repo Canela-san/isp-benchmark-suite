@@ -37,6 +37,7 @@ from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 from ispbench import textfmt
 from ispbench.explore.board import View
 from ispbench.explore.data import Data
+from ispbench.gui import screen_first
 from ispbench.gui.theme import Tokens
 from ispbench.i18n import tr
 
@@ -319,6 +320,7 @@ class Plot(QWidget):
         del event
         ratio = self.devicePixelRatioF()
         if self._still is None:
+            screen_first.drawing()
             self._still = QPixmap(self.size() * ratio)
             self._still.setDevicePixelRatio(ratio)
             self._still.fill(Qt.GlobalColor.transparent)

@@ -4,7 +4,7 @@ paper: everything takes a painter and a view, and nothing here knows about the p
 from __future__ import annotations
 
 import math
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache, partial
 
@@ -77,6 +77,25 @@ def pen(color: QColor | str, width: float, *, flat: bool = False) -> QPen:
     return made
 
 
+@dataclass(frozen=True, slots=True)
+class Draws:
+    """Which parts to draw, by name. While something moves, the others stay in a picture."""
+
+    names: frozenset[str] = frozenset()
+    moving: bool = False
+    """Only these; otherwise, all but these."""
+
+    def __call__(self, name: str) -> bool:
+        return (name in self.names) is self.moving
+
+    def word(self, about: Iterable[str]) -> bool:
+        """With any part of what it is about moving, a word moves too."""
+        return any(name in self.names for name in about) is self.moving
+
+
+ALL = Draws()
+
+
 # --- walls ----------------------------------------------------------------------------------------
 
 
@@ -104,26 +123,51 @@ class _Walls:
         return isinstance(other, _Walls) and self.key == other.key
 
 
+type _Pieces = list[tuple[str, QPolygonF]]
+
+
 @lru_cache(maxsize=24)
-def _wall_pieces(walls: _Walls) -> tuple[list[QPolygonF], list[QPolygonF]]:
-    solid: list[QPolygonF] = []
-    light: list[QPolygonF] = []
+def _wall_pieces(walls: _Walls) -> tuple[_Pieces, _Pieces]:
+    """Each with the name of its wall, or of its corner."""
+    solid: _Pieces = []
+    light: _Pieces = []
     floor, made = walls.floor, shapes.shape(walls.floor)
     arms: dict[str, list[bool]] = {}
     for wall in floor.walls:
         thin = (wall.material or walls.usual) in LIGHT_WALLS
-        (light if thin else solid).extend(_polygon(p) for p in made.pieces[wall.id])
+        (light if thin else solid).extend((wall.id, _polygon(p)) for p in made.pieces[wall.id])
         for corner in (wall.a, wall.b):
             arms.setdefault(corner, []).append(thin)
     for corner, joint in made.joints.items():
         here = arms[corner]
-        (light if 2 * sum(here) > len(here) else solid).append(_polygon(joint))
+        (light if 2 * sum(here) > len(here) else solid).append((corner, _polygon(joint)))
     return solid, light
 
 
-def wall_pieces(floor: Floor, usual: str = "") -> tuple[list[QPolygonF], list[QPolygonF]]:
-    """The outlines of the heavy ones and of the light ones."""
-    return _wall_pieces(_Walls(floor, usual))
+def _one_path(pieces: Iterable[QPolygonF]) -> QPainterPath:
+    path = QPainterPath()
+    path.setFillRule(Qt.FillRule.WindingFill)
+    for piece in pieces:
+        path.addPolygon(piece)
+        path.closeSubpath()
+    return path
+
+
+@lru_cache(maxsize=24)
+def _wall_paths(walls: _Walls) -> tuple[QPainterPath, QPainterPath]:
+    solid, light = _wall_pieces(walls)
+    return _one_path(p for _, p in solid), _one_path(p for _, p in light)
+
+
+def wall_paths(floor: Floor, usual: str, draws: Draws) -> tuple[QPainterPath, QPainterPath]:
+    """The heavy ones and the light ones, each in one stroke: hundreds of small ones take longer,
+    and much longer while a calculation runs in another thread (docs/adr/0022)."""
+    walls = _Walls(floor, usual)
+    if draws == ALL:
+        return _wall_paths(walls)
+    solid, light = _wall_pieces(walls)
+    return (_one_path(p for name, p in solid if draws(name)),
+            _one_path(p for name, p in light if draws(name)))  # fmt: skip
 
 
 @lru_cache(maxsize=24)
@@ -152,27 +196,26 @@ def face_path(face: shapes.Face) -> QPainterPath:
 
 def paint_walls(
     painter: QPainter, view: View, floor: Floor, t: Tokens, *, usual: str = "",
-    behind: str | None = None, faint: float = 1.0,
+    behind: str | None = None, faint: float = 1.0, draws: Draws = ALL,
 ) -> None:  # fmt: skip
     """``behind``: a line of the background around them, to stand out from the colors of the map.
     ``faint``: for the floor below, that is there only to draw by."""
-    solid, light = wall_pieces(floor, usual)
+    solid, light = wall_paths(floor, usual, draws)
     painter.save()
     painter.setTransform(view.transform, combine=True)
     if behind is not None:
         painter.setBrush(_NO_BRUSH)
         painter.setPen(pen(behind, 3.0))
-        for piece in (*solid, *light):
-            painter.drawPolygon(piece)
+        painter.drawPath(solid)
+        painter.drawPath(light)
     # Mixed with the paper instead of transparent: the pieces of a wall touch, and would show.
     ink = mixed(t.text, t.surface, 1 - faint)
     pale = mixed(t.text, t.surface, 1 - 0.45 * faint)
-    for pieces, color in ((light, pale), (solid, ink)):
+    for path, color in ((light, pale), (solid, ink)):
         # The line covers where two pieces touch, and keeps a thin wall in sight from far away.
         painter.setPen(pen(color, 1.2))
         painter.setBrush(color)
-        for piece in pieces:
-            painter.drawConvexPolygon(piece)
+        painter.drawPath(path)
     painter.restore()
 
 
@@ -647,26 +690,26 @@ def backdrop_transform(view: View, image: QImage, placing: object) -> QTransform
 
 def paint_floor(
     painter: QPainter, view: View, floor: Floor, t: Tokens, showing: Showing, *, usual: str = "",
-    behind: str | None = None, but: Collection[str] = (),
+    behind: str | None = None, draws: Draws = ALL,
 ) -> None:  # fmt: skip
-    """Everything but the words. ``but``: what is being moved, drawn by who moves it."""
+    """Everything but the words."""
     if THINGS in showing:
         for thing in floor.things:
-            if thing.id not in but:
+            if draws(thing.id):
                 paint_thing(painter, view, thing, t, solid=behind is None)
-    paint_walls(painter, view, floor, t, usual=usual, behind=behind)
+    paint_walls(painter, view, floor, t, usual=usual, behind=behind, draws=draws)
     if OPENINGS in showing:
         for opening in floor.openings:
-            if opening.id not in but:
+            if draws(opening.id):
                 paint_opening(painter, view, floor, opening, t, behind=behind)
     if NOTES in showing:
         for dimension in floor.dimensions:
-            if dimension.id not in but:
+            if draws(dimension.id):
                 paint_dimension(painter, view, dimension.a, dimension.b, dimension.off,
                                 t.text_muted)  # fmt: skip
     if DEVICES in showing:
         for device in floor.devices:
-            if device.id not in but:
+            if draws(device.id):
                 paint_device(painter, view, device, t)
 
 
@@ -686,8 +729,10 @@ class Word:
 def floor_labels(
     view: View, floor: Floor, showing: Showing, base: QFont, *, measure: str = "inside",
     values: dict[str, str] | None = None, chosen: Collection[str] = (),
+    draws: Draws = ALL, middles: Mapping[str, Sequence[float]] | None = None,
 ) -> list[Label]:  # fmt: skip
-    """``values``: the number of each room, by the id of its name."""
+    """``values``: the number of each room, by the id of its name. ``middles``: where each name was
+    a moment ago, by the same id; it stays there while it is inside, and is not looked for."""
     found: list[Label] = []
     faces = shapes.shape(floor).faces
     named: set[int] = set()
@@ -696,28 +741,36 @@ def floor_labels(
         face = None if index is None else faces[index]
         if index is not None:
             named.add(index)
-        found += _room_label(view, room, face, showing, base, values or {}, room.id in chosen)
+        if not draws.word((room.id, *(() if face is None else face.walls))):
+            continue
+        before = (middles or {}).get(room.id)
+        if face is None or before is None or not face.has(before):
+            before = None
+        found += _room_label(view, room, face, showing, base, values or {}, room.id in chosen,
+                             before)  # fmt: skip
     if AREAS in showing:
         for index, face in enumerate(faces):
-            if index not in named:
+            if index not in named and draws.word(face.walls):
                 at = view.to_screen(face.middle)
                 found.append(Label(words.AREA, (Line(area_text(face.area), 12, 500, muted=True),),
                                    [at], within=_inner_size(view, face)))  # fmt: skip
     if MEASURES in showing:
         free = [
             side for side in shapes.sides(floor, measure)
-            if not chosen or not set(side.walls) & set(chosen)
+            if (not chosen or not set(side.walls) & set(chosen)) and draws.word(side.walls)
         ]  # fmt: skip
         found += _side_labels(view, free)
     if NOTES in showing:
         for note in floor.notes:
+            if not draws(note.id):
+                continue
             lines = tuple(Line(ln, 12, 500) for ln in note.text.splitlines()[:4] if ln.strip())
             found.append(Label(words.NOTE, lines, [view.to_screen(note.at)],
                                key=Word("note", note.id), must=note.id in chosen))  # fmt: skip
-        found += [dimension_label(view, d) for d in floor.dimensions]
+        found += [dimension_label(view, d) for d in floor.dimensions if draws(d.id)]
     if DEVICES in showing and NAMES in showing:
         for device in floor.devices:
-            if device.name:
+            if device.name and draws(device.id):
                 at = view.to_screen(device.at)
                 places = [at + QPointF(0, 23), at - QPointF(0, 23)]
                 found.append(Label(words.NOTE, (Line(device.name, 11, 500),), places,
@@ -732,7 +785,7 @@ def _inner_size(view: View, face: shapes.Face) -> tuple[float, float]:
 
 def _room_label(
     view: View, room: Room, face: shapes.Face | None, showing: Showing, base: QFont,
-    values: dict[str, str], chosen: bool,
+    values: dict[str, str], chosen: bool, before: Sequence[float] | None = None,
 ) -> list[Label]:  # fmt: skip
     """The name, with its number and its area below when there is room for them."""
     within = None if face is None else _inner_size(view, face)
@@ -753,13 +806,16 @@ def _room_label(
         return []
     at = view.to_screen(room.at)
     if room.label is None and face is not None:
-        at = view.to_screen(face.middle)
+        at = view.to_screen(before or face.middle)
     kind = words.NAME if NAMES in showing else words.ROOM_VALUE
     label = Label(kind, tuple(lines), [at], within=within, key=Word("room", room.id), must=chosen,
                   shorter=[tuple(lines[:n]) for n in range(len(lines) - 1, 0, -1)])  # fmt: skip
     if face is None:
         step = words.size_of(lines, base, showing.size)[1] * 0.8
         label.places = [at, *(at + QPointF(0, dy * step) for dy in (-1, 1, -2, 2))]
+        return [label]
+    if before is not None:
+        label.inside = None
         return [label]
     label.places = [at, *_around(view, face, at)]
     label.inside = partial(holds, face, view)
@@ -862,11 +918,11 @@ def light_things(view: View, floor: Floor, showing: Showing) -> list[QRectF]:
 
 
 __all__ = [
-    "RULER", "HeatPicture", "Word", "area_text", "backdrop_transform", "device_box",
+    "ALL", "RULER", "Draws", "HeatPicture", "Word", "area_text", "backdrop_transform", "device_box",
     "dimension_label", "face_path", "floor_labels", "heat_picture", "holds",
     "length_text",
     "light_things", "mixed",
     "paint_device", "paint_dimension", "paint_floor", "paint_grid", "paint_heat",
     "paint_opening", "paint_rulers", "paint_thing", "paint_walls", "pen", "rooms_path",
-    "side_label", "taken_by", "upright", "wall_pieces",
+    "side_label", "taken_by", "upright", "wall_paths",
 ]  # fmt: skip

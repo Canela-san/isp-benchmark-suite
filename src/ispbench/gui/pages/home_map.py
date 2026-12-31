@@ -101,6 +101,7 @@ class MapPage(QWidget):
         self._connection: str | None = None
         self._note = ""
         self._stored: FloorPlan | None = None
+        self._refreshed = 0
         self._views: dict[tuple[str, str, bool], View] = {}
         self._backdrops: dict[str, tuple[QImage, Placing]] = {}
         self._backdrops_of: str | None = None
@@ -222,6 +223,7 @@ class MapPage(QWidget):
     # --- what it shows --------------------------------------------------------------------------
 
     def refresh(self) -> None:
+        self._refreshed += 1
         ctx = self.ctx
         self._use_settings()
         scenario = ctx.active_scenario()
@@ -550,12 +552,14 @@ class MapPage(QWidget):
         self.quiet = False
         self.notice.hide()
         self.canvas.set_here(None)
-        self.refresh()
+        before = self._refreshed
+        if not on:
+            self.ctx.data_changed.emit()  # the rooms there are to choose may be others
+        if self._refreshed == before:  # the window did not get here first
+            self.refresh()
         if on:
             blank = self.plan is None or self.plan.empty
             self.use("room" if blank else "select")
-        else:
-            self.ctx.data_changed.emit()  # the rooms there are to choose may be others
         self._look()
         self.canvas.setFocus()
 

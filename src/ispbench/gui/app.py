@@ -104,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtWidgets import QApplication
 
     from ispbench import i18n, paths
-    from ispbench.gui import desktop, dialogs, fonts, icons, plots, theme
+    from ispbench.gui import desktop, dialogs, fonts, icons, plots, screen_first, theme
     from ispbench.gui.context import AppContext
     from ispbench.gui.main_window import MainWindow
     from ispbench.gui.single_instance import InstanceGuard
@@ -117,6 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication([sys.argv[0], *args_list])
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(__version__)
+    screen_first.start(app)
     # The Wayland app_id and the name of the .desktop file: the right icon in the task bar.
     app.setDesktopFileName(APP_ID)
 

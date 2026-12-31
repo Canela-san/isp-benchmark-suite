@@ -10,15 +10,15 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QWheelEvent
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QPixmap, QWheelEvent
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
 from ispbench.domain import plan_edit as edit
 from ispbench.domain import plan_shapes as shapes
 from ispbench.domain.floorplan import Floor
-from ispbench.gui.plan import showing
+from ispbench.gui.plan import drawing, showing
 from ispbench.gui.plan.canvas import MapLayer, Pin, PlanCanvas
 from ispbench.gui.plan.draft import CLIP, Draft
 from ispbench.gui.plan.tools import all_tools
@@ -491,3 +491,38 @@ def test_the_board_follows_the_hand_in_a_very_big_home(qtbot: QtBot) -> None:
     assert time.perf_counter() - start < 0.6
     assert math.isfinite(canvas.view.scale)
     del hand
+
+
+def test_pulling_draws_only_what_moves(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The whole home is drawn when the hand starts, however long it moves; and what the screen
+    shows in between is what a whole drawing would show."""
+    canvas, hand = board(qtbot, grid_home(4, 4))
+    canvas.set_showing(showing.level("clean", plan=True))
+    canvas.grab()
+    drawn: list[int] = []
+    whole = PlanCanvas._draw_layer
+
+    def noted(self: PlanCanvas, draws: drawing.Draws = drawing.ALL) -> QPixmap:
+        drawn.append(len(draws.names))
+        return whole(self, draws)
+
+    monkeypatch.setattr(PlanCanvas, "_draw_layer", noted)
+    hand.over((5.0, 6.0))
+    hand._send(QEvent.Type.MouseButtonPress, (5.0, 6.0), ALT)
+    for step in range(1, 25):
+        hand._send(QEvent.Type.MouseMove, (5.0 + step / 40, 6.0), ALT)
+        canvas.grab()
+    preview = canvas.preview
+    assert preview is not None and preview != floor_of(canvas)
+    assert len(drawn) <= 2, drawn
+    canvas.tool = None  # its handles and its lengths are only there while it holds something
+    pulled = canvas.grab().toImage()
+    assert canvas.draft is not None
+    canvas.preview = None
+    canvas.draft.do(preview)
+    still = canvas.grab().toImage()
+    places = [(x, y) for x in range(30, pulled.width() - 4, 4)
+              for y in range(30, pulled.height() - 4, 4)]  # fmt: skip
+    different = sum(abs(pulled.pixelColor(*p).lightness() - still.pixelColor(*p).lightness()) > 60
+                    for p in places)  # fmt: skip
+    assert different < len(places) / 500

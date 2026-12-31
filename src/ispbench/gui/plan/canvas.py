@@ -39,7 +39,7 @@ from ispbench.domain import plan_shapes as shapes
 from ispbench.domain.backdrop import Placing
 from ispbench.domain.floorplan import Device, Floor, Mm, Point, bounds, to_mm
 from ispbench.domain.plan_measures import Snap, snapped
-from ispbench.gui import icons
+from ispbench.gui import icons, screen_first
 from ispbench.gui.plan import drawing, labels
 from ispbench.gui.plan import showing as shows
 from ispbench.gui.plan.draft import Draft
@@ -61,7 +61,9 @@ WALK_MM = 250
 SLOW_MS = 9.0
 """A layer that takes longer than this is only drawn again when the hand stops."""
 PEEK_S = 0.35
-DOT, SMALL_DOT = 7.0, 4.5
+DOT, SMALL_DOT, TINY_DOT = 7.0, 4.5, 2.8
+CROWD = 80
+"""From this many points in sight on, they are smaller."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +100,20 @@ class MapLayer:
     split: float = 0.5
     ghost: Point | None = None
     """The router where the person wonders how it would be."""
+
+
+@dataclass(slots=True)
+class _Still:
+    """What does not move while something else does."""
+
+    floor: Floor
+    view: View
+    names: frozenset[str]
+    """What moves, and is not in the picture."""
+    picture: QPixmap
+    words: list[labels.Label]
+    middles: dict[str, Point]
+    """Where each name was before."""
 
 
 class PlanCanvas(QWidget):
@@ -140,6 +156,7 @@ class PlanCanvas(QWidget):
         self.pointer: tuple[float, float] | None = None
         self._words: list[labels.Label] = []
         self._layer: QPixmap | None = None
+        self._still: _Still | None = None
         self._layer_view = View()
         self._layer_ms = 0.0
         self._fitted = True
@@ -698,10 +715,11 @@ class PlanCanvas(QWidget):
     # --- places on the map ----------------------------------------------------------------------
 
     def pin_at(self, at: QPointF) -> Pin | None:
-        near = [(math.hypot(d.x(), d.y()), p) for p in self._pins()
-                for d in [self.to_screen(p.at) - at]]  # fmt: skip
-        best = min(near, key=lambda pair: pair[0], default=None)
-        return best[1] if best is not None and best[0] <= REACH_PX + 6 else None
+        x, y = (v / 1000 for v in self.view.to_plan(at))
+        reach = (REACH_PX + 6) / self.view.scale / 1000
+        near = [p for p in self._pins() if abs(p.at[0] - x) <= reach and abs(p.at[1] - y) <= reach]
+        best = min(near, key=lambda p: math.dist(p.at, (x, y)), default=None)
+        return best if best is not None and math.dist(best.at, (x, y)) <= reach else None
 
     def _pins(self) -> list[Pin]:
         """The ones in sight: with two maps, each side has its own."""
@@ -756,6 +774,7 @@ class PlanCanvas(QWidget):
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 - Qt
         del event
+        screen_first.drawing()
         painter = QPainter(self)
         painter.setRenderHints(
             QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform
@@ -763,9 +782,16 @@ class PlanCanvas(QWidget):
         painter.fillRect(self.rect(), QColor(self.tokens.surface))
         if self.draft is None:
             return
-        if self._layer is None:
+        if self.preview is not None and self.editing:
+            self._paint_moving(painter)
+        elif self._layer is None:
+            self._still = None
             self._layer = self._draw_layer()
-        if self._layer_view == self.view:
+        if self.preview is not None and self.editing:
+            pass  # already there
+        elif self._layer is None:
+            return
+        elif self._layer_view == self.view:
             painter.drawPixmap(0, 0, self._layer)
         else:
             old, by = self._layer_view, self.view.scale / self._layer_view.scale
@@ -792,7 +818,48 @@ class PlanCanvas(QWidget):
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRect(QRectF(self.rect()).adjusted(1, 1, -1, -1))
 
-    def _draw_layer(self) -> QPixmap:
+    def _paint_moving(self, painter: QPainter) -> None:
+        """While something is pulled, only what it changes is drawn at each step."""
+        draft, preview, t = self.draft, self.preview, self.tokens
+        if draft is None or preview is None:
+            return
+        names, still = edit.redrawn(draft.floor, preview), self._still
+        if still is not None and (still.floor is not draft.floor or still.view != self.view
+                                  or still.picture.devicePixelRatio() != self.devicePixelRatioF()
+                                  or still.picture.deviceIndependentSize().toSize() != self.size()
+                                  ):  # fmt: skip
+            still = None
+        if still is None or not names <= still.names:
+            if still is not None:
+                names |= still.names
+            middles = {
+                word.key.id: self.view.to_plan(word.at)
+                for word in self._words
+                if isinstance(word.key, Word) and word.key.kind == "room" and word.at is not None
+            }
+            self.preview = None  # it starts from how everything was
+            picture = self._draw_layer(drawing.Draws(names))
+            self.preview = preview
+            self._layer = None
+            still = self._still = _Still(draft.floor, self.view, names, picture, self._words,
+                                         middles)  # fmt: skip
+        painter.drawPixmap(0, 0, still.picture)
+        draws = drawing.Draws(still.names, moving=True)
+        drawing.paint_floor(painter, self.view, preview, t, self.showing,
+                            usual=draft.plan.material, draws=draws)  # fmt: skip
+        base = self.font()
+        words = drawing.floor_labels(self.view, preview, self.showing, base,
+                                     measure=draft.plan.measure, chosen=draft.chosen,
+                                     draws=draws, middles=still.middles)  # fmt: skip
+        labels.arrange(words, base, scale=self.showing.size, room=self.area.adjusted(2, 2, -2, -2),
+                       taken=[w.box for w in still.words if w.at is not None])  # fmt: skip
+        for each in words:
+            labels.paint(painter, each, base, scale=self.showing.size, ink=t.text,
+                         muted=t.text_muted, behind=t.surface,
+                         quick=each.kind == labels.MEASURE)  # fmt: skip
+        self._words = [*still.words, *words]
+
+    def _draw_layer(self, draws: drawing.Draws = drawing.ALL) -> QPixmap:
         start = time.perf_counter()
         ratio = self.devicePixelRatioF()
         layer = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
@@ -802,13 +869,15 @@ class PlanCanvas(QWidget):
         painter.setRenderHints(
             QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform
         )
-        self.paint_plan(painter, self.view, self.area)
+        self.paint_plan(painter, self.view, self.area, draws)
         painter.end()
         self._layer_view = self.view
         self._layer_ms = (time.perf_counter() - start) * 1000
         return layer
 
-    def paint_plan(self, painter: QPainter, view: View, area: QRectF) -> None:
+    def paint_plan(
+        self, painter: QPainter, view: View, area: QRectF, draws: drawing.Draws = drawing.ALL
+    ) -> None:
         """Everything but what follows the pointer."""
         if not self.live:
             self.view = view
@@ -841,8 +910,8 @@ class PlanCanvas(QWidget):
                 if face is not None:
                     painter.fillPath(view.transform.map(drawing.face_path(face)), soft)
         drawing.paint_floor(painter, view, floor, t, showing, usual=plan.material,
-                            behind=None if self.editing else t.surface)  # fmt: skip
-        self._write(painter, view, area, floor)
+                            behind=None if self.editing else t.surface, draws=draws)  # fmt: skip
+        self._write(painter, view, area, floor, draws)
 
     def _paint_heat(self, painter: QPainter, view: View, floor: Floor) -> None:
         layer, t = self.map, self.tokens
@@ -856,7 +925,9 @@ class PlanCanvas(QWidget):
             part = QRectF(left, 0, right - left, self.height())
             drawing.paint_heat(painter, view, floor, picture, t, within=part)
 
-    def _write(self, painter: QPainter, view: View, area: QRectF, floor: Floor) -> None:
+    def _write(
+        self, painter: QPainter, view: View, area: QRectF, floor: Floor, draws: drawing.Draws
+    ) -> None:
         """The points and then the words, that leave room for them."""
         draft, t, showing = self.draft, self.tokens, self.showing
         if draft is None:
@@ -867,10 +938,10 @@ class PlanCanvas(QWidget):
         words = drawing.floor_labels(
             view, floor, showing, base, measure=draft.plan.measure,
             values=None if self.editing or shows.ROOM_VALUES not in showing else self.map.values,
-            chosen=draft.chosen if self.editing else (),
+            chosen=draft.chosen if self.editing else (), draws=draws,
         )  # fmt: skip
         if self.editing:
-            if (strong := self._strong(view)) is not None:
+            if not draws.names and (strong := self._strong(view)) is not None:
                 words.append(strong)
         else:
             dots = self._paint_pins(painter, words)
@@ -888,7 +959,7 @@ class PlanCanvas(QWidget):
                          behind=t.surface)  # fmt: skip
         self._words = words
         hidden = sum(left_out.values())
-        if hidden != self.hidden_words:
+        if hidden != self.hidden_words and not draws.names:
             self.hidden_words = hidden
             QTimer.singleShot(0, self, lambda: self.left_out.emit(self.hidden_words))
 
@@ -923,18 +994,20 @@ class PlanCanvas(QWidget):
         t, showing = self.tokens, self.showing
         if shows.SPOTS not in showing and not self.busy:
             return []
+        sheet = QRectF(self.rect()).adjusted(-DOT, -DOT, DOT, DOT)
+        pins = [(p, at) for p in self._pins() if p.exact
+                if sheet.contains(at := self.to_screen(p.at))]  # fmt: skip
         full = shows.SPOT_VALUES in showing
-        size = DOT if full else SMALL_DOT
+        # A home measured hundreds of times is not to disappear below its points.
+        size = (DOT if full else SMALL_DOT) if len(pins) <= CROWD else TINY_DOT
+        ring, ink, plain = QPen(QColor(t.surface), 1.6), QColor(t.text), QColor(t.outline)
         taken = []
-        for pin in self._pins():
-            if not pin.exact:
-                continue
-            at = self.to_screen(pin.at)
-            painter.setPen(QPen(QColor(t.surface), 1.6))
-            painter.setBrush(QColor(t.text))
+        for pin, at in pins:
+            painter.setPen(ring)
+            painter.setBrush(ink)
             painter.drawEllipse(at, size + 2, size + 2)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(pin.color or QColor(t.outline))
+            painter.setBrush(pin.color or plain)
             painter.drawEllipse(at, size - 0.5, size - 0.5)
             edge = size + 3
             taken.append(QRectF(at.x() - edge, at.y() - edge, 2 * edge, 2 * edge))

@@ -6,6 +6,8 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ### Mudado
 
+- **O app ficou fluido com milhares de medições.** Com 6 mil no banco e 2 mil na planta, abrir o Mapa ou o Histórico prendia a janela por 7 a 8 segundos, e agora leva uma fração de segundo. Arrastar móveis e paredes, dar zoom e sair da edição também ([como](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/adr/0022-tela-primeiro.md)).
+- **O mapa erra menos em casas com muitos pontos:** cada lugar ouve só os 8 pontos mais próximos.
 - **"Apagar todos os meus dados" pergunta sobre a planta.** Antes, o desenho da casa saía junto sem aviso. Agora a tela diz tudo o que vai sair, e a planta fica, a menos que você desmarque. O Mapa a oferece ao próximo cenário.
 - **Apagar uma planta pode ser desfeito** com Ctrl+Z até fechar o app, com a imagem de fundo e os pontos medidos.
 
