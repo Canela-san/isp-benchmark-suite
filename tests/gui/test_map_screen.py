@@ -774,7 +774,7 @@ def test_trying_the_router_in_another_place(
     page.show_mode("sim")
     settle(page)
     before = page.sim.good.text()
-    assert page.sim.keep_button.isHidden()
+    assert page.sim.kept.isHidden()
     hand = Hand(page.canvas)
     hand.drag([(1.0, 0.7), (4.0, 3.0), (6.2, 4.6)])
     settle(page)
@@ -804,7 +804,8 @@ def test_what_was_tried_goes_to_the_plan_and_comes_back(
     del home
     page = shown(window)
     page.show_mode("sim")
-    page.sim._add()
+    page.sim.more.click()
+    assert page.desk.adding and not page.sim.more.isEnabled()  # its place is being looked for
     settle(page)
     assert len(page.desk.sources) == 2 and page.sim.layer.findData("nodes") > 0
     page.sim.layer.setCurrentIndex(2)
@@ -817,7 +818,8 @@ def test_what_was_tried_goes_to_the_plan_and_comes_back(
     kinds = [d.kind for d in ctx.db.plans.list()[0].floors[0].devices]
     assert router_at(ctx) == (4000, 3000) and kinds == ["router", "repeater"]
     settle(page)
-    assert page.sim.keep_button.isHidden() and not page.desk.moved
+    assert page.sim.kept.isHidden() and not page.desk.moved
+    assert not any(d.before or d.since for d in ctx.db.plans.list()[0].floors[0].devices)
     window.toast.act.click()
     assert router_at(ctx) == (1000, 700)
     assert len(ctx.db.plans.list()[0].floors[0].devices) == 1
@@ -833,8 +835,68 @@ def test_a_plan_without_a_router_gets_one_to_try(
     page.show_mode("sim")
     settle(page)
     assert "não tem roteador" in said(page.sim) and page.sim.keep_button.isVisible()
+    assert page.sim.moved_button.isHidden()  # it did not move: nobody had said where it is
     page.sim.keep_button.click()
     assert len(ctx.db.plans.list()[0].floors[0].routers) == 1
+
+
+def test_the_best_place_is_on_the_map_and_one_click_away(
+    window: MainWindow, home: Scenario, ctx: AppContext
+) -> None:
+    for bundle in measure_at(home, SWEEP):
+        ctx.db.runs.add(bundle)
+    page = shown(window)
+    page.show_mode("sim")
+    settle(page)
+    advice = page.desk.advice
+    assert advice is not None and advice.ideal is not None and advice.ideal.worth_it
+    ideal = advice.ideal
+    assert page.canvas.map.target == ideal.at and page.canvas.map.zone is not None
+    assert "sinal bom" in page.sim.ideal_text.text() and "ganho" in page.sim.ideal_margin.text()
+    page.grab()
+    page.sim.best.click()
+    assert page.desk.advice is None and "Procurando" in page.sim.ideal_text.text()
+    settle(page)
+    assert page.desk.sources[0].at == ideal.at
+    assert page.canvas.map.target is None and page.sim.best.isHidden()
+    assert "melhores lugares" in page.sim.ideal_text.text()
+    page.desk.show(layer="holds")
+    settle(page)
+    assert "ferragem" in page.sim.legend_text.text() and page.canvas.map.target is None
+    page.grab()
+    spot = advice.spot
+    if spot is not None:
+        page.desk.back()
+        settle(page)
+        page.sim.spot.click()
+        assert page.mode == "map" and page.canvas.here == spot[0]
+
+
+def test_the_router_was_really_taken_somewhere_else(
+    window: MainWindow, home: Scenario, ctx: AppContext
+) -> None:
+    """What was measured before is of the old place; the map waits for something new."""
+    for bundle in measure_at(home, SWEEP):
+        ctx.db.runs.add(bundle)
+    page = shown(window)
+    page.show_mode("sim")
+    settle(page)
+    page.desk.move("d1", (8.4, 6.6))
+    page.sim.moved_button.click()
+    router = ctx.db.plans.list()[0].floors[0].routers[0]
+    assert router.at == (8400, 6600) and [s.at for s in router.before] == [(1000, 700)]
+    (event,) = ctx.db.milestones.list()
+    assert event.title == "Roteador em outro lugar" and event.scenario_id == home.id
+    page.show_mode("map")
+    settle(page)
+    assert len(page.found) == len(SWEEP) and "meça de novo" in words(page)
+    for bundle in measure_at(home, SWEEP[:2], hours=-0.01):
+        ctx.db.runs.add(bundle)
+    page.refresh()
+    settle(page)
+    assert len(page.found) == 2 and f"{len(SWEEP)} medições de antes" in words(page)
+    window.toast.act.click()
+    assert router_at(ctx) == (1000, 700) and not ctx.db.milestones.list()
 
 
 def test_the_tape_beside_the_marker(window: MainWindow, home: Scenario) -> None:

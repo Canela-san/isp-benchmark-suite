@@ -8,12 +8,14 @@ shows how far off it was on the spots themselves, each one left out in turn."""
 from __future__ import annotations
 
 import math
-import statistics
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
-from functools import lru_cache
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from ispbench.analysis.materials import LOSS_DB
+
+if TYPE_CHECKING:
+    from ispbench.analysis.tomography import Held, Home
 
 BANDS = ("2.4", "5", "6")
 GOOD_DBM = -67.0
@@ -90,6 +92,11 @@ class Air:
     worst: float | None = None
     borrowed: str = ""
     """The band the spots are of, when it is not this one."""
+    held: Held | None = None
+    """What was learned of each wall and each piece of floor. With it, the walls already come with
+    all that they take, and ``law`` adds nothing to them."""
+    homes: tuple[Home, ...] = ()
+    """Homes that would explain the same measurements: how sure all of this is."""
 
     @property
     def tested(self) -> bool:
@@ -170,31 +177,6 @@ def _solved(square: list[list[float]], right: list[float]) -> list[float]:
     return found
 
 
-@lru_cache(maxsize=32)
-def learned(spots: tuple[Spot, ...], band: str) -> Air:
-    """The Wi-Fi of a home, from the spots measured in this band."""
-    if not spots:
-        return Air(band, usual(band))
-    leaning = Leaning(spots, band)
-    law = leaning.law()
-    if len(spots) < ENOUGH:
-        # Between not knowing anything and what a few spots usually get to.
-        return Air(band, law, len(spots), round(BLIND_DB - 0.8 * len(spots), 1))
-    errors = leaning.errors()
-    return Air(band, law, len(spots), statistics.median(errors), max(errors))
-
-
-def carried(air: Air, band: str) -> Air:
-    """The same router in another band. How strong it is and how thick the walls are go along;
-    what the band itself changes comes from the usual."""
-    if band == air.band or not air.count:
-        return replace(air, band=band, law=usual(band)) if band != air.band else air
-    mine, there = usual(air.band), usual(band)
-    law = Law(there.base + (air.law.base - mine.base), there.slope + (air.law.slope - mine.slope),
-              there.walls * air.law.walls / mine.walls)  # fmt: skip
-    return Air(band, law, air.count, max(air.error + 2.0, 6.0), None, air.band)
-
-
 # --- what the signal is good for ------------------------------------------------------------------
 
 _NEEDS = (-82, -79, -77, -74, -70, -66, -65, -64, -59, -57, -54, -52)
@@ -223,5 +205,5 @@ def speed_of(signal: float, band: str) -> float:
 
 __all__ = [
     "BANDS", "BLIND_DB", "ENOUGH", "FAIR_DBM", "GOOD_DBM", "Air", "Law", "Leaning", "Spot", "Way",
-    "carried", "learned", "loss_db", "speed_of", "usual", "way",
+    "loss_db", "speed_of", "usual", "way",
 ]  # fmt: skip

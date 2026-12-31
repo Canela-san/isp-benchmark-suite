@@ -9,7 +9,14 @@ from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import QMimeData, QPoint, QPointF, QStandardPaths, Qt, Signal
-from PySide6.QtGui import QAction, QDragEnterEvent, QDropEvent, QGuiApplication, QImage
+from PySide6.QtGui import (
+    QAction,
+    QDragEnterEvent,
+    QDropEvent,
+    QGuiApplication,
+    QImage,
+    QPainterPath,
+)
 from PySide6.QtWidgets import (
     QBoxLayout,
     QFileDialog,
@@ -35,7 +42,7 @@ from ispbench.gui.plan import showing as shows
 from ispbench.gui.plan.air_view import AirDialog
 from ispbench.gui.plan.bars import NoticeBar, StatusBar, ToolStrip, TopBar
 from ispbench.gui.plan.canvas import Ghost, MapLayer, Pin, PlanCanvas
-from ispbench.gui.plan.colorist import Colorist, Painted, Question, paint
+from ispbench.gui.plan.colorist import Advised, Colorist, Painted, Question, paint
 from ispbench.gui.plan.draft import CLIP, Draft
 from ispbench.gui.plan.drawing import heat_picture
 from ispbench.gui.plan.map_panel import HeatLegend, MapPanel, Standing, fill_legend
@@ -62,7 +69,7 @@ from ispbench.services import (
     measured,
     room_as_place,
 )
-from ispbench.simulation import band_name
+from ispbench.simulation import band_name, moves_of
 
 SIDE_BY_SIDE = 760
 MOST_IN_MENU = 6
@@ -113,6 +120,10 @@ class MapPage(QWidget):
         self.measuring.ended.connect(self._ended)
         self.colorist = Colorist(self)
         self.colorist.painted.connect(self._painted)
+        self.colorist.advised.connect(self._advised)
+        self._zone: QPainterPath | None = None
+        self._left_behind = 0
+        """Runs of before the router went to another place, that are not in the colors."""
         self.desk = SimDesk(self)
         self.desk.changed.connect(self._tried)
         ctx.connected.changed.connect(self._say)
@@ -224,6 +235,7 @@ class MapPage(QWidget):
         self.sim.keep.connect(self._keep_tried)
         self.sim.room_wanted.connect(self._go_to_room)
         self.sim.said.connect(self.ctx.say)
+        self.sim.spot_wanted.connect(self._measure_there)
         side.room_wanted.connect(self._go_to_room)
         side.air_wanted.connect(self._open_air)
 
@@ -861,6 +873,7 @@ class MapPage(QWidget):
         before = self._split(groups, mine)
         if before is not None and self.against == "time":
             mine = [m for m in mine if m.run.started_at >= self.since]
+        mine = self._since_the_move(plan, mine)
         self.found, self.missing = homemap.places(plan, mine)
         self._before = None if before is None else tuple(homemap.places(plan, before)[0])
         self._find_nodes()
@@ -871,6 +884,17 @@ class MapPage(QWidget):
         self.side.period_combo.setVisible(self.against != "time")
         self.colorist.ask(self._question())
         self._say()
+
+    def _since_the_move(self, plan: FloorPlan, mine: list[Measured]) -> list[Measured]:
+        """What was measured with the router somewhere else says nothing of how it is now. Until
+        something is measured again, it is all there is."""
+        moves = moves_of(plan)
+        self._left_behind = 0
+        if not moves or self.against:
+            return mine
+        fresh = [m for m in mine if m.run.started_at >= moves[-1]]
+        self._left_behind = len(mine) - len(fresh) if fresh else -1
+        return fresh or mine
 
     def _question(self) -> Question:
         assert self.draft is not None  # noqa: S101 - for the type checker
@@ -906,12 +930,53 @@ class MapPage(QWidget):
         return Question(self.draft.plan, self.draft.floor.id, (), "signal", self.ctx.tokens.dark,
                         sim=self.desk.asked())  # fmt: skip
 
-    def _keep_tried(self) -> None:
-        draft, plan = self.draft, self.desk.kept()
-        if draft is None or plan is None:
+    def _keep_tried(self, really: bool) -> None:
+        """In the plan. When they were ``really`` taken there, it is also something that happened
+        in the home: the charts and the map know what was before and what came after."""
+        ctx, draft = self.ctx, self.draft
+        moment = utc_now() if really else ""
+        plan = self.desk.kept(moved=moment)
+        if draft is None or plan is None or self.scenario is None:
             return
         draft.do_plan(plan)
-        self.ctx.did(tr("Aparelhos guardados na planta"), draft.undo)
+        if not really:
+            ctx.did(tr("Aparelhos guardados na planta"), draft.undo)
+            return
+        event = events.write(ctx.db, tr("Roteador em outro lugar"), at=parse_utc(moment),
+                             scenario_id=self.scenario.id)  # fmt: skip
+
+        def back() -> None:
+            ctx.db.milestones.delete(event.id)
+            draft.undo()
+            ctx.data_changed.emit()
+
+        ctx.did(tr("Guardado. Meça de novo para conferir."), back)
+
+    def _advised(self, found: Advised) -> None:
+        asked = found.question.sim
+        if self.closed or not self.simulating or asked is None or asked != self.desk.asked():
+            return
+        helps = self.desk.take_advice(found.advice, asked.chosen)
+        if helps is not None:  # a new device came in, and the colors are on their way
+            if not helps:
+                self.ctx.say(tr("Nesta casa, mais um aparelho quase não ajudaria."))
+            return
+        self._zone = found.zone
+        self._mark_best(self.canvas.map)
+        self.canvas.refresh()
+        self.sim.show_advice()
+
+    def _mark_best(self, layer: MapLayer) -> None:
+        advice = self.desk.advice
+        ideal = advice.ideal if advice is not None else None
+        if ideal is not None and ideal.worth_it and self.desk.layer != "holds":
+            layer.target, layer.zone = ideal.at, self._zone
+
+    def _measure_there(self, at: Point) -> None:
+        self.show_mode("map")
+        self._placed(at)
+        self.canvas.here = at
+        self.canvas.update()
 
     def _of_connection(self, groups: Sequence[Connection]) -> list[Measured]:
         """The runs of one connection: the cable in the living room says nothing about the Wi-Fi
@@ -992,6 +1057,7 @@ class MapPage(QWidget):
         # The hand may already be ahead of the colors.
         read.layer.ghosts = [Ghost(s.id, s.kind, s.at, s.id == self.desk.chosen)
                              for s in self.desk.here]  # fmt: skip
+        self._mark_best(read.layer)
         self.canvas.set_map(read.layer)
         self.sim.show_painted(painted)
         summary = ", ".join(f"{name}: {read.text(v)}" for _, name, v in read.rooms)
@@ -1014,6 +1080,13 @@ class MapPage(QWidget):
 
     def _remarks(self, painted: Painted) -> list[str]:
         words = self._out_of_plan()
+        if self._left_behind > 0:
+            words.append(trn(
+                "{n} medição de antes de mudar o roteador ficou de fora.",
+                "{n} medições de antes de mudar o roteador ficaram de fora.", self._left_behind,
+            ).format(n=self._left_behind))  # fmt: skip
+        elif self._left_behind < 0 and self.found:
+            words.append(tr("O roteador mudou de lugar depois destas medições: meça de novo."))
         if self.found and not painted.colors:
             words.append(tr("Nenhuma destas medições tem este número."))
         elif painted.weighs:

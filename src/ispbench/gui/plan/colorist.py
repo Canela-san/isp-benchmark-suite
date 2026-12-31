@@ -8,23 +8,24 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QColor, QPainterPath
 
 from ispbench import homemap
 from ispbench import simulation as simulating
-from ispbench.analysis.heatmap import Heat, gathered, heat, typical_error
+from ispbench.analysis.heatmap import Ground, Heat, gathered, heat, smoothed, typical_error
 from ispbench.analysis.propagation import GOOD_DBM, Air, speed_of
 from ispbench.domain import FloorPlan
 from ispbench.domain import plan_shapes as shapes
+from ispbench.domain.floorplan import Point, to_m
 from ispbench.gui import screen_first
 from ispbench.gui.plan import colors
 from ispbench.gui.plan.drawing import HeatPicture, contour, heat_picture, names_picture
 from ispbench.gui.plan.sim_desk import Asked
 from ispbench.homemap import Grounds, Place, Reading, Suggestion
-from ispbench.simulation import Simulated, trend_of
+from ispbench.simulation import Advice, Simulated, trend_of
 
 log = logging.getLogger(__name__)
 BRIEF_S = 0.05
@@ -80,6 +81,18 @@ class Painted:
     air: Air | None = None
     line: QPainterPath | None = None
     """Up to where the signal is good, in millimeters."""
+    walls: list[tuple[Point, Point, QColor]] = field(default_factory=list)
+    """The ones that hold the signal more than the plan says, or less."""
+
+
+@dataclass(slots=True)
+class Advised:
+    """What takes longer than the colors, and comes after them."""
+
+    question: Question
+    advice: Advice
+    zone: QPainterPath | None = None
+    """The area where the device does about as well as in the best place."""
 
 
 def use_in(what: str) -> str:
@@ -196,6 +209,9 @@ def _simulated(done: Painted, grounds: Grounds, asked: Asked) -> Painted:
             _today[:] = [(name, simulating.simulate(plan, floor, ground, air, asked.today))]
         done.today = _today[0][1]
     done.scale = metric.scale(())
+    if asked.layer == "holds":
+        _holding(done, ground, asked)
+        return done
     if asked.layer == "nodes":
         table = colors.node_colors(dark=question.dark)
         done.picture = names_picture(made.heat, [None if n < 0 else n for n in made.nodes], table)
@@ -209,6 +225,62 @@ def _simulated(done: Painted, grounds: Grounds, asked: Asked) -> Painted:
         done.line = contour(ground, made.heat, GOOD_DBM)
     done.picture = heat_picture(made.heat, shares, colors.ramp(dark=question.dark))
     return done
+
+
+HOLDS_DB = 2.5
+"""For each meter: from here up, the color is at its strongest."""
+WALL_DB = 12.0
+
+
+def _holding(done: Painted, ground: Ground, asked: Asked) -> None:
+    """Where the signal is lost besides what the plan says: the floor by how much each meter of it
+    takes, and the walls that stray from what they are made of."""
+    question = done.question
+    plan, dark = question.plan, question.dark
+    known = simulating.study(plan, asked.found, asked.today or asked.sources)
+    held = known.maze.held(known.learned.home, "5")
+    there = held.fields.get(plan.floor(question.floor).id)
+    values: list[float | None] = [None] * len(ground.room)
+    if there is not None:
+        for index in ground.cells_inside:
+            x, y = ground.center(index)
+            values[index] = there.at(x, y)
+    values, _ = smoothed(ground, values, [1.0] * len(values), times=10)
+    shares = [None if v is None else min(1.0, max(0.0, v) / HOLDS_DB) for v in values]
+    flat = Heat(ground.left, ground.top, ground.step, ground.columns, ground.rows, tuple(values),
+                tuple(0.85 * (s or 0.0) for s in shares), tuple(ground.inside or ()))  # fmt: skip
+    worse = colors.change_color(0.0, dark=dark)
+    made = heat_picture(flat, [0.0 if s is None else s for s in shares], [worse, worse])
+    done.picture = replace(made, bare=True)
+    floor = plan.floor(question.floor)
+    for wall in floor.walls:
+        extra = held.walls.get((floor.id, wall.id), 0.0)
+        if abs(extra) >= 1.0:
+            a, b = (to_m(p) for p in floor.ends(wall))
+            share = 0.5 - extra / WALL_DB / 2
+            done.walls.append((a, b, colors.change_color(share, dark=dark)))
+
+
+def advise(question: Question, stop: Callable[[], bool]) -> Advised | None:
+    asked = question.sim
+    if asked is None:
+        return None
+    grounds = Grounds.of(question.plan, question.floor, [])
+    if grounds is None:
+        return None
+    found = simulating.advice(
+        question.plan, question.floor, grounds.plain, asked.found, asked.band, asked.sources,
+        asked.chosen, today=asked.today, stop=stop,
+    )  # fmt: skip
+    if found is None:
+        return None
+    made = Advised(question, found)
+    if found.ideal is not None:
+        zone = found.ideal.zone
+        most = max((v for v in zone.values if v is not None), default=0.0)
+        if most > 0:
+            made.zone = contour(grounds.plain, zone, 0.5 * most)
+    return made
 
 
 def _zones(dark: bool) -> list[QColor]:
@@ -258,6 +330,8 @@ def _by_node(done: Painted, grounds: Grounds, value: Callable[[Place], float | N
 class Colorist(QObject):
     painted = Signal(object)
     """A ``Painted``, always of the last question."""
+    advised = Signal(object)
+    """An ``Advised``: the best place for a device, after the colors of the same question."""
     _done = Signal(int, object)
 
     def __init__(self, parent: QObject | None = None) -> None:
@@ -268,6 +342,8 @@ class Colorist(QObject):
         self._closing = False
         self._idle = threading.Event()
         self._idle.set()
+        self._colored = threading.Event()
+        """The colors of the last question are ready; what comes after them may not be."""
         self._last: tuple[int, Painted] | None = None
         self._took = 0.0
         """How long the last one took."""
@@ -281,6 +357,7 @@ class Colorist(QObject):
             self._number += 1
             self._question = question
             self._idle.clear()
+            self._colored.clear()
             if self._thread is None:
                 self._thread = threading.Thread(target=self._work, name="ispbench-map", daemon=True)
                 self._thread.start()
@@ -288,7 +365,7 @@ class Colorist(QObject):
         if self._took > BRIEF_S:
             return  # it would only stop the screen, and nothing would be ready
         with screen_first.waiting():
-            ready = self._idle.wait(BRIEF_S)
+            ready = self._colored.wait(BRIEF_S)
         if ready:
             self.flush()
 
@@ -332,7 +409,22 @@ class Colorist(QObject):
                 found = Painted(question)
             self._took = time.perf_counter() - began
             self._last = (number, found)
+            with self._wake:
+                if self._question is None:
+                    self._colored.set()
             self._done.emit(number, found)
+            if question.sim is not None:
+                self._advise(question)
+
+    def _advise(self, question: Question) -> None:
+        """It gives way to the next question, and goes on from there after it."""
+        try:
+            found = advise(question, lambda: self._question is not None or self._closing)
+        except ValueError, ArithmeticError, LookupError:
+            log.exception("no best place was found")
+            return
+        if found is not None and not self._closing:
+            self.advised.emit(found)
 
     def _deliver(self, number: int, found: Painted) -> None:
         if self._last is not None and self._last[0] == number:
@@ -342,4 +434,4 @@ class Colorist(QObject):
             self.painted.emit(found)
 
 
-__all__ = ["Colorist", "Painted", "Question", "paint", "use_in"]
+__all__ = ["Advised", "Colorist", "Painted", "Question", "advise", "paint", "use_in"]

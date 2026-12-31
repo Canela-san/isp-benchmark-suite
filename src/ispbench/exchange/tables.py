@@ -21,6 +21,7 @@ from typing import Any, TextIO
 
 from ispbench.analysis.metrics import RunMetrics, run_metrics
 from ispbench.domain import RunBundle, Scenario
+from ispbench.domain.models import DECIDING
 from ispbench.environment import computer_name, signal_of
 from ispbench.exchange.ispbench_file import ExportOptions, anonymize
 
@@ -269,7 +270,7 @@ def run_document(
         "format_version": JSON_FORMAT_VERSION,
         "run": {
             "id": run.id,
-            "scenario": _as_dict(scenario, drop=("archived", "plan_id")),
+            "scenario": _as_dict(scenario, drop=("archived", "plan_id", *DECIDING)),
             "campaign_id": run.campaign_id,
             "title": run.title,
             "notes": run.notes,

@@ -10,7 +10,7 @@ import json
 import math
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 
@@ -43,6 +43,11 @@ def _check_non_negative(name: str, value: float | None) -> None:
         raise ValueError(f"{name} cannot be negative, got {value}")
 
 
+DECIDING = ("price_month", "price_setup", "contract_months", "needs")
+"""What the person said of the money and of the home, to decide. It is of nobody else's business:
+it stays out of what is shared."""
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Scenario:
     """What is being evaluated: an ISP in a home. The room and the connection are of each run;
@@ -65,6 +70,14 @@ class Scenario:
     color: str | None = None
     plan_id: str | None = None
     """The floor plan of the home, shared by the scenarios measured there."""
+    price_month: float | None = None
+    """In the money of the person."""
+    price_setup: float | None = None
+    """Paid once, to have it installed."""
+    contract_months: int | None = None
+    """For how long leaving it costs a fine."""
+    needs: tuple[tuple[str, int], ...] = ()
+    """What the home does online at the same time: ``("video_4k", 2)``."""
     tags: tuple[str, ...] = ()
     origin: Origin = Origin.LOCAL
     archived: bool = False
@@ -78,6 +91,11 @@ class Scenario:
             raise ValueError("a scenario needs a title")
         _check_non_negative("plan_down_mbps", self.plan_down_mbps)
         _check_non_negative("plan_up_mbps", self.plan_up_mbps)
+        _check_non_negative("price_month", self.price_month)
+        _check_non_negative("price_setup", self.price_setup)
+        _check_non_negative("contract_months", self.contract_months)
+        if any(count < 0 for _, count in self.needs):
+            raise ValueError("nobody does something less than zero times")
         if self.wifi_band_ghz is not None and self.wifi_band_ghz not in (2.4, 5.0, 6.0):
             raise ValueError(f"unknown Wi-Fi band: {self.wifi_band_ghz} GHz")
 
@@ -85,6 +103,10 @@ class Scenario:
     def only_one_medium(self) -> bool:
         """Whether it is about the cable, or about the Wi-Fi, and not about any of them."""
         return self.medium not in (Medium.ANY, Medium.OTHER)
+
+    def to_share(self) -> Scenario:
+        """As it goes to someone else."""
+        return replace(self, price_month=None, price_setup=None, contract_months=None, needs=())
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

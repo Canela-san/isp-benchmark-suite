@@ -380,7 +380,7 @@ def _with_computer(name: str | None = None) -> Computer:
 
 
 def test_the_computer_goes_along_and_the_private_part_does_not(tmp_path: Path) -> None:
-    scenario = make_scenario()
+    scenario = make_scenario(price_month=123.45, contract_months=12, needs=(("video_4k", 2),))
     run = make_run(scenario.id, computer_id="a" * 32, adapter_name="Placa", router_name="Roteador")
     thrown = make_run(scenario.id)
     private = RunPrivate(run_id=run.id, ssid="Rede da casa", gateway_mac="02:00:00:00:00:77")
@@ -396,7 +396,7 @@ def test_the_computer_goes_along_and_the_private_part_does_not(tmp_path: Path) -
     for name in ("whole", "bare"):
         raw = (tmp_path / f"{name}.ispbench").read_bytes()
         assert b"Rede da casa" not in raw and b"02:00:00:00:00:77" not in raw
-    assert "Rede da casa" not in lines[0] and "00:77" not in lines[0]
+    assert "Rede da casa" not in lines[0] and "00:77" not in lines[0] and "123.45" not in lines[0]
     jsonschema.validate(json.loads(lines[0]), json.loads(schema_path().read_text("utf-8")))
     with Database.open(tmp_path / "b.db") as db:
         import_file(db, tmp_path / "bare.ispbench")
@@ -404,6 +404,8 @@ def test_the_computer_goes_along_and_the_private_part_does_not(tmp_path: Path) -
         assert bundle is not None and bundle.computer is not None
         assert bundle.computer.name is None and bundle.computer.model == "X1"
         assert (bundle.run.adapter_name, bundle.run.router_name) == ("Placa", "Roteador")
+        (shared,) = db.scenarios.list()
+        assert shared == scenario.to_share() and shared.price_month is None and not shared.needs
 
 
 def test_a_run_moved_out_of_its_campaign_can_be_exported(tmp_path: Path) -> None:

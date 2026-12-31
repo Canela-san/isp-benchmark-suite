@@ -149,8 +149,9 @@ def export_file(db: Database, path: Path, options: ExportOptions | None = None) 
                     plan = db.plans.get(scenario.plan_id) if options.include_notes else None
                     if plan is not None:
                         target.plans.insert(plan)
+                    shared = scenario.to_share()
                     target.scenarios.insert(
-                        dataclasses.replace(scenario, plan_id=plan.id if plan else None)
+                        dataclasses.replace(shared, plan_id=plan.id if plan else None)
                     )
                     for campaign in db.campaigns.list(scenario_id=scenario.id):
                         if not options.include_notes:

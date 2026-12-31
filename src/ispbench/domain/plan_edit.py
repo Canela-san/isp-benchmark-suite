@@ -899,7 +899,11 @@ def scaled(plan: FloorPlan, factor: float) -> FloorPlan:
             rooms=tuple(replace(r, inside=grown(r.inside),
                                 label=None if r.label is None else grown(r.label))
                         for r in floor.rooms),
-            devices=tuple(replace(d, at=grown(d.at)) for d in floor.devices),
+            devices=tuple(
+                replace(d, at=grown(d.at),
+                        before=tuple(replace(s, at=grown(s.at)) for s in d.before))
+                for d in floor.devices
+            ),
             things=tuple(replace(t, at=grown(t.at)) for t in floor.things),
             notes=tuple(replace(n, at=grown(n.at)) for n in floor.notes),
             dimensions=tuple(replace(d, a=grown(d.a), b=grown(d.b), off=round(d.off * factor))
@@ -1209,7 +1213,9 @@ def pasted(floor: Floor, piece: Floor, dx: int = 0, dy: int = 0) -> tuple[Floor,
         "rooms": tuple(replace(r, id=fresh("r"), inside=at(r.inside),
                                label=None if r.label is None else at(r.label))
                        for r in piece.rooms),
-        "devices": tuple(replace(d, id=fresh("d"), at=at(d.at)) for d in piece.devices),
+        "devices": tuple(  # a copy is a new one: it was never anywhere else
+            replace(d, id=fresh("d"), at=at(d.at), before=()) for d in piece.devices
+        ),
         "things": tuple(replace(t, id=fresh("t"), at=at(t.at)) for t in piece.things),
         "notes": tuple(replace(n, id=fresh("n"), at=at(n.at)) for n in piece.notes),
         "dimensions": tuple(replace(d, id=fresh("m"), a=at(d.a), b=at(d.b))

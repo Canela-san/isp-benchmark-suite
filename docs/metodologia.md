@@ -232,10 +232,36 @@ O sinal num lugar é o do aparelho a 1 metro, menos o que a distância tira, men
 - **Uma faixa ensina a outra.** Quem só mediu em 5 GHz vê também 2,4 e 6 GHz, com um erro maior escrito na tela.
 - **Portas sem material contam como abertas,** e janelas contam como vidro. Entre dois andares contam a altura e a laje. Geladeira, espelho grande e aquário contam como metal.
 - **Vários aparelhos:** cada lugar fica com o que chega mais forte. O computador de verdade às vezes teima em ficar no mais distante, e a janela **Canais e aparelhos** mostra quando isso acontece.
-- **Sinal bom** é de −67 dBm para cima; abaixo de −75 dBm, é fraco demais. **Melhor lugar** procura onde a maior parte do andar fica com sinal bom, a pelo menos 30 cm das paredes.
+- **Sinal bom** é de −67 dBm para cima; abaixo de −75 dBm, é fraco demais.
 - **Velocidade esperada** é a que o padrão Wi-Fi 6 permite com aquele sinal, em canais de 20, 80 e 160 MHz e duas antenas, menos o que se perde no caminho. Serve para comparar lugares, e não promete um número.
 
 **Ela também ajuda o mapa medido.** Com um roteador na planta e 5 lugares ou mais, o app compara dois jeitos de pintar entre os pontos: só pela média dos vizinhos, ou pela queda do sinal corrigida pelos vizinhos. Fica com o segundo só quando ele acerta melhor os próprios pontos. Numa casa de verdade com 11 pontos, o erro típico caiu de 3,2 para 1,9 dB. Os números escritos continuam sendo os medidos, e onde falta medir a cor continua sumindo.
+
+#### O que a planta não mostra
+
+Ferragem dentro da parede, um armário de metal e um espelho seguram o sinal, e quase nunca estão no desenho. As medições mostram onde estão (`src/ispbench/analysis/tomography.py`).
+
+Cada medição é uma linha reta do roteador até o lugar. Se o sinal chega mais fraco do que a planta explica, a diferença se perdeu em algum ponto da linha: numa das paredes ou num dos pedaços de chão de cerca de 1 metro por onde ela passa. Quando várias linhas se cruzam no mesmo trecho e todas perdem sinal, o culpado aparece. É a **tomografia de rádio**, usada para achar objetos dentro de prédios ([Agrawal e Patwari, 2009](https://doi.org/10.1109/TWC.2009.071293); [Hamilton e outros, 2014](https://doi.org/10.1109/JSTSP.2013.2287471)).
+
+- **Poucos pontos mexem pouco.** Toda parede começa no que o material dela diz, e só se afasta se as medições pedirem.
+- **O app só conta o que tem segurança para contar.** Uma parede aparece na lista quando foge do material em 3 dB ou mais, e em pelo menos 1,3 vez a própria dúvida.
+- **Com o roteador num lugar só,** dá para saber que algo segura o sinal numa direção, mas nem sempre em que ponto dela. Leve o roteador a outro canto por alguns minutos, guarde o lugar com **Já mudei de lugar** e meça de novo. O app sabe onde ele estava em cada medição.
+
+#### O melhor lugar para o roteador
+
+O app monta 20 casas diferentes, todas de acordo com as suas medições, e testa cerca de 100 lugares em cada uma. Escolhe o que deixa mais da casa com sinal bom na média delas, a pelo menos 30 cm das paredes. A margem é o que acontece entre a pior e a melhor dessas casas, e a linha pontilhada cerca onde ele se sai quase tão bem.
+
+Para conferir, `scripts/simulated_homes.py` inventa casas em que a planta está errada: paredes de outro material, algumas com ferragem, e armários de metal que ninguém desenhou. Em 100 casas que não serviram para ajustar nada:
+
+| | 10 lugares medidos | 25 lugares medidos |
+|---|---|---|
+| Erro do sinal onde não se mediu, com a conta antiga | 6,1 dB | 5,7 dB |
+| O mesmo, com a tomografia | 5,5 dB | 4,2 dB |
+| Quanto da casa o roteador perdia onde estava, para o melhor lugar possível | 20,0 pontos | 20,0 pontos |
+| Quanto perde no lugar que o app escolheu | 4,0 pontos | 3,7 pontos |
+| O ganho ficou dentro da margem mostrada | 88% das casas | 84% das casas |
+
+São casas inventadas, com ondas que andam em linha reta. Na sua, móveis, pessoas e reflexos também contam: leve o aparelho, meça de novo e compare.
 
 ### Canais em volta
 

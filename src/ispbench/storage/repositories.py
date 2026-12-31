@@ -118,7 +118,8 @@ class ScenarioRepository:
         "id", "title", "description", "isp_name", "isp_asn", "access_tech", "plan_down_mbps",
         "plan_up_mbps", "medium", "wifi_standard", "wifi_band_ghz", "router_label",
         "location_label", "device_label", "color", "tags", "origin", "archived", "created_at",
-        "updated_at", "plan_id", "starred",
+        "updated_at", "plan_id", "starred", "price_month", "price_setup", "contract_months",
+        "needs_json",
     )  # fmt: skip
 
     def __init__(self, conn: sqlite3.Connection) -> None:
@@ -133,7 +134,8 @@ class ScenarioRepository:
             None if s.wifi_standard is None else str(s.wifi_standard),
             s.wifi_band_ghz, s.router_label, s.location_label, s.device_label, s.color,
             _json_list(s.tags), str(s.origin), int(s.archived), s.created_at, s.updated_at,
-            s.plan_id, int(s.starred),
+            s.plan_id, int(s.starred), s.price_month, s.price_setup, s.contract_months,
+            json.dumps(dict(s.needs)),
         )  # fmt: skip
 
     @staticmethod
@@ -159,6 +161,12 @@ class ScenarioRepository:
             origin=Origin(row["origin"]),
             archived=bool(row["archived"]),
             starred=bool(row["starred"]),
+            price_month=row["price_month"],
+            price_setup=row["price_setup"],
+            contract_months=row["contract_months"],
+            needs=tuple(
+                (str(what), int(count)) for what, count in json.loads(row["needs_json"]).items()
+            ),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )

@@ -12,10 +12,10 @@ from ispbench import simulation as sim
 from ispbench.analysis.heatmap import Ground
 from ispbench.domain import FloorPlan
 from ispbench.domain import plan_edit as edit
-from ispbench.domain.floorplan import Point, to_mm
+from ispbench.domain.floorplan import MAX_STAYS, Point, Stay, to_mm
 from ispbench.homemap import Place
 from ispbench.i18n import tr
-from ispbench.simulation import Source
+from ispbench.simulation import Advice, Source
 
 MOST = 4
 """Devices to try: with more, the colors that tell them apart run out."""
@@ -30,9 +30,11 @@ class Asked:
     """As the plan has them."""
     band: str
     layer: str
-    """``signal``, ``speed`` or ``nodes``."""
+    """``signal``, ``speed``, ``nodes`` or ``holds``: what keeps the signal back."""
     found: tuple[Place, ...] = ()
     """What was measured by Wi-Fi, in any band."""
+    chosen: str = ""
+    """The device whose best place is looked for; one that is not among ``sources`` is new."""
 
 
 class SimDesk(QObject):
@@ -51,6 +53,10 @@ class SimDesk(QObject):
         self.layer = "signal"
         self.guessed = False
         """The plan has no router, and the app put one where it seems to be."""
+        self.advice: Advice | None = None
+        """The last one, of what is being tried now."""
+        self._adding = ""
+        """The device that comes in as soon as its best place is known."""
 
     def take(self, plan: FloorPlan, floor: str, found: Sequence[Place]) -> None:
         """What was tried stays while the devices drawn are the same."""
@@ -82,7 +88,33 @@ class SimDesk(QObject):
         return [s for s in self.sources if s.floor == self.floor]
 
     def asked(self) -> Asked:
-        return Asked(self.sources, self.today, self.band, self.layer, self.found)
+        return Asked(self.sources, self.today, self.band, self.layer, self.found,
+                     self._adding or self.chosen)  # fmt: skip
+
+    def take_advice(self, advice: Advice, chosen: str) -> bool | None:
+        """What the worker found out. For a device that was waiting to come in, whether it helps."""
+        if not self._adding or chosen != self._adding:
+            self.advice = advice
+            return None
+        name, self._adding = self._adding, ""
+        ideal = advice.ideal
+        at = ideal.at if ideal is not None else self._middle()
+        self.sources = (*self.sources, Source(name, at, self.floor, "repeater"))
+        self.chosen = name
+        self._change()
+        return ideal is not None and ideal.gain >= sim.WORTH_PCT
+
+    def _middle(self) -> Point:
+        ground = None if self.plan is None else (
+            Ground.of(self.plan, floor=self.floor, materials=False))  # fmt: skip
+        if ground is None or not ground.cells_inside:
+            return 1.0, 1.0
+        at = ground.center(ground.cells_inside[len(ground.cells_inside) // 2])
+        return round(at[0], 2), round(at[1], 2)
+
+    def _change(self) -> None:
+        self.advice = None
+        self.changed.emit()
 
     def name(self, source: Source) -> str:
         if source.name:
@@ -97,33 +129,25 @@ class SimDesk(QObject):
     def choose(self, name: str) -> None:
         if name != self.chosen and any(s.id == name for s in self.sources):
             self.chosen = name
-            self.changed.emit()
+            self._change()
 
     def move(self, name: str, at: Point) -> None:
         self.chosen = name
         self.sources = tuple(replace(s, at=at, floor=self.floor) if s.id == name else s
                              for s in self.sources)  # fmt: skip
-        self.changed.emit()
+        self._change()
 
-    def add(self) -> bool:
-        """One more, where it does the most. ``False`` when it would not help."""
-        if self.plan is None or len(self.sources) >= MOST:
-            return False
+    @property
+    def adding(self) -> bool:
+        return bool(self._adding)
+
+    def add(self) -> None:
+        """One more: it shows up as soon as the place where it does the most is known."""
+        if self.plan is None or len(self.sources) >= MOST or self._adding:
+            return
         used = {s.id for s in self.sources}
-        name = next(f"new{n}" for n in range(1, MOST + 2) if f"new{n}" not in used)
-        best = self._best(name)
-        ground = Ground.of(self.plan, floor=self.floor, materials=False)
-        if best is not None:
-            at = best[0]
-        elif ground is not None and ground.cells_inside:
-            at = ground.center(ground.cells_inside[len(ground.cells_inside) // 2])
-            at = round(at[0], 2), round(at[1], 2)
-        else:
-            return False
-        self.sources = (*self.sources, Source(name, at, self.floor, "repeater"))
-        self.chosen = name
+        self._adding = next(f"new{n}" for n in range(1, MOST + 2) if f"new{n}" not in used)
         self.changed.emit()
-        return best is not None
 
     def drop(self, name: str) -> None:
         if len(self.sources) > 1:
@@ -132,21 +156,19 @@ class SimDesk(QObject):
                 self.chosen = self.sources[0].id
             if len(self.sources) == 1 and self.layer == "nodes":
                 self.layer = "signal"
-            self.changed.emit()
+            self._change()
 
-    def to_best(self) -> bool:
-        """The chosen one where it does the most. ``False``: it already is."""
-        best = self._best(self.chosen)
-        if best is None:
-            return False
-        self.move(self.chosen, best[0])
-        return True
+    def to_best(self) -> None:
+        """The chosen one to the place where it does the most."""
+        ideal = self.advice.ideal if self.advice is not None else None
+        if ideal is not None:
+            self.move(self.chosen, ideal.at)
 
     def back(self) -> None:
-        self.sources = ()
+        self.sources, self._adding = (), ""
         if self.plan is not None:
             self.take(self.plan, self.floor, self.found)
-        self.changed.emit()
+        self._change()
 
     def show(self, *, layer: str) -> None:
         self.layer = layer
@@ -154,23 +176,15 @@ class SimDesk(QObject):
 
     def pick_band(self, band: str) -> None:
         self.band, self._band_picked = band, True
-        self.changed.emit()
-
-    def _best(self, name: str) -> tuple[Point, float] | None:
-        if self.plan is None:
-            return None
-        ground = Ground.of(self.plan, floor=self.floor, materials=False)
-        if ground is None:
-            return None
-        air = sim.air_of(self.plan, self.found, self.band, self.today or self.sources)
-        return sim.best_place(self.plan, self.floor, ground, air, self.sources, name)
+        self._change()
 
     # --- keeping --------------------------------------------------------------------------------
 
-    def kept(self) -> FloorPlan | None:
-        """The plan with the devices where they were tried."""
+    def kept(self, *, moved: str = "") -> FloorPlan | None:
+        """The plan with the devices where they were tried. ``moved``: they were really taken there
+        at that moment, and what was measured before is about where they were."""
         plan = self.plan
-        if plan is None or not self.moved:
+        if self.plan is None or plan is None or not self.moved:
             return None
         tried = {s.id: s for s in self.sources}
         drawn = {s.id: s for s in self.today}
@@ -180,13 +194,28 @@ class SimDesk(QObject):
                 now = tried.get(device.id)
                 if device.id in drawn and (now is None or now.floor != floor.id):
                     continue
-                stay.append(device if now is None or now == drawn.get(device.id)
-                            else replace(device, at=to_mm(now.at)))  # fmt: skip
+                if now is None or now == drawn.get(device.id):
+                    stay.append(device)
+                    continue
+                before = device.before
+                if moved and device.id in drawn:
+                    before = (*before, Stay(moved, device.at, floor.id))[-MAX_STAYS:]
+                stay.append(replace(device, at=to_mm(now.at), before=before))
             made = replace(floor, devices=tuple(stay))
             for source in self.sources:
-                before = drawn.get(source.id)
-                if source.floor == floor.id and (before is None or before.floor != floor.id):
-                    made = edit.with_device(made, source.kind, to_mm(source.at), source.name)
+                was = drawn.get(source.id)
+                if source.floor != floor.id or (was is not None and was.floor == floor.id):
+                    continue
+                made = edit.with_device(made, source.kind, to_mm(source.at), source.name)
+                new = made.devices[-1]
+                if moved and was is not None:
+                    old = next(d for f in self.plan.floors for d in f.devices
+                               if d.id == source.id)  # fmt: skip
+                    stays = (*old.before, Stay(moved, old.at, was.floor))[-MAX_STAYS:]
+                    new = replace(new, before=stays, since=old.since)
+                elif moved:
+                    new = replace(new, since=moved)
+                made = replace(made, devices=(*made.devices[:-1], new))
             plan = plan.with_floor(made)
         return plan
 

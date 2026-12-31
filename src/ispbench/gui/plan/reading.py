@@ -66,10 +66,10 @@ def read_painted(painted: Painted, node_names: Sequence[str], sides: tuple[str, 
         there = painted.sim.rooms if painted.sim is not None else {}
         order = sorted(there.items(), key=lambda pair: pair[1], reverse=True)
         layer = MapLayer(
-            picture=painted.picture, line=painted.line,
+            picture=painted.picture, line=painted.line, walls=painted.walls,
             ghosts=[Ghost(s.id, s.kind, s.at) for s in question.sim.sources
                     if s.floor == question.floor],
-            values={} if question.sim.layer == "nodes" else
+            values={} if question.sim.layer in ("nodes", "holds") else
             {k: room_text(painted, v)[0] for k, v in order},
         )  # fmt: skip
         return Read(layer, metric.text, [(i, named[i], v) for i, v in order if i in named])

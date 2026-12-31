@@ -112,6 +112,12 @@ class MapLayer:
     """The devices of the simulation, to be moved around."""
     line: QPainterPath | None = None
     """Up to where the signal is good."""
+    walls: list[tuple[Point, Point, QColor]] = field(default_factory=list)
+    """The ones that hold more of the signal than the plan says, or less."""
+    target: Point | None = None
+    """The best place for the device in hand."""
+    zone: QPainterPath | None = None
+    """Around it, where it does about as well."""
 
 
 @dataclass(slots=True)
@@ -844,6 +850,8 @@ class PlanCanvas(QWidget):
             self.tool.paint(painter)
         else:
             self._paint_split(painter)
+            if self.map.target is not None:
+                drawing.paint_target(painter, self.to_screen(self.map.target), self.tokens)
             for ghost in sorted(self.map.ghosts, key=lambda g: g.chosen):
                 device = Device(ghost.id, ghost.kind, to_mm(ghost.at))
                 drawing.paint_device(painter, self.view, device, self.tokens, ghost=ghost.chosen,
@@ -954,6 +962,10 @@ class PlanCanvas(QWidget):
                     painter.fillPath(view.transform.map(drawing.face_path(face)), soft)
         drawing.paint_floor(painter, view, floor, t, showing, usual=plan.material,
                             behind=None if self.editing else t.surface, draws=draws)  # fmt: skip
+        if not self.editing:
+            drawing.paint_stripes(painter, view, self.map.walls, t)
+            if self.map.zone is not None:
+                drawing.paint_zone(painter, view, self.map.zone, t)
         self._write(painter, view, area, floor, draws)
 
     def _paint_heat(self, painter: QPainter, view: View, floor: Floor) -> None:
@@ -991,6 +1003,12 @@ class PlanCanvas(QWidget):
         else:
             dots = self._paint_pins(painter, words)
             taken += self._paint_hints(painter, words)
+            if (target := self.map.target) is not None:
+                at = self.to_screen(target)
+                taken.append(QRectF(at.x() - 18, at.y() - 18, 36, 36))
+                line_ = (labels.Line(tr("Melhor lugar"), 12, 700),)
+                places = [at + QPointF(0, 29), at - QPointF(0, 29)]
+                words.append(labels.Label(labels.HINT, line_, places, key=Word("target", "")))
             if (line := self._split_x()) is not None:
                 taken.append(QRectF(line - 4, 0, 8, self.height()))
         room = area.adjusted(2, 2, -2, -2)

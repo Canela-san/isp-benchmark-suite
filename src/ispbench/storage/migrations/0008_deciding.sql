@@ -1,5 +1,5 @@
 -- Schema version 8: what it takes to choose an ISP, to hold it to what it sold, and to look after a
--- game or a meeting (docs/plano/09-roteiro.md, 0.9.0; docs/adr/0023).
+-- game or a meeting (docs/plano/09-roteiro.md, 0.9.0; docs/adr/0025).
 
 -- What the plan costs. In the money of the person: only they compare one with the other.
 ALTER TABLE scenario ADD COLUMN price_month REAL CHECK (price_month >= 0);

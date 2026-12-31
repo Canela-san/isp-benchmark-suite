@@ -15,13 +15,11 @@ from ispbench import homemap
 from ispbench import simulation as sim
 from ispbench.analysis import propagation as wave
 from ispbench.analysis.heatmap import Ground, Sample
-from ispbench.analysis.propagation import BANDS, Law, Leaning, learned, speed_of, usual
+from ispbench.analysis.propagation import BANDS, Air, Law, Leaning, speed_of, usual
 from ispbench.domain import FloorPlan
 from ispbench.domain import plan_edit as edit
-from ispbench.domain import plan_shapes as shapes
-from ispbench.domain.floorplan import Floor, Point, to_mm
+from ispbench.domain.floorplan import Floor, Point
 from ispbench.homemap import Place
-from ispbench.simulation import Source
 from tests.homes import draw_home, spots_with_signal
 
 TRUTH = Law(base=-41.0, slope=26.0, walls=0.55)
@@ -51,27 +49,14 @@ def spots(law: Law, count: int, noise: float = 0.0, seed: int = 3) -> tuple[wave
     return tuple(made)
 
 
-def test_with_nothing_measured_it_is_the_usual_home() -> None:
-    air = learned((), "5")
-    assert air.law == usual("5") and air.count == 0 and not air.tested
-    assert air.error == wave.BLIND_DB
-
-
 def test_it_leans_on_what_was_measured_more_with_each_spot() -> None:
     there = (wave.way(9.0, 35.0),)
-    off = [abs(learned(spots(TRUTH, n), "5").law.signal(there) - TRUTH.signal(there))
+    off = [abs(Leaning(spots(TRUTH, n), "5").law().signal(there) - TRUTH.signal(there))
            for n in (0, 2, 12, 60)]  # fmt: skip
     assert off[0] > off[2] > off[3] and off[3] < 1.0
-    air = learned(spots(TRUTH, 60), "5")
-    assert air.law.slope == pytest.approx(TRUTH.slope, abs=2)
-    assert air.law.walls == pytest.approx(TRUTH.walls, abs=0.05)
-    assert air.tested and air.error < 1.0 and air.worst is not None and air.worst >= air.error
-
-
-def test_a_few_spots_do_not_pretend_to_be_a_test() -> None:
-    errors = [learned(spots(TRUTH, n), "5").error for n in range(wave.ENOUGH)]
-    assert errors == sorted(errors, reverse=True) and errors[-1] > 5
-    assert not learned(spots(TRUTH, wave.ENOUGH - 1), "5").tested
+    law = Leaning(spots(TRUTH, 60), "5").law()
+    assert law.slope == pytest.approx(TRUTH.slope, abs=2)
+    assert law.walls == pytest.approx(TRUTH.walls, abs=0.05)
 
 
 @given(st.lists(st.tuples(st.floats(0.1, 40), st.floats(0, 200), st.floats(-94, -26)),
@@ -99,18 +84,10 @@ def test_the_strongest_device_is_the_one_heard() -> None:
         ways = tuple(wave.way(chance.uniform(1, 14), chance.choice((0.0, 17.5, 35.0)))
                      for _ in range(2))  # fmt: skip
         two.append((ways, TRUTH.signal(ways)))
-    assert learned(tuple(two), "5").error < 1.5
+    assert max(Leaning(two, "5").errors()) < 3
 
 
-def test_what_one_band_teaches_another() -> None:
-    air = learned(spots(TRUTH, 30), "5")
-    other = wave.carried(air, "2.4")
-    assert other.borrowed == "5" and other.error > air.error and not other.tested
-    # This router is weaker than the usual one, and it is so in every band.
-    assert other.law.base < usual("2.4").base
-    assert wave.carried(air, "5") is air
-    assert wave.carried(learned((), "5"), "6").law == usual("6")
-    # Longer waves lose less in a wall.
+def test_longer_waves_lose_less_in_a_wall() -> None:
     ways = {b: (wave.way(8.0, 2 * wave.loss_db("brick", b)),) for b in BANDS}
     signals = [usual(b).signal(ways[b]) for b in BANDS]
     assert signals == sorted(signals, reverse=True)
@@ -130,14 +107,15 @@ def test_more_signal_never_means_less_speed() -> None:
 def test_the_walls_in_the_way_are_the_ones_a_line_crosses() -> None:
     plan = draw_home()
     floor, chance = plan.floors[0], random.Random(8)  # noqa: S311
-    walls = [(*w[:4], 1.0, tuple((a, b, 0.0) for a, b, _ in w[5]))
+    walls = [(*w[:4], 1.0, tuple((a, b, 0.0) for a, b, _ in w[5]), w[6])
              for w in sim._walls(floor, "", "5")]  # fmt: skip
     for _ in range(60):
         a = chance.uniform(-1, 11), chance.uniform(-1, 9)
         shadows = sim.Shadows(walls, a)
         for _ in range(12):
             b = chance.uniform(-1, 11), chance.uniform(-1, 9)
-            assert shadows.lost(*b) == homemap.walls_between(floor, a, b)
+            lost, names = shadows.crossed(*b)
+            assert shadows.lost(*b) == lost == len(names) == homemap.walls_between(floor, a, b)
 
 
 def test_what_the_wall_is_made_of_and_what_stands_in_the_way() -> None:
@@ -177,7 +155,7 @@ def test_the_floor_above_hears_through_the_slab() -> None:
 
 def test_moving_the_router_moves_the_signal() -> None:
     plan = draw_home()
-    ground, air = ground_of(plan), learned((), "5")
+    ground, air = ground_of(plan), Air("5", usual("5"))
     today = sim.sources_of(plan)
     before = sim.simulate(plan, "f1", ground, air, today)
     after = sim.simulate(plan, "f1", ground, air, (replace(today[0], at=(8.5, 6.5)),))
@@ -188,36 +166,6 @@ def test_moving_the_router_moves_the_signal() -> None:
     near, far = after.heat.values[ground.cell((8.5, 6.4))], after.heat.values[ground.cell((1, 1))]
     assert near is not None and far is not None and near > far + 10
     assert {n for i, n in enumerate(after.nodes) if ground.room[i] >= 0} == {0}
-
-
-def test_the_best_place_and_a_second_device() -> None:
-    plan = draw_home()
-    ground, today = ground_of(plan), sim.sources_of(plan)
-    air = learned(spots(Law(-46.0, 30.0, 0.6), 30), "5")  # a weak router
-    before = sim.simulate(plan, "f1", ground, air, today).good_pct
-    found = sim.best_place(plan, "f1", ground, air, today, today[0].id)
-    assert found is not None
-    best, more = found
-    moved = (replace(today[0], at=best),)
-    assert more >= sim.WORTH_PCT
-    assert sim.simulate(plan, "f1", ground, air, moved).good_pct > before
-    floor = plan.floors[0]
-    assert min(shapes.off_line(to_mm(best), *floor.ends(w)) for w in floor.walls) >= 300
-    assert sim.best_place(plan, "f1", ground, air, moved, today[0].id) is None  # already there
-    second = sim.best_place(plan, "f1", ground, air, today, "new")
-    assert second is not None
-    both = (*today, Source("new", second[0], "f1", "repeater"))
-    made = sim.simulate(plan, "f1", ground, air, both)
-    assert made.good_pct > before and set(made.nodes) == {-1, 0, 1}
-
-
-def test_what_is_known_comes_from_the_band_that_was_measured() -> None:
-    plan = draw_home()
-    found, sources = measured_with(plan, TRUTH), sim.sources_of(plan)
-    air = sim.air_of(plan, found, "5", sources)
-    assert air.count == len(found) and not air.borrowed and air.error < 1
-    assert sim.air_of(plan, found, "2.4", sources).borrowed == "5"
-    assert sim.air_of(plan, found, "5", ()).count == 0
 
 
 def test_the_router_nobody_drew_is_where_the_spots_say() -> None:

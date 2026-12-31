@@ -10,17 +10,20 @@ from PySide6.QtWidgets import QFrame, QScrollArea, QToolButton, QVBoxLayout, QWi
 
 from ispbench import textfmt
 from ispbench.analysis.propagation import GOOD_DBM, Air, speed_of
+from ispbench.domain import FloorPlan
+from ispbench.domain.floorplan import to_m
 from ispbench.gui import icons
 from ispbench.gui.lines_bar import Segments
-from ispbench.gui.plan import colors
+from ispbench.gui.plan import colors, names
 from ispbench.gui.plan.colorist import Painted
 from ispbench.gui.plan.map_panel import HeatLegend, RoomBar, round_icon
 from ispbench.gui.plan.panel import WIDTH
 from ispbench.gui.plan.sim_desk import MOST, SimDesk
 from ispbench.gui.theme import Tokens
 from ispbench.gui.widgets import Card, Combo, button, clear_layout, hline, label, row
-from ispbench.homemap import metric_of
+from ispbench.homemap import metric_of, room_at
 from ispbench.i18n import N_, tr, trn
+from ispbench.simulation import Advice, Ideal
 
 BAND_NAMES = {"2.4": N_("2,4 GHz"), "5": "5 GHz", "6": "6 GHz"}
 BAND_WORDS = {
@@ -29,7 +32,11 @@ BAND_WORDS = {
     "6": N_("A mais rápida, só em aparelhos novos (Wi-Fi 6E e 7) e perto do roteador."),
 }
 LAYERS = (("signal", N_("Sinal do Wi-Fi")), ("speed", N_("Velocidade esperada")),
-          ("nodes", N_("Qual aparelho atende")))  # fmt: skip
+          ("nodes", N_("Qual aparelho atende")),
+          ("holds", N_("O que segura o sinal")))  # fmt: skip
+TELLS = 8
+"""Spots, for the walls to start saying what they hold."""
+MOST_SECRETS = 4
 
 
 def band_text(band: str) -> str:
@@ -71,7 +78,10 @@ def trust(air: Air, *, guessed: bool) -> str:
 
 
 class SimPanel(QScrollArea):
-    keep = Signal()
+    keep = Signal(bool)
+    """``True``: the devices were really taken there, and are not only drawn in another place."""
+    spot_wanted = Signal(object)
+    """Go and measure at the place that teaches most."""
     room_wanted = Signal(str)
     said = Signal(str)
 
@@ -109,19 +119,35 @@ class SimPanel(QScrollArea):
         self.devices.setSpacing(4)
         self.body.addWidget(label(tr("Roteador e repetidores"), "strong"))
         self.body.addLayout(self.devices)
-        self.best = button(tr("Melhor lugar"), icon_name="crosshair", tokens=t,
-                           on_click=self._best)  # fmt: skip
-        self.best.setToolTip(tr("Procura onde o aparelho escolhido dá sinal bom a mais da casa"))
-        self.more = button(tr("Mais um aparelho"), icon_name="plus", tokens=t, on_click=self._add)
+        self.more = button(tr("Mais um aparelho"), icon_name="plus", tokens=t, on_click=desk.add)
         self.more.setToolTip(tr("Um repetidor ou outro ponto de uma rede mesh, onde ajuda mais"))
-        self.body.addWidget(self.best)
         self.body.addWidget(self.more)
-        self.keep_button = button(tr("Guardar na planta"), "primary", icon_name="check", tokens=t,
-                                  on_click=self.keep.emit)  # fmt: skip
-        self.keep_button.setToolTip(tr("Muda o lugar dos aparelhos na planta"))
+
+        self.kept = Card(margins=(14, 12, 14, 14))
+        self.kept.add(label(tr("Mudou de verdade ou só no desenho?"), "strong"))
+        self.moved_button = button(tr("Já mudei de lugar"), "primary",
+                                   icon_name="check", tokens=t,
+                                   on_click=partial(self.keep.emit, True))  # fmt: skip
+        self.keep_button = button(tr("Só corrigir a planta"),
+                                  on_click=partial(self.keep.emit, False))  # fmt: skip
+        self.kept.add(self.moved_button)
+        self.kept.add(self.keep_button)
+        self.kept.add(label(tr("Se você já mudou, o que foi medido antes continua valendo para o "
+                               "lugar antigo."), "small"))  # fmt: skip
         self.back_button = button(tr("Desfazer o que mudei"), on_click=desk.back)
-        self.body.addWidget(self.keep_button)
+        self.body.addWidget(self.kept)
         self.body.addWidget(self.back_button)
+
+        ideal = Card(margins=(14, 12, 14, 14))
+        self.ideal_title = label("", "strong")
+        self.ideal_text = label("", "muted")
+        self.ideal_margin = label("", "small")
+        self.best = button(tr("Levar para lá"), icon_name="crosshair", tokens=t,
+                           on_click=desk.to_best)  # fmt: skip
+        self.best.setToolTip(tr("Só na simulação: nada muda na planta"))
+        for part in (self.ideal_title, self.ideal_text, self.ideal_margin, self.best):
+            ideal.add(part)
+        self.body.addWidget(ideal)
 
         self.body.addWidget(hline())
         self.body.addWidget(label(tr("O que mostrar"), "small"))
@@ -142,6 +168,16 @@ class SimPanel(QScrollArea):
         self.body.addWidget(self.band)
         self.band_words = label("", "small")
         self.body.addWidget(self.band_words)
+
+        self.body.addWidget(label(tr("O que a planta não mostra"), "strong"))
+        self.secrets = QVBoxLayout()
+        self.secrets.setSpacing(6)
+        self.body.addLayout(self.secrets)
+        self.spot = button(tr("Medir onde falta"), icon_name="map-pin", tokens=t,
+                           on_click=self._go_measure)  # fmt: skip
+        self.body.addWidget(self.spot)
+        self.spot_text = label("", "small")
+        self.body.addWidget(self.spot_text)
 
         self.body.addWidget(label(tr("Por cômodo"), "strong"))
         self.rooms = QVBoxLayout()
@@ -166,9 +202,13 @@ class SimPanel(QScrollArea):
         self.layer.setCurrentIndex(max(0, self.layer.findData(desk.layer)))
         self.band.buttons[desk.band].setChecked(True)
         self.band_words.setText(tr(BAND_WORDS[desk.band]))
-        self.more.setEnabled(len(desk.sources) < MOST)
-        self.keep_button.setVisible(desk.moved)
+        self.more.setEnabled(len(desk.sources) < MOST and not desk.adding)
+        self.more.setText(" " + (tr("Procurando o lugar…") if desk.adding
+                                 else tr("Mais um aparelho")))  # fmt: skip
+        self.kept.setVisible(desk.moved)
+        self.moved_button.setVisible(not desk.guessed)
         self.back_button.setVisible(desk.moved and not desk.guessed)
+        self.show_advice()
 
     def _device(self, number: int, name: str) -> QWidget:
         t, desk = self.tokens, self.desk
@@ -200,13 +240,35 @@ class SimPanel(QScrollArea):
         line.setLayout(inside)
         return line
 
-    def _best(self) -> None:
-        if not self.desk.to_best():
-            self.said.emit(tr("Ele já está num bom lugar: mudar não melhoraria muito."))
+    # --- where it would be best -----------------------------------------------------------------
 
-    def _add(self) -> None:
-        if not self.desk.add():
-            self.said.emit(tr("Nesta casa, mais um aparelho quase não ajudaria."))
+    def show_advice(self) -> None:
+        """What comes after the colors: until it is ready, the last one is of something else."""
+        desk, advice = self.desk, self.desk.advice
+        source = next((s for s in desk.sources if s.id == desk.chosen), None)
+        name = "" if source is None else desk.name(source)
+        self.ideal_title.setText(tr("Melhor lugar: {name}").format(name=name))
+        ideal = advice.ideal if advice is not None else None
+        text, margin = ideal_text(ideal) if advice is not None else (tr("Procurando…"), "")
+        self.ideal_text.setText(text)
+        if desk.plan is not None and (outlet := outlet_text(ideal, desk.plan)):
+            margin = f"{margin} {outlet}".strip()
+        self.ideal_margin.setText(margin)
+        self.ideal_margin.setVisible(bool(margin))
+        self.best.setVisible(ideal is not None and ideal.worth_it)
+        clear_layout(self.secrets)
+        self.spot.setVisible(advice is not None and advice.spot is not None)
+        self.spot_text.setVisible(advice is not None)
+        if advice is None or desk.plan is None:
+            return
+        for line in secret_lines(advice, desk.plan, len(desk.found)):
+            self.secrets.addWidget(label(line, "small"))
+        self.spot_text.setText(teaching(advice, len(desk.found)))
+
+    def _go_measure(self) -> None:
+        advice = self.desk.advice
+        if advice is not None and advice.spot is not None:
+            self.spot_wanted.emit(advice.spot[0])
 
     # --- what it gives --------------------------------------------------------------------------
 
@@ -232,6 +294,9 @@ class SimPanel(QScrollArea):
             "speed": tr("Quanto o Wi-Fi costuma passar com esse sinal, num aparelho comum. A "
                         "internet contratada pode ser menor."),
             "nodes": tr("Qual aparelho chega mais forte em cada lugar."),
+            "holds": tr("O que as medições mostram a mais do que a planta diz: ferragem, um "
+                        "armário de metal, um espelho. As paredes marcadas fogem do material "
+                        "delas."),
         }  # fmt: skip
         self.legend_text.setText(words[desk.layer])
         clear_layout(self.rooms)
@@ -243,6 +308,78 @@ class SimPanel(QScrollArea):
             bar.clicked.connect(partial(self.room_wanted.emit, name_id))
             self.rooms.addWidget(bar)
         self.trust.setText(trust(air, guessed=desk.guessed and not desk.today))
+
+
+def outlet_text(ideal: Ideal | None, plan: FloorPlan) -> str:
+    """The network outlet where a device would do most: often there is nowhere else to put it."""
+    if ideal is None or not ideal.outlets:
+        return ""
+    name, good = max(ideal.outlets, key=lambda pair: pair[1])
+    for floor in plan.floors:
+        for device in floor.devices:
+            if device.id == name:
+                where = room_at(floor, to_m(device.at)) or device.name or tr("Casa")
+                return tr("Das tomadas de rede, a melhor é a de {room}: {good}% da casa.").format(
+                    room=where, good=textfmt.number(good, 0)
+                )
+    return ""
+
+
+def ideal_text(ideal: Ideal | None) -> tuple[str, str]:
+    """What the best place gives, and how sure that is."""
+    if ideal is None:
+        return tr("Feche as paredes da planta para o app procurar."), ""
+    n = partial(textfmt.number, digits=0)
+    if not ideal.worth_it:
+        return tr("Ele já está num dos melhores lugares: mudar quase não ajudaria."), ""
+    text = tr("Lá, {good}% da casa teria sinal bom. Onde está, são {now}%.").format(
+        good=n(ideal.good), now=n(ideal.good - ideal.gain)
+    )
+    low, high = n(max(0.0, ideal.gain_low)), n(ideal.gain_high)
+    if ideal.gain_low < 0:
+        margin = tr("O ganho pode ir de quase nada a {high} pontos.").format(high=high)
+    else:
+        margin = tr("O ganho pode ir de {low} a {high} pontos.").format(low=low, high=high)
+    margin += " " + tr("A linha pontilhada marca onde ele serve quase tão bem.")
+    return text, margin
+
+
+def secret_lines(advice: Advice, plan: FloorPlan, spots: int) -> list[str]:
+    """What the walls hold besides what they are made of, in words."""
+    if spots < TELLS and not advice.secrets:
+        return [tr("Com {n} lugares medidos, o app começa a descobrir o que as paredes escondem, "
+                   "como ferragem e armários de metal.").format(n=TELLS)]  # fmt: skip
+    lines: dict[str, str] = {}
+    for secret in advice.secrets:
+        floor = plan.floor(secret.floor)
+        wall = floor.wall(secret.wall) if secret.wall else None
+        low = max(1.0, abs(secret.extra) - secret.doubt)
+        high = abs(secret.extra) + secret.doubt
+        span = tr("de {low} a {high} dB").format(
+            low=textfmt.number(low, 0), high=textfmt.number(high, 0)
+        )
+        if wall is not None:
+            where = names.wall_between(floor, wall)
+            text = tr("{where}: segura {span} a mais do que o material diz.") if (
+                secret.extra > 0) else tr(
+                "{where}: segura {span} a menos do que o material diz.")  # fmt: skip
+        else:
+            where = room_at(floor, secret.at) or tr("Casa")
+            text = tr("{where}: algo ali segura {span}.")
+        lines.setdefault(where, text.format(where=where, span=span))
+    found = list(lines.values())[:MOST_SECRETS]
+    return found or [tr("Nada estranho: as paredes seguram o que se espera delas.")]
+
+
+def teaching(advice: Advice, spots: int) -> str:
+    """What would make all of this surer."""
+    if spots >= TELLS and advice.places == 1:
+        return tr("Para o app ver a casa por outro lado, leve o roteador a outro canto por alguns "
+                  "minutos, diga aqui onde ele ficou e meça de novo.")  # fmt: skip
+    if advice.spot is not None:
+        off = textfmt.number(advice.spot[1], 0)
+        return tr("É o lugar em que a conta mais pode errar: uns {off} dB.").format(off=off)
+    return ""
 
 
 def room_text(painted: Painted, signal: float) -> tuple[str, float]:
@@ -265,7 +402,11 @@ def fill_sim_legend(legend: HeatLegend, painted: Painted, names: list[str]) -> N
     asked = painted.question.sim
     if asked is None:
         return
-    if asked.layer == "nodes":
+    if asked.layer == "holds":
+        dark = legend.tokens.dark
+        legend.show_names([(colors.change_color(0.0, dark=dark), tr("Segura mais")),
+                           (colors.change_color(1.0, dark=dark), tr("Segura menos"))])  # fmt: skip
+    elif asked.layer == "nodes":
         shades = colors.node_colors(dark=legend.tokens.dark)
         legend.show_names([(shades[i % len(shades)], name) for i, name in enumerate(names)])
     elif asked.layer == "speed":

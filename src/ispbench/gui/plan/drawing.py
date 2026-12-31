@@ -532,6 +532,8 @@ class HeatPicture:
     image: QImage
     area: QRectF
     """Where on the plan, in millimeters."""
+    bare: bool = False
+    """Where there is no color, there is nothing to tell; and not that nothing is known."""
 
 
 _FINER = 8
@@ -663,6 +665,47 @@ def paint_contour(painter: QPainter, view: View, path: QPainterPath, t: Tokens) 
     painter.restore()
 
 
+def paint_zone(painter: QPainter, view: View, path: QPainterPath, t: Tokens) -> None:
+    """A dashed line, for it is not to be taken for the one of the good signal."""
+    painter.save()
+    painter.setBrush(_NO_BRUSH)
+    shown = view.transform.map(path)
+    painter.setPen(pen(t.surface, 4.2))
+    painter.drawPath(shown)
+    dots = pen(t.text, 2.4)
+    dots.setDashPattern([0.1, 2.0])  # the line is of many short pieces: dots do not show it
+    painter.setPen(dots)
+    painter.drawPath(shown)
+    painter.restore()
+
+
+def paint_target(painter: QPainter, at: QPointF, t: Tokens) -> None:
+    painter.save()
+    painter.setPen(QPen(QColor(t.surface), 7))
+    painter.setBrush(_NO_BRUSH)
+    painter.drawEllipse(at, 13, 13)
+    painter.setPen(QPen(QColor(t.text), 3))
+    painter.drawEllipse(at, 13, 13)
+    painter.setPen(QPen(QColor(t.surface), 2))
+    painter.setBrush(QColor(t.accent))
+    painter.drawEllipse(at, 6.5, 6.5)
+    painter.restore()
+
+
+def paint_stripes(
+    painter: QPainter, view: View, walls: Sequence[tuple[Sequence[float], Sequence[float], QColor]],
+    t: Tokens,
+) -> None:  # fmt: skip
+    """Along the walls, over them: what each one holds of the signal."""
+    painter.save()
+    for a, b, color in walls:
+        start, end = (view.to_screen((p[0] * 1000, p[1] * 1000)) for p in (a, b))
+        for shade, width in ((QColor(t.surface), 9.0), (color, 6.0)):
+            painter.setPen(QPen(shade, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.drawLine(start, end)
+    painter.restore()
+
+
 def _spread(
     values: list[float | None], known: list[int], columns: int, rows: int, inside: Sequence[bool]
 ) -> tuple[list[float | None], list[int]]:
@@ -714,7 +757,8 @@ def paint_heat(
         lines = QColor(t.outline)
         lines.setAlphaF(0.55)
         painter.fillPath(path, QColor(t.surface))
-        painter.fillPath(path, QBrush(lines, Qt.BrushStyle.BDiagPattern))
+        if picture is None or not picture.bare:
+            painter.fillPath(path, QBrush(lines, Qt.BrushStyle.BDiagPattern))
         painter.setClipPath(path, Qt.ClipOperation.IntersectClip)
     if picture is not None:
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)

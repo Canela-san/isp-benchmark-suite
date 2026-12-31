@@ -18,6 +18,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from ispbench.domain.clock import format_utc, parse_utc
 from ispbench.domain.furniture import FINISHES, SIZES, THINGS, TONES
 
 Point = tuple[float, float]
@@ -27,6 +28,7 @@ Mm = tuple[int, int]
 
 MAX_PARTS = 4000
 MAX_FLOORS = 12
+MAX_STAYS = 60
 MAX_MM = 1_000_000
 MAX_NAME = 60
 MAX_TEXT = 400
@@ -114,11 +116,34 @@ class Room:
 
 
 @dataclass(frozen=True, slots=True)
+class Stay:
+    """Where a device was before it was taken to another place."""
+
+    until: str
+    """The moment it left, in UTC."""
+    at: Mm
+    floor: str
+
+
+@dataclass(frozen=True, slots=True)
 class Device:
     id: str
     kind: str
     at: Mm
     name: str = ""
+    before: tuple[Stay, ...] = ()
+    """The oldest first. What was measured then was measured with it there."""
+    since: str = ""
+    """When it came to the home, in UTC; nothing for one that was always there."""
+
+    def place(self, moment: str, floor: str) -> tuple[Mm, str] | None:
+        """Where it was at a moment, and on which floor; ``floor`` is the one it is on now."""
+        if self.since and moment < self.since:
+            return None
+        for stay in self.before:
+            if moment < stay.until:
+                return stay.at, stay.floor
+        return self.at, floor
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,6 +331,17 @@ def _check(floor: Floor) -> None:
         raise ValueError("a note needs a text")
 
 
+def _moment(value: Any) -> str:
+    return format_utc(parse_utc(str(value)))
+
+
+def _stays(found: Any) -> tuple[Stay, ...]:
+    if len(found) > MAX_STAYS:
+        raise ValueError("a device did not move that many times")
+    stays = (Stay(_moment(s["until"]), _place(s["at"]), str(s.get("floor", ""))) for s in found)
+    return tuple(sorted(stays, key=lambda s: s.until))
+
+
 def _check_sizes(sizes: Iterable[int]) -> None:
     if any(not 1 <= size <= MAX_MM for size in sizes):
         raise ValueError("the floor plan has a size out of place")
@@ -317,7 +353,7 @@ def _check_sizes(sizes: Iterable[int]) -> None:
 def _written(floor: Floor) -> dict[str, Any]:
     def spare(data: dict[str, Any]) -> dict[str, Any]:
         return {k: list(v) if isinstance(v, tuple) else v for k, v in data.items()
-                if v is not None and v is not False and v != ""}  # fmt: skip
+                if v is not None and v is not False and v != "" and v != []}  # fmt: skip
 
     return {
         "id": floor.id,
@@ -339,7 +375,9 @@ def _written(floor: Floor) -> dict[str, Any]:
             for r in floor.rooms
         ],
         "devices": [
-            spare({"id": d.id, "kind": d.kind, "at": d.at, "name": d.name}) for d in floor.devices
+            spare({"id": d.id, "kind": d.kind, "at": d.at, "name": d.name, "since": d.since,
+                   "before": [{"until": s.until, "at": s.at, "floor": s.floor} for s in d.before]})
+            for d in floor.devices
         ],
         "things": [
             spare({"id": t.id, "kind": t.kind, "at": t.at, "size": t.size, "angle": t.angle,
@@ -394,7 +432,8 @@ def _read(data: Mapping[str, Any]) -> Floor:
         ),
         devices=tuple(
             Device(str(d["id"]), d["kind"] if d["kind"] in DEVICES else "socket",
-                   _place(d["at"]), str(d.get("name", "")))
+                   _place(d["at"]), str(d.get("name", "")), _stays(d.get("before", ())),
+                   _moment(d["since"]) if d.get("since") else "")
             for d in data.get("devices", ())
         ),
         things=tuple(
@@ -500,6 +539,7 @@ __all__ = [
     "MAX_MM",
     "MAX_NAME",
     "MAX_PARTS",
+    "MAX_STAYS",
     "MAX_TEXT",
     "MEASURES",
     "OPENINGS",
@@ -521,6 +561,7 @@ __all__ = [
     "Placed",
     "Point",
     "Room",
+    "Stay",
     "Thing",
     "Wall",
     "bounds",

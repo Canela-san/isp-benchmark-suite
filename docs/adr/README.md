@@ -27,3 +27,4 @@ Cada arquivo registra uma decisão importante: o contexto, o que foi decidido, a
 | [0021](0021-planta-estruturada.md) | A planta guarda a estrutura da casa, em milímetros | aceita |
 | [0022](0022-tela-primeiro.md) | A tela vem primeiro, com milhares de medições | aceita |
 | [0023](0023-simulacao-do-wifi.md) | O Wi-Fi da casa pode ser simulado, e a casa corrige a conta | aceita |
+| [0024](0024-o-que-a-planta-nao-mostra.md) | As medições dizem o que a planta não mostra, e escolhem o lugar do roteador | aceita |
