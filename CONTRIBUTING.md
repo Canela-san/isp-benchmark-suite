@@ -61,7 +61,8 @@ Os pacotes do Windows só saem no Windows: o MSIX da Store (`packaging/windows/m
 
 1. Atualize `__version__` em `src/ispbench/__init__.py` (sempre três números) e o `CHANGELOG.md`.
 2. CI verde no `main`.
-3. Crie a tag anotada e envie: `git tag -a v0.2.0 -m "ISP Bench 0.2.0"` e `git push origin v0.2.0`.
-4. O workflow **Pacotes** cria um rascunho de release com o `.deb`, o instalador do Windows e o `SHA256SUMS`. Revise e publique.
-5. Publicar dispara o workflow **Repositório apt**, que assina e publica o repositório no GitHub Pages e confere a instalação em contêineres limpos.
-6. Quando houver o cadastro na Microsoft Store, envie o `.msix` do artefato `store` do workflow da tag ([packaging/windows/STORE.md](packaging/windows/STORE.md)).
+3. Rode o workflow **Pacotes** à mão no `main` (`gh workflow run packages.yml`): só assim, ou numa tag, ele também monta e testa o pacote da Store. Espere passar.
+4. Crie a tag anotada e envie: `git tag -a v0.2.0 -m "ISP Bench 0.2.0"` e `git push origin v0.2.0`.
+5. O workflow **Pacotes** cria um rascunho de release com o `.deb`, o instalador do Windows e o `SHA256SUMS`. Revise e publique.
+6. Publicar dispara o workflow **Repositório apt**, que assina e publica o repositório no GitHub Pages e confere a instalação em contêineres limpos.
+7. Quando houver o cadastro na Microsoft Store, envie o `.msix` do artefato `store` do workflow da tag ([packaging/windows/STORE.md](packaging/windows/STORE.md)).

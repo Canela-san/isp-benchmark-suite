@@ -71,7 +71,7 @@ if (-not (Test-Path (Join-Path $work "relatorio.html"))) { throw "no report" }
 Write-Output "==> database inside the package's private folder"
 $fixtures = Get-ChildItem (Join-Path $PSScriptRoot "..\..\tests\fixtures\legacy") -Filter "Dataset_*.jsonl" | ForEach-Object { $_.FullName }
 $imported = Invoke-Packaged $cli (@("import-legacy") + $fixtures) 180
-if ($imported -notmatch "8 medi") { throw "import failed:`n$imported" }
+if ($imported -notmatch "8 me(di|asurements)") { throw "import failed:`n$imported" }
 $private = Join-Path $env:LOCALAPPDATA "Packages\$($installed.PackageFamilyName)\LocalCache"
 Write-Output "private data: $((Get-ChildItem -Recurse $private -Filter ispbench.db | Select-Object -First 1).FullName)"
 
