@@ -44,6 +44,7 @@ from ispbench.domain.models import (
     Scenario,
     ThroughputTest,
 )
+from ispbench.i18n import tr
 
 LEGACY_TZ = "America/Sao_Paulo"
 """The old tool wrote local times without a zone; the data confirms UTC-3 (chapter 4.8)."""
@@ -128,10 +129,12 @@ def read_file(path: Path) -> LegacyFile:
             try:
                 record = json.loads(text)
             except json.JSONDecodeError as exc:
-                result.errors.append(LineError(number, f"JSON inválido: {exc.msg}"))
+                result.errors.append(
+                    LineError(number, tr("JSON inválido: {msg}").format(msg=exc.msg))
+                )
                 continue
             if not isinstance(record, dict) or "timestamp" not in record:
-                result.errors.append(LineError(number, "registro sem o campo timestamp"))
+                result.errors.append(LineError(number, tr("registro sem o campo timestamp")))
                 continue
             try:
                 parse_timestamp(record["timestamp"])
@@ -144,11 +147,13 @@ def read_file(path: Path) -> LegacyFile:
 
 def parse_timestamp(value: Any) -> datetime:
     if not isinstance(value, str):
-        raise LegacyFormatError(f"timestamp inválido: {value!r}")
+        raise LegacyFormatError(tr("timestamp inválido: {value!r}").format(value=value))
     try:
         naive = datetime.strptime(value, _TIMESTAMP_FORMAT)  # noqa: DTZ007 (zone set below)
     except ValueError:
-        raise LegacyFormatError(f"timestamp fora do formato AAAA-MM-DD_HH-MM-SS: {value!r}") from None
+        raise LegacyFormatError(
+            tr("timestamp fora do formato AAAA-MM-DD_HH-MM-SS: {value!r}").format(value=value)
+        ) from None
     return naive.replace(tzinfo=ZoneInfo(LEGACY_TZ))
 
 
@@ -228,7 +233,9 @@ def scenario_for(source: LegacyFile, scenario_id: str, now: str) -> Scenario:
     return Scenario(
         id=scenario_id,
         title=_title(source.label),
-        description=f"Importado da ferramenta antiga (arquivo {source.path.name}).",
+        description=tr("Importado da ferramenta antiga (arquivo {name}).").format(
+            name=source.path.name
+        ),
         isp_name=isps.most_common(1)[0][0] if isps else None,
         access_tech=access,
         medium=medium,

@@ -16,7 +16,9 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "assets/screens/**"
       - "docs/metodologia.md"
+      - "docs/privacidade.md"
       - "src/ispbench/data/run.v1.schema.json"
       - ".github/workflows/apt.yml"
   workflow_dispatch:

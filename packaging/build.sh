@@ -44,6 +44,9 @@ gui="$app/ispbench-gui"
 [[ -x "$cli" ]] || { cli="$cli.exe"; gui="$gui.exe"; }
 [[ -x "$cli" && -x "$gui" ]] || { echo "executables missing in $app" >&2; exit 1; }
 
+# The checks look for words in Portuguese.
+export LC_ALL=pt_BR.UTF-8
+
 # A throwaway user: config, data and logs of the checks go to a folder removed at the end.
 home="$(mktemp -d)"
 trap 'rm -rf "$home"' EXIT

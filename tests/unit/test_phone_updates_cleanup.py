@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from ispbench import config as config_module
-from ispbench import phone, updates
+from ispbench import doctor, phone, updates
 from ispbench.analysis.cleanup import CANCELLED, REASONS, suspects
 from ispbench.campaigns import notify
 from ispbench.config import NTFY, Config
@@ -102,7 +102,7 @@ def github(tag: object, status: int = 200) -> httpx.MockTransport:
 
 def test_a_newer_version(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(updates, "__version__", "0.9.0")
-    monkeypatch.setattr(updates, "install_kind", lambda: "setup")
+    monkeypatch.setattr(doctor, "install_kind", lambda: "setup")
     asked = Config(updates="yes")
     assert updates.is_due(asked, NOW) and not updates.is_due(Config(), NOW)
     found = updates.look(asked, NOW, github("v0.10.0"))
@@ -117,7 +117,7 @@ def test_a_newer_version(monkeypatch: pytest.MonkeyPatch) -> None:
                 httpx.MockTransport(lambda _: httpx.Response(200, text="<html>"))):  # fmt: skip
         again = updates.look(asked, NOW, odd)
         assert updates.newer(again) == "" and again.updates_at  # it asks again tomorrow
-    monkeypatch.setattr(updates, "install_kind", lambda: "deb")
+    monkeypatch.setattr(doctor, "install_kind", lambda: "deb")
     assert not updates.is_due(asked, NOW)
 
 

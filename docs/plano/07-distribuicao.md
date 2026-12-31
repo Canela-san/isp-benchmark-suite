@@ -35,7 +35,7 @@ Na Fase 1 o `pyside6-deploy` (baseado em Nuitka) foi testado e não funciona com
 | `/usr/share/metainfo/io.github.canela_san.ISPBench.metainfo.xml` | AppStream: descrição, capturas, notas de versão |
 | `/usr/share/icons/hicolor/*/apps/` | ícones |
 | `/usr/share/man/man1/ispbench.1.gz` | manual da linha de comando |
-| completações de bash, zsh e fish | geradas pelo Typer |
+| completações de bash, zsh e fish | escritas pelo próprio programa: `ispbench completion bash` |
 
 **Dependências declaradas:** as bibliotecas de sistema que o PyInstaller deixa de fora de propósito (OpenGL, EGL, xcb, Wayland, `libfontconfig1` e `libxcb-cursor0`, que o Qt 6.5+ exige e que costuma faltar). Recomendadas: `iw` (dados do Wi-Fi) e `mtr-tiny` (rotas). Sugeridas: `iperf3`.
 

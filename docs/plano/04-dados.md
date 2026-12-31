@@ -19,7 +19,7 @@
 | Linux | `~/.local/share/ispbench/ispbench.db` | `~/.config/ispbench/config.toml` | `~/.local/state/ispbench/log/` |
 | Windows (MSIX) | `%LOCALAPPDATA%\Packages\<id do app>\LocalCache\Local\ispbench\` | mesma pasta | mesma pasta |
 
-Os caminhos vêm da biblioteca `platformdirs`. No Windows, **desinstalar um app MSIX apaga essa pasta**. Por isso o app tem "Fazer backup" (exporta tudo para um arquivo `.ispbench`), lembra disso de tempos em tempos e permite escolher outra pasta para o banco.
+Os caminhos vêm da biblioteca `platformdirs`. No Windows, **desinstalar um app MSIX apaga essa pasta**. Por isso o app tem "Fazer backup", que guarda tudo num arquivo `.ispbackup` ([4.10](#410-o-backup-completo-ispbackup)), e pode deixar a cópia da semana também em outra pasta.
 
 ## 4.3 Diagrama
 
@@ -225,6 +225,9 @@ Demais tabelas, no mesmo estilo:
 | `board` | os painéis que a pessoa montou na Análise, como texto (versão 6) |
 | `saved_filter` | filtros com nome, para a Análise, o Histórico e a linha de comando (versão 6) |
 | `milestone` | eventos que a pessoa anotou: data, título, nota, de um cenário ou de todos |
+| `contact` | cada contato com a operadora ou com quem a fiscaliza: data, canal, protocolo, prazo prometido, se resolveu (versão 8) |
+| `session` | cada jogo ou reunião acompanhado: começo, fim, as travadas e os números (versão 8) |
+| `network_check` | o que a verificação do caminho achou: DNS, IPv6, portas (versão 8) |
 | `campaign` | agendamento: cenário, perfil, horários, dias, testes de velocidade por dia, ativo |
 | `campaign_skip` | horários que chegaram e não foram medidos, com o motivo (outra rede, sem rede, outro meio, computador ocupado) |
 | `target` | catálogo de alvos (embutidos e do usuário), com a versão do catálogo |
@@ -232,6 +235,8 @@ Demais tabelas, no mesmo estilo:
 **Sondas compactadas.** Desde a versão 5 do banco, as sondas de cada série ficam num bloco só, compactado, em vez de uma linha por sonda. Ocupam cerca de um décimo do que ocupavam. Uma opção de retenção ("apagar sondas individuais com mais de N meses, mantendo os resumos") fica disponível, desligada por padrão.
 
 **Etiquetas e favoritos.** Desde a versão 6, `run` tem `tags` (lista em JSON) e `starred`, e `scenario` tem `starred`.
+
+**Preço e uso da casa.** Desde a versão 8, `scenario` tem `price_month`, `price_setup`, `contract_months` e `needs_json` (quem mora na casa e o que usa). Só servem para as contas da tela Operadoras.
 
 **Lixeira.** Apagar uma medição preenche `deleted_at`; toda consulta comum deixa de fora o que está na lixeira. Depois de 30 dias, o app apaga de vez ao abrir. Importar um arquivo com uma medição que está na lixeira não a traz de volta.
 

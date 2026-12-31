@@ -8,6 +8,7 @@ What it installs:
 
 - ``/opt/ispbench/``: the app (the whole PyInstaller folder);
 - ``/usr/bin/ispbench`` and ``/usr/bin/ispbench-gui``: small scripts that run the executables;
+- the completion of the commands for bash, zsh and fish;
 - the menu entry, the icon (``hicolor``) and the AppStream page, named after the app id, which is
   also the Wayland app_id of the window (the right icon in the task bar);
 - the key and the source of the APT repository (``/usr/share/keyrings``,
@@ -96,6 +97,13 @@ RECOMMENDS = ("iw", "mtr-tiny", "fonts-dejavu-core")
 SUGGESTS = ("iperf3",)
 
 SUMMARY = "Mede a qualidade da internet e compara conexões"
+SCREENSHOTS = (
+    ("home", "A última medição e o botão para testar agora"),
+    ("map", "O mapa do Wi-Fi da casa"),
+    ("isps", "Cinco notas para cada operadora"),
+    ("analysis", "A internet ao longo do dia"),
+)
+"""For the software centers: pictures of ``assets/screens/``, which the site serves."""
 DESCRIPTION = """\
 Mede a qualidade da internet ao longo do tempo e compara conexões
  O ISP Bench mede latência, jitter, perda de pacotes, quedas e velocidade,
@@ -230,6 +238,14 @@ def metainfo(version: str, date: dt.date) -> str:
             f"    <binary>{EXECUTABLES[1]}</binary>",
             "  </provides>",
             "  <categories><category>Network</category><category>Monitor</category></categories>",
+            "  <screenshots>",
+            *(
+                f"    <screenshot{' type="default"' if number == 0 else ''}>"
+                f"<caption>{escape(caption)}</caption>"
+                f"<image>{REPO_URL}/screens/{name}-light.webp</image></screenshot>"
+                for number, (name, caption) in enumerate(SCREENSHOTS)
+            ),
+            "  </screenshots>",
             '  <content_rating type="oars-1.1"/>',
             f'  <releases><release version="{version.split("+")[0]}" date="{date.isoformat()}"/>'
             "</releases>",
@@ -286,6 +302,24 @@ def _write(path: Path, content: str | bytes, mode: int = 0o644) -> None:
     path.chmod(mode)
 
 
+def completions(app_folder: Path) -> dict[PurePosixPath, bytes]:
+    """What the shells need to complete the commands with Tab, written by the program itself."""
+    places = {
+        "bash": PurePosixPath("/usr/share/bash-completion/completions/ispbench"),
+        "zsh": PurePosixPath("/usr/share/zsh/vendor-completions/_ispbench"),
+        "fish": PurePosixPath("/usr/share/fish/vendor_completions.d/ispbench.fish"),
+    }
+    with tempfile.TemporaryDirectory() as nowhere:  # not the choices of who builds it
+        env = {**os.environ, "ISPBENCH_DATA_DIR": nowhere, "LC_ALL": "pt_BR.UTF-8"}
+        return {
+            path: subprocess.run(
+                [app_folder / "ispbench", "completion", shell],
+                capture_output=True, check=True, env=env, timeout=120,
+            ).stdout
+            for shell, path in places.items()
+        }  # fmt: skip
+
+
 def assemble(app_folder: Path, root: Path, version: str, key: bytes | None) -> None:
     """The package tree in ``root`` (what ``dpkg-deb --build`` packs)."""
     shutil.copytree(app_folder, root / INSTALL_DIR.relative_to("/"), symlinks=True)
@@ -296,6 +330,8 @@ def assemble(app_folder: Path, root: Path, version: str, key: bytes | None) -> N
     manual = (ROOT / "packaging" / "linux" / "ispbench.1").read_bytes()
     for name in EXECUTABLES:
         _write(root / "usr/share/man/man1" / f"{name}.1.gz", gzip.compress(manual, 9, mtime=0))
+    for path, script in completions(app_folder).items():
+        _write(root / path.relative_to("/"), script)
     _write(
         root / "usr/share/icons/hicolor/scalable/apps" / f"{APP_ID}.svg",
         (ROOT / "src/ispbench/gui/resources/icon.svg").read_bytes(),

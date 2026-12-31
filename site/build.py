@@ -38,6 +38,8 @@ WINDOWS_SETUP = f"{RELEASES}/download/ispbench-windows-x64-setup.exe"
 SITE = "https://canela-san.github.io/isp-benchmark-suite/"
 FONT = ROOT / "src" / "ispbench" / "data" / "fonts" / "instrument-sans.woff2"
 SOCIAL_PREVIEW = ROOT / "assets" / "brand" / "social-preview.png"
+SCREENS = ROOT / "assets" / "screens"
+"""Drawn by ``scripts/screens.py``. The software centers of Linux show them from here too."""
 
 
 def _level(day: int, column: int, columns: int) -> float:
@@ -122,6 +124,9 @@ def build(outdir: Path) -> None:
     shutil.copyfile(FONT, outdir / "fonts" / FONT.name)
     shutil.copyfile(ROOT / "assets" / "brand" / "fonts" / "OFL.txt", outdir / "fonts" / "OFL.txt")
     shutil.copyfile(SOCIAL_PREVIEW, outdir / SOCIAL_PREVIEW.name)
+    (outdir / "screens").mkdir(exist_ok=True)
+    for picture in SCREENS.glob("*.webp"):
+        shutil.copyfile(picture, outdir / "screens" / picture.name)
     (outdir / ".nojekyll").write_text("")
 
 

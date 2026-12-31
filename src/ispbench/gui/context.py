@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from ispbench.simnet import SimNetwork
 
 WATCH_MS = 5000
+TIDY_MS = 2500
 MOST_UNDO = 30
 
 
@@ -92,7 +93,7 @@ class AppContext(QObject):
         self._tidying: threading.Thread | None = None
         self._closing = threading.Event()
         if not example:
-            self._tidy()
+            QTimer.singleShot(TIDY_MS, self, self._tidy)  # the first screen comes first
         self._seen = self._data_version()
         self._watch = QTimer(self)
         self._watch.setInterval(WATCH_MS)
@@ -161,6 +162,8 @@ class AppContext(QObject):
                 while untidy(db) and tidy(db, budget_s=0.2) and not self._closing.wait(0.05):
                     pass
 
+        if self._closing.is_set():
+            return
         self._tidying = threading.Thread(target=work, name="ispbench-tidy", daemon=True)
         self._tidying.start()
 

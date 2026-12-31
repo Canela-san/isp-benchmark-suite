@@ -1,48 +1,162 @@
-<h1 align="center">
-  <img src="assets/brand/banner.svg" width="100%" alt="ispbench: meça e compare a qualidade da sua internet.">
-</h1>
-
 <p align="center">
-  <strong>ISP Bench</strong> mede a qualidade da sua internet ao longo do tempo e compara operadoras, planos e meios de conexão.
+  <img src="assets/screens/hero.webp" width="100%" alt="ispbench. Descubra o que a sua internet entrega de verdade, hora por hora e cômodo por cômodo. Embaixo, o mapa do Wi-Fi de uma casa: amarelo perto do roteador, roxo na cozinha.">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Canela-san/isp-benchmark-suite/actions/workflows/ci.yml"><img src="https://github.com/Canela-san/isp-benchmark-suite/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/Canela-san/isp-benchmark-suite/actions/workflows/packages.yml"><img src="https://github.com/Canela-san/isp-benchmark-suite/actions/workflows/packages.yml/badge.svg" alt="Pacotes"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-blue" alt="Licença MIT"></a>
+  O <strong>ISP Bench</strong> é um aplicativo gratuito que mede a sua internet dia e noite,<br>
+  mostra onde o Wi-Fi falha e diz, com números, qual operadora vale a pena.
 </p>
 
-> **Em desenvolvimento.** O aplicativo já mede, sozinho se você quiser, analisa, compara, diagnostica e gera relatórios, em português e inglês. Site: [canela-san.github.io/isp-benchmark-suite](https://canela-san.github.io/isp-benchmark-suite/). O plano completo está em [`docs/plano/`](docs/plano/README.md).
+<p align="center">
+  <a href="#instalar"><img src="assets/brand/button-linux.svg" height="48" alt="Instalar no Linux"></a>&nbsp;
+  <a href="https://github.com/Canela-san/isp-benchmark-suite/releases/latest/download/ispbench-windows-x64-setup.exe"><img src="assets/brand/button-windows.svg" height="48" alt="Baixar para Windows"></a>&nbsp;
+  <a href="https://canela-san.github.io/isp-benchmark-suite/"><img src="assets/brand/button-site.svg" height="48" alt="Conhecer o site"></a>
+</p>
 
-## O que ele faz
+<p align="center">
+  <a href="https://github.com/Canela-san/isp-benchmark-suite/releases/latest"><img src="https://img.shields.io/github/v/release/Canela-san/isp-benchmark-suite?label=vers%C3%A3o&labelColor=18223A&color=FFC21A" alt="Última versão"></a>
+  <a href="https://github.com/Canela-san/isp-benchmark-suite/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Canela-san/isp-benchmark-suite/ci.yml?branch=main&label=testes&labelColor=18223A" alt="Testes"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-FFC21A?labelColor=18223A" alt="Licença MIT"></a>
+</p>
 
-- **Cenários com título e descrição.** "Claro · Casa" é um cenário; cada medição pertence a um, diz em que cômodo foi feita e pode ter notas próprias. Assim dá para comparar operadoras (Claro × Vivo), planos e cômodos.
-- **Planta da casa de verdade:** desenhe com as medidas da trena, ao milímetro, com zoom, portas, janelas, móveis, andares e, se quiser, a planta do imóvel ao fundo. Dá para rabiscar e acertar depois.
-- **Mapa que ajuda a decidir:** meça em cada lugar e veja onde dá para chamada, 4K e jogo, qual é o pior canto e por quê, o que mudou depois de mexer no roteador e uma estimativa de como ficaria com ele em outro lugar.
-- **Canais e mesh:** quais canais estão cheios em volta, se vale trocar o seu e quanto a conexão para ao passar de um aparelho para outro.
-- **Cabo e cada Wi-Fi no mesmo cenário,** descobertos sozinhos e com os números separados. Com o cabo e o Wi-Fi ligados ao mesmo tempo, o app mede por um, depois pelo outro, e mostra quanto se perde.
-- **Medição honesta:** latência com a rede parada e durante o download, rajadas de perda, quedas, DNS e velocidade, separando o trecho até o roteador, até a operadora e até a internet. Falha fica registrada como falha, nunca como zero.
-- **Veredictos por uso:** navegação, vídeo em 4K, chamadas, jogos e trabalho remoto, de ótimo a ruim, dizendo o que pesou.
-- **Está lento agora?** Um teste de um minuto diz se o problema é o Wi-Fi, o cabo, a operadora, o DNS ou outro programa usando a internet, e o que fazer.
-- **Em que condições foi medido:** cada medição guarda o computador, a placa de rede, o roteador e o estado do Wi-Fi. Dá para filtrar e comparar por eles, e o app avisa quando a conexão de um cenário mudou.
-- **Histórico que se arruma:** etiquetas, favoritos e colunas à escolha; apagar com desfazer e lixeira, desconsiderar uma medição ruim ou passá-la para outro cenário.
-- **Campanhas:** o computador mede sozinho em horários marcados, por uma semana ou um mês, mesmo com o app fechado, e um mapa mostra o que foi medido e o que falta.
-- **Vigia de quedas:** opcional, olha a internet a cada segundo com o app fechado e anota cada queda, quanto durou e se foi a operadora ou a rede de casa. É o que responde "quanto tempo a internet ficou no ar este mês?".
-- **Microcortes e serviços:** acha os cortes de um décimo de segundo que travam chamadas e jogos, e mostra se o YouTube, o WhatsApp e o que você mais usa atendem de perto ou de longe.
-- **Eventos:** anote "Troquei o roteador" e veja nos gráficos, e em números, como a internet era antes e como ficou depois.
-- **Rede local:** mede o Wi-Fi contra outro computador da casa, sem a operadora no meio, e compara Wi-Fi 5, Wi-Fi 6E e cabo em rodadas alternadas.
-- **DNS lento, sem precisar saber o que é DNS:** cada medição confere se ele atrasa a abertura dos sites. Quando atrasa, o app avisa, compara com os públicos e ensina a trocar.
-- **Ferramentas:** qual DNS é mais rápido na sua conexão, se um site está no ar, o caminho até um servidor e o ping ao vivo.
-- **Análise sem misturar as coisas:** uma aba para uma conexão sozinha, outra para comparar operadoras, outra para cabo e Wi-Fi e outra para os cômodos. Latência, download e upload ao longo do dia, com até seis linhas no mesmo gráfico, e dezesseis tipos de gráfico para ajustar, filtrar e guardar. A conclusão sai em palavras, com margem de erro, e só quando há dados para isso.
-- **Estabilidade em uma nota:** de 0 a 100, a partir de perda, jitter, picos, microcortes e constância. Serve para comparar cômodos, meios e operadoras.
-- **O cabo que cai para 100 Mbps:** o app percebe quando a porta deixa de ser gigabit, diz desde quando e o que fazer.
-- **Leve para onde quiser:** PDF, imagem, planilha ou uma página que abre em qualquer navegador.
-- **Relatório HTML** para guardar ou anexar numa reclamação, com indicadores no estilo da Anatel. Como cada número é calculado está na [metodologia](docs/metodologia.md).
-- **[Privacidade](docs/privacidade.md):** os dados ficam no seu computador. IP público e coordenadas não são guardados; o nome da rede Wi-Fi nunca é exportado. Sem telemetria.
+<br>
+
+## Veja a sua casa como o Wi-Fi vê
+
+Desenhe a planta com as medidas da trena, ao milímetro, e mobilie com mais de 70 peças. Depois leve o notebook a cada canto e clique onde parou: em 20 segundos aquele pedaço da casa ganha cor. Amarelo é sinal forte. Roxo é onde a chamada trava.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screens/model-dark.webp">
+  <img src="assets/screens/model-light.webp" width="100%" alt="A casa de exemplo em 3D, mobiliada, com o chão pintado pela força do Wi-Fi em cada cômodo">
+</picture>
+
+<br>
+
+## Descubra o melhor lugar para o roteador
+
+O app aprende com o que você mediu quanto cada parede segura do sinal, inclusive a que tem ferragem escondida, e aponta onde o roteador alcançaria mais da casa. Tudo antes de arrastar um móvel, e com a margem de erro escrita ao lado.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screens/sim-dark.webp">
+  <img src="assets/screens/sim-light.webp" width="100%" alt="Simulação do Wi-Fi na planta, com o melhor lugar para o roteador marcado no escritório: de 70% para 96% da casa com sinal bom">
+</picture>
+
+<br>
+
+## Escolha a operadora pelos números
+
+Cinco notas, de 0 a 10: o que ela entrega, se é igual a qualquer hora, se responde rápido, se cai e se serve para chamadas e jogos. Quer saber da operadora de um amigo? O app prepara um arquivo para medir na casa dele e traz o resultado de volta. E só aponta um vencedor quando há dias suficientes para ter certeza.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screens/isps-dark.webp">
+  <img src="assets/screens/isps-light.webp" width="100%" alt="Placar de duas operadoras, com notas de 0 a 10 em entrega, constância, resposta, quedas, chamadas e jogos">
+</picture>
+
+<br>
+
+## O dia inteiro, hora por hora
+
+A internet que voa às 10h pode engasgar às 21h. Ponha até seis linhas no mesmo gráfico (operadoras, cabo e Wi-Fi, cômodos), filtre o que quiser e guarde a sua análise. São dezesseis tipos de gráfico, e a conclusão vem escrita em português claro.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screens/analysis-dark.webp">
+  <img src="assets/screens/analysis-light.webp" width="100%" alt="Latência, download e upload de duas operadoras ao longo do dia: uma piora às 21h, a outra fica igual">
+</picture>
+
+<br>
+
+## Quando algo dá errado, ele explica
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screens/now-dark.webp">
+  <img src="assets/screens/now-light.webp" width="100%" alt="Diagnóstico: a conexão engasga quando alguém baixa algo, com o que fazer">
+</picture>
+
+**Está lento agora?**<br>
+Um minuto de teste diz se o problema é o Wi-Fi, o cabo, a operadora, o DNS ou outro programa, e o que tentar primeiro.
+
+</td>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screens/game-dark.webp">
+  <img src="assets/screens/game-light.webp" width="100%" alt="Lista das travadas de um jogo, cada uma com a hora e o motivo">
+</picture>
+
+**Vou jogar, ou entrar numa reunião**<br>
+O app acompanha de leve e, no fim, conta o motivo de cada travada: sinal fraco, roteador, operadora ou servidor.
+
+</td>
+</tr>
+</table>
+
+## E ainda
+
+<table>
+<tr>
+<td width="33%" valign="top">
+<img src="assets/brand/tile-campanhas.svg" width="40" alt=""><br>
+<strong>Mede sozinho</strong><br>
+Campanhas de uma semana ou um mês, em horários marcados, mesmo com o app fechado.
+</td>
+<td width="33%" valign="top">
+<img src="assets/brand/tile-quedas.svg" width="40" alt=""><br>
+<strong>Vigia as quedas</strong><br>
+Um sinal por segundo anota cada queda, quanto durou e se foi a operadora ou a sua casa.
+</td>
+<td width="33%" valign="top">
+<img src="assets/brand/tile-microcortes.svg" width="40" alt=""><br>
+<strong>Acha os microcortes</strong><br>
+Os cortes de um décimo de segundo que ninguém vê, e que travam a chamada.
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+<img src="assets/brand/tile-cabo.svg" width="40" alt=""><br>
+<strong>Cuida do cabo</strong><br>
+Avisa quando a porta cai de gigabit para 100 Mbps, e o que fazer.
+</td>
+<td width="33%" valign="top">
+<img src="assets/brand/tile-rede-local.svg" width="40" alt=""><br>
+<strong>Testa a sua rede</strong><br>
+Mede o Wi-Fi contra outro computador da casa, sem a operadora no meio.
+</td>
+<td width="33%" valign="top">
+<img src="assets/brand/tile-dns.svg" width="40" alt=""><br>
+<strong>Compara o DNS</strong><br>
+Diz qual responde mais rápido aí e ensina a trocar.
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+<img src="assets/brand/tile-relatorio.svg" width="40" alt=""><br>
+<strong>Escreve a reclamação</strong><br>
+Texto pronto e relatório com os indicadores no estilo da Anatel.
+</td>
+<td width="33%" valign="top">
+<img src="assets/brand/tile-backup.svg" width="40" alt=""><br>
+<strong>Guarda tudo</strong><br>
+Medições, planta e configurações num arquivo pequeno, que volta com um clique.
+</td>
+<td width="33%" valign="top">
+<img src="assets/brand/tile-privacidade.svg" width="40" alt=""><br>
+<strong>Fica com você</strong><br>
+As medições ficam no seu computador. Sem conta, sem anúncio, sem rastreio.
+</td>
+</tr>
+</table>
+
+<br>
 
 ## Instalar
 
-**Linux (Debian 12 e 13, Ubuntu 22.04, 24.04 e 26.04, Pop!_OS, Mint).** A partir da primeira versão publicada, num terminal:
+### Linux
+
+Debian 12 e 13, Ubuntu 22.04, 24.04 e 26.04, Pop!_OS e Linux Mint. Cole num terminal:
 
 ```bash
 sudo wget -qO /usr/share/keyrings/ispbench.gpg https://canela-san.github.io/isp-benchmark-suite/ispbench.gpg
@@ -51,11 +165,34 @@ sudo apt update
 sudo apt install ispbench
 ```
 
-Depois o ISP Bench aparece no menu de aplicativos, e as versões novas chegam pelo atualizador do sistema.
+Pronto: o ISP Bench aparece no menu de aplicativos, e as versões novas chegam junto com as atualizações do sistema.
 
-**Windows 10 e 11:** baixe o instalador [`ispbench-windows-x64-setup.exe`](https://github.com/Canela-san/isp-benchmark-suite/releases/latest/download/ispbench-windows-x64-setup.exe) e abra. Ele instala só para o seu usuário, sem pedir administrador. O instalador ainda não tem assinatura digital, então o Windows pode avisar que protegeu o computador: clique em **Mais informações** e depois em **Executar assim mesmo**. Para atualizar, baixe e abra a versão nova. A versão da Microsoft Store vem depois.
+### Windows 10 e 11
 
-## Usar pela linha de comando
+Baixe o [instalador](https://github.com/Canela-san/isp-benchmark-suite/releases/latest/download/ispbench-windows-x64-setup.exe) e abra. Ele instala só para o seu usuário, sem pedir administrador.
+
+> O instalador ainda não tem assinatura digital, então o Windows pode avisar que protegeu o computador. Clique em **Mais informações** e depois em **Executar assim mesmo**. Para atualizar, baixe e abra a versão nova.
+
+### Primeiros passos
+
+1. Abra o app e siga o assistente. Ele pergunta a operadora, o plano e onde você está.
+2. Clique em **Testar agora**.
+3. Gostou? Em **Campanhas**, peça para ele medir a semana inteira.
+
+Quer olhar antes de medir? Em **Configurações**, abra os **dados de exemplo**: são os das imagens desta página. E a tecla <kbd>F1</kbd> responde às dúvidas de cada tela.
+
+## Dá para confiar nos números?
+
+O app separa o caminho em três trechos: até o roteador, até a operadora e até a internet. Assim, um Wi-Fi ruim não vira culpa da operadora. Teste que falha fica registrado como falha, nunca como zero, e nenhuma comparação sai sem dias medidos dos dois lados. Cada conta está explicada na [metodologia](docs/metodologia.md).
+
+E os seus dados ficam com você: o IP público não é guardado e o nome da rede Wi-Fi nunca é exportado. Veja a [política de privacidade](docs/privacidade.md).
+
+## Para quem gosta de terminal
+
+Tudo o que o app faz também funciona por comandos, com <kbd>Tab</kbd> para completar no bash, no zsh e no fish.
+
+<details>
+<summary><strong>Ver os comandos</strong></summary>
 
 ```bash
 ispbench doctor                                    # verifica se este computador está pronto para medir
@@ -86,9 +223,12 @@ ispbench tool channels                             # vale trocar o canal do Wi-F
 ispbench import-legacy Dataset_*.jsonl             # importa as medições do net_analyzer.sh
 ```
 
-`ispbench run --simulate --db teste.db` mede uma rede simulada, sem internet, para experimentar.
+`ispbench run --simulate --db teste.db` mede uma rede simulada, sem internet, para experimentar. Cada comando explica as opções com `--help`.
 
-## Desenvolver
+</details>
+
+<details>
+<summary><strong>Desenvolver</strong></summary>
 
 Precisa só do [uv](https://docs.astral.sh/uv/); ele baixa o Python 3.15 sozinho.
 
@@ -101,19 +241,22 @@ uv run ispbench-gui
 
 `scripts/check.sh` roda as mesmas verificações da CI. Convenções e como gerar os pacotes estão em [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Onde está cada coisa
-
 | Pasta | O quê |
 |---|---|
 | `src/ispbench/` | o aplicativo: domínio, banco, sondas, medição, análise, relatórios, linha de comando e interface |
 | `tests/` | testes; os dados de exemplo em `tests/fixtures/` são anonimizados |
-| `packaging/` | PyInstaller, `.deb`, repositório APT e MSIX da Microsoft Store |
+| `packaging/` | PyInstaller, `.deb`, repositório APT e instalador do Windows |
 | `site/` | o site do projeto, gerado com `uv run --group site python site/build.py SAIDA` |
-| `assets/brand/` | logo, banner, imagem de prévia e a fonte; `uv run --group brand python packaging/brand.py` redesenha tudo |
-| `docs/metodologia.md`, `docs/privacidade.md` | como o app mede e o que ele guarda, as mesmas páginas do site |
-| `docs/plano/` | avaliação do projeto antigo e plano completo da reestruturação |
-| `docs/adr/` | decisões de arquitetura, uma por arquivo |
-| `legacy/` | a ferramenta antiga em Bash, até a 1.0 (também na tag [`legacy-bash`](https://github.com/Canela-san/isp-benchmark-suite/tree/legacy-bash)) |
+| `assets/` | a marca, desenhada por `packaging/brand.py`, e as imagens das telas, por `scripts/screens.py` |
+| `docs/` | a metodologia, a privacidade, o [plano completo](docs/plano/README.md) e as decisões de arquitetura |
+
+A ferramenta que deu origem ao projeto, em Bash, está guardada na tag [`legacy-bash`](https://github.com/Canela-san/isp-benchmark-suite/tree/legacy-bash).
+
+</details>
+
+## Participe
+
+Achou um defeito ou teve uma ideia? [Abra uma issue](https://github.com/Canela-san/isp-benchmark-suite/issues). O app fala português e inglês, e ajuda com outros idiomas é bem-vinda.
 
 ## Licença
 

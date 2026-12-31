@@ -106,7 +106,7 @@ Remendar o Bash não leva aonde você quer chegar. Ele não roda no Windows, o p
 
 | Leva para o projeto novo | Fica no histórico |
 |---|---|
-| Critérios de escolha dos alvos e o texto de metodologia do README | `net_analyzer.sh` e `analise_redes.py` (vão para `legacy/` e depois saem) |
+| Critérios de escolha dos alvos e o texto de metodologia do README | `net_analyzer.sh` e `analise_redes.py` (guardados na tag `legacy-bash`) |
 | Detecção de link físico, agora também para Wi-Fi | MasterLogs em Markdown (relatórios passam a ser gerados sob demanda) |
 | As medições antigas, importadas para o formato novo e sem dados pessoais | Os arquivos `.jsonl` (depois de importados) |
 | Ideia de medir em horários distribuídos (o crontab do README) | Instalação de dependências com `sudo` dentro do script |

@@ -6,7 +6,7 @@ from collections.abc import Sequence
 
 from ispbench.explore import data
 from ispbench.explore.board import View
-from ispbench.gui.plots.base import Look, Plot, Spot, moves, set_motion
+from ispbench.gui.plots.base import Look, Plot, Spot
 from ispbench.gui.plots.cloud import CloudPlot
 from ispbench.gui.plots.curves import CurvesPlot
 from ispbench.gui.plots.heat import HeatPlot
@@ -47,4 +47,4 @@ def plot_for(
     return KINDS[type(found)](tokens, found, view, colors, scale)
 
 
-__all__ = ["CurvesPlot", "Look", "Plot", "Spot", "moves", "plot_for", "set_motion"]
+__all__ = ["CurvesPlot", "Look", "Plot", "Spot", "plot_for"]

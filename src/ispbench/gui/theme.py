@@ -614,6 +614,12 @@ def stylesheet(t: Tokens) -> str:
     QLineEdit[strong="true"] {{ font-size: 19px; font-weight: 700; }}
     QLineEdit[wrong="true"], QLineEdit[wrong="true"]:focus {{ border: 2px solid {t.error};
         padding: 6px 9px; }}
+    QToolButton[role="fold"] {{
+        background: transparent; border: 2px solid transparent; border-radius: 9px;
+        padding: 7px 6px; font-weight: 500; color: {t.text}; text-align: left;
+    }}
+    QToolButton[role="fold"]:hover {{ background: {t.surface_alt}; }}
+    QToolButton[role="fold"]:focus {{ border-color: {t.text}; }}
     QToolButton[role="help"] {{
         background: transparent;
         border: none;

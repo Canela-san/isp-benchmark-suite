@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import html
 import math
-import os
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -38,6 +37,7 @@ from ispbench import textfmt
 from ispbench.explore.board import View
 from ispbench.explore.data import Data
 from ispbench.gui import screen_first
+from ispbench.gui.motion import moves
 from ispbench.gui.theme import Tokens
 from ispbench.i18n import tr
 
@@ -48,18 +48,6 @@ Align = Qt.AlignmentFlag
 LEFT = Align.AlignLeft | Align.AlignVCenter
 RIGHT = Align.AlignRight | Align.AlignVCenter
 CENTER = Align.AlignCenter
-
-
-def moves() -> bool:
-    """Whether to animate: the person, or whoever runs the tests, may not want it."""
-    return os.environ.get("ISPBENCH_MOTION", "1") != "0" and _wanted[0]
-
-
-_wanted = [True]
-
-
-def set_motion(on: bool) -> None:
-    _wanted[0] = on
 
 
 def nice_ticks(low: float, high: float, most: int = 5) -> list[float]:
@@ -421,6 +409,5 @@ __all__ = [
     "log_ticks",
     "moves",
     "nice_ticks",
-    "set_motion",
     "tick_text",
 ]

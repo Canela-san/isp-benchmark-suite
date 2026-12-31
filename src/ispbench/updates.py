@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta
-
-import httpx
+from typing import TYPE_CHECKING
 
 from ispbench import __version__
 from ispbench.config import Config
-from ispbench.doctor import install_kind
 from ispbench.domain.clock import format_utc, parse_utc
+
+if TYPE_CHECKING:
+    import httpx
 
 LATEST = "https://api.github.com/repos/Canela-san/isp-benchmark-suite/releases/latest"
 PAGE = "https://github.com/Canela-san/isp-benchmark-suite/releases/latest"
@@ -26,6 +27,8 @@ def number(version: str) -> tuple[int, ...]:
 
 
 def brought_by_the_system() -> bool:
+    from ispbench.doctor import install_kind
+
     return install_kind() in BY_THE_SYSTEM
 
 
@@ -40,6 +43,8 @@ def is_due(config: Config, now: datetime) -> bool:
 
 def look(config: Config, now: datetime, transport: httpx.BaseTransport | None = None) -> Config:
     """The choices with what was found in them. Without an answer, it asks again tomorrow."""
+    import httpx  # a tenth of a second, that opening the app does not need to pay
+
     found = config.updates_found
     try:
         with httpx.Client(timeout=10, transport=transport) as client:

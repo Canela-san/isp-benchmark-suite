@@ -3,11 +3,24 @@ blended: the screens themselves are drawn once, so it is smooth on a slow comput
 
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import QEasingCurve, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QPainter, QPaintEvent, QPixmap
 from PySide6.QtWidgets import QStackedWidget, QWidget
 
-from ispbench.gui.plots import moves
+
+def moves() -> bool:
+    """Whether to animate: the person, or whoever runs the tests, may not want it."""
+    return os.environ.get("ISPBENCH_MOTION", "1") != "0" and _wanted[0]
+
+
+_wanted = [True]
+
+
+def set_motion(on: bool) -> None:
+    _wanted[0] = on
+
 
 FADE_MS = 140
 
@@ -65,4 +78,4 @@ def show(stack: QStackedWidget, widget: QWidget) -> None:
         QTimer.singleShot(0, veil, veil.start)  # once the new screen has its size
 
 
-__all__ = ["FADE_MS", "show"]
+__all__ = ["FADE_MS", "moves", "set_motion", "show"]

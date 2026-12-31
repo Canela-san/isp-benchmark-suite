@@ -93,7 +93,6 @@ default-groups = ["dev"]
 line-length = 100
 target-version = "py315"
 src = ["src", "tests", "packaging"]
-extend-exclude = ["legacy"]
 
 [tool.ruff.lint]
 select = [
@@ -163,7 +162,7 @@ exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "if __name__ =
 [tool.typos.files]
 # Prose is in Portuguese (docs, README); the spell checker only reads code.
 # Templates (*.j2) are Portuguese prose too, and so are the installer's messages (*.iss).
-extend-exclude = ["legacy/", "*.md", "*.svg", "*.j2", "*.1", "*.iss", "uv.lock", "src/ispbench/data/less_visited.txt", "tests/fixtures/", "assets/brand/fonts/"]
+extend-exclude = ["*.md", "*.svg", "*.j2", "*.1", "*.iss", "uv.lock", "src/ispbench/data/less_visited.txt", "tests/fixtures/", "assets/brand/fonts/"]
 
 [tool.typos.default]
 locale = "en-us"

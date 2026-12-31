@@ -284,7 +284,7 @@ class PlanCanvas(QWidget):
 
     @staticmethod
     def _moves() -> bool:
-        from ispbench.gui.plots.base import moves
+        from ispbench.gui.motion import moves
 
         return moves()
 

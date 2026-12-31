@@ -7,8 +7,9 @@ import threading
 from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
-from functools import partial
+from functools import cached_property, partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import (
@@ -22,6 +23,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QBoxLayout,
     QButtonGroup,
     QFrame,
     QHBoxLayout,
@@ -33,39 +35,39 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from ispbench import __version__, textfmt, updates
 from ispbench.analysis.compare import lowered
-from ispbench.analysis.sitting import Kind
 from ispbench.config import Config
 from ispbench.domain import Profile
 from ispbench.domain.models import Arranged
 from ispbench.environment import connection_of
-from ispbench.explore import metrics
-from ispbench.explore.panels import READY
 from ispbench.gui import dialogs, icons, motion, news
 from ispbench.gui.context import AppContext
-from ispbench.gui.events import note as note_event
-from ispbench.gui.finder import Finder, Place
-from ispbench.gui.pages.analysis import AnalysisPage
-from ispbench.gui.pages.campaigns import CampaignsPage
-from ispbench.gui.pages.history import HistoryPage
 from ispbench.gui.pages.home import HomePage
-from ispbench.gui.pages.home_map import MapPage
-from ispbench.gui.pages.isps import IspsPage
-from ispbench.gui.pages.lan import LanPage
 from ispbench.gui.pages.measuring import MeasuringPage
-from ispbench.gui.pages.outages import OutagesPage
-from ispbench.gui.pages.run import RunPage
-from ispbench.gui.pages.scenarios import ScenariosPage, edit_scenario
-from ispbench.gui.pages.settings import SECTIONS, THEMES, SettingsPage
-from ispbench.gui.pages.sitting import SittingPage
-from ispbench.gui.pages.tools import ToolsPage
-from ispbench.gui.pages.wizard import Wizard
 from ispbench.gui.toast import Toast
-from ispbench.gui.widgets import NameCombo, button, label, row
+from ispbench.gui.widgets import NameCombo, announce, button, label, row
 from ispbench.i18n import N_, tr
 from ispbench.measured import measured
+
+if TYPE_CHECKING:  # each of them is only read from the disk when it is first shown
+    from ispbench.gui.finder import Finder, Place
+    from ispbench.gui.help import HelpDialog
+    from ispbench.gui.pages.analysis import AnalysisPage
+    from ispbench.gui.pages.campaigns import CampaignsPage
+    from ispbench.gui.pages.history import HistoryPage
+    from ispbench.gui.pages.home_map import MapPage
+    from ispbench.gui.pages.isps import IspsPage
+    from ispbench.gui.pages.lan import LanPage
+    from ispbench.gui.pages.outages import OutagesPage
+    from ispbench.gui.pages.run import RunPage
+    from ispbench.gui.pages.scenarios import ScenariosPage
+    from ispbench.gui.pages.settings import SettingsPage
+    from ispbench.gui.pages.sitting import SittingPage
+    from ispbench.gui.pages.tools import ToolsPage
+    from ispbench.gui.pages.wizard import Wizard
 
 NAV = (
     ("home", "house", N_("Início")),
@@ -79,6 +81,7 @@ NAV = (
     ("lan", "router", N_("Rede local")),
     ("tools", "wrench", N_("Ferramentas")),
 )
+SCREENS = (*(key for key, _, _ in NAV), "sitting", "settings", "measuring", "run")
 SIDE_WIDTH, NARROW_WIDTH = 248, 68
 LEAST_WIDTH = 980
 """Of the window with the whole menu; narrower than this, it is only pictures."""
@@ -96,6 +99,7 @@ class MainWindow(QMainWindow):
     app opens again. ``example`` or ``mine``: with the made-up data, or back with the person's
     own."""
     _looked = Signal(object)
+    tray_changed = Signal()
     left = Signal()
     """The window closed for good, and not only to the icon near the clock."""
     measurement_over = Signal()
@@ -118,10 +122,13 @@ class MainWindow(QMainWindow):
         self.stays: Callable[[], bool] = lambda: False
         """Whether closing the window leaves the app near the clock."""
         self._leaving = False
+        self._help: HelpDialog | None = None
+        self.made: dict[str, QWidget] = {}
+        """The screens somebody asked for already: opening the app only pays for the first one."""
         self.measuring = MeasuringPage(ctx)
         self.measuring.done.connect(self._measured)
         self.measuring.failed.connect(self._measure_failed)
-        ctx.measuring = lambda: self.measuring.running or self.lan.running or self.map.running
+        ctx.measuring = lambda: any(self._running(key) for key in ("measuring", "lan", "map"))
         self.toast = Toast(self)
         ctx.said.connect(self.toast.say)
         self.ready: tuple[str, str] | None = None
@@ -164,6 +171,7 @@ class MainWindow(QMainWindow):
         find.setCursor(Qt.CursorShape.PointingHandCursor)
         find.clicked.connect(self.open_finder)
         for keys, act in ((QKeySequence("Ctrl+K"), self.open_finder),
+                          (QKeySequence("F1"), self.open_help),
                           (QKeySequence("F11"), self.toggle_full),
                           (QKeySequence("Ctrl+B"), self.toggle_menu),
                           (QKeySequence(QKeySequence.StandardKey.Undo), self.undo)):  # fmt: skip
@@ -197,79 +205,21 @@ class MainWindow(QMainWindow):
         self.home.compare_dns.connect(self._compare_dns)
         self.home.discarded.connect(self._run_discarded)
         self.home.open_map.connect(lambda: self.show_screen("map"))
-        self.map = MapPage(self.ctx)
-        self.map.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
-        self.map.create_scenario.connect(self._create_scenario)
-        self.map.over.connect(self.measurement_over.emit)
-        self.map.spread.connect(lambda _: self._make_room())
-        self.campaigns = CampaignsPage(self.ctx)
-        self.campaigns.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
-        self.campaigns.create_scenario.connect(self._create_scenario)
-        self.campaigns.open_rules.connect(self._show_rules)
-        self.outages = OutagesPage(self.ctx)
         self.home.open_outages.connect(lambda: self.show_screen("outages"))
-        self.scenarios = ScenariosPage(self.ctx)
-        self.history = HistoryPage(self.ctx)
-        self.history.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
-        self.history.compare_event.connect(self._compare_event)
-        self.compare = AnalysisPage(self.ctx)
-        self.compare.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
-        self.compare.show_runs.connect(self._show_runs)
-        self.compare.see_example.connect(lambda: self.rebuild_requested.emit("example"))
-        self.isps = IspsPage(self.ctx)
-        self.isps.compare_requested.connect(self._compare_pair)
-        self.isps.measure_requested.connect(self.start_measurement)
-        self.isps.open_campaigns.connect(lambda: self.show_screen("campaigns"))
-        self.isps.create_scenario.connect(self._create_scenario)
-        self.isps.known.connect(self.home.show_known)
         self.home.open_isps.connect(self._open_isps)
+        self.home.follow.connect(self.follow)
+        self.home.go.connect(self._go)
+        self.home.compare_sides.connect(self._compare_pair)
+        self.home.compare_rooms.connect(self._compare_rooms)
         self._think = QTimer(self, singleShot=True, interval=THINK_MS)
         self._think.timeout.connect(self._think_ahead)
         self.ctx.closing.connect(self._think.stop)
         self._think.start()
-        self.sitting = SittingPage(self.ctx)
-        self.sitting.over.connect(self.measurement_over.emit)
-        self.sitting.over.connect(lambda: self._show_live(""))
-        self.home.follow.connect(self.follow)
-        self.home.go.connect(self._go)
         self._looked.connect(self._updates_known)
-        self.lan = LanPage(self.ctx)
-        self.lan.compare_requested.connect(self._compare_pair)
-        self.lan.over.connect(self.measurement_over.emit)
-        self.tools = ToolsPage(self.ctx)
-        self.settings = SettingsPage(self.ctx)
-        self.settings.language_changed.connect(lambda: self.rebuild_requested.emit("language"))
-        self.settings.theme_changed.connect(lambda: self.rebuild_requested.emit("theme"))
-        self.settings.size_changed.connect(lambda: self.rebuild_requested.emit("size"))
-        self.settings.see_example.connect(lambda: self.rebuild_requested.emit("example"))
-        self.run_page = RunPage(self.ctx)
-        self.run_page.test_again.connect(self._test_again)
-        self.run_page.back.connect(self._back_from_run)
-        self.run_page.compare_dns.connect(self._compare_dns)
-        self.run_page.compare_sides.connect(self._compare_pair)
-        self.home.compare_sides.connect(self._compare_pair)
-        self.home.compare_rooms.connect(self._compare_rooms)
-        self.run_page.deleted.connect(self._run_discarded)
-        self.screens: dict[str, QWidget] = {
-            "home": self.home,
-            "map": self.map,
-            "campaigns": self.campaigns,
-            "outages": self.outages,
-            "scenarios": self.scenarios,
-            "history": self.history,
-            "compare": self.compare,
-            "isps": self.isps,
-            "lan": self.lan,
-            "tools": self.tools,
-            "sitting": self.sitting,
-            "settings": self.settings,
-            "measuring": self.measuring,
-            "run": self.run_page,
-        }
-        for widget in self.screens.values():
-            self.pages.addWidget(widget)
-        # Each one is filled when first shown: opening the app only pays for the home screen.
-        self._dirty = {key for key in self.screens if key not in ("home", "measuring", "run")}
+        self._add("home", self.home)
+        self._add("measuring", self.measuring)
+        # And each one is filled when first shown, or when the data changed since then.
+        self._dirty = {key for key in SCREENS if key not in ("home", "measuring", "run")}
         self._run_origin = "home"
 
         self.nav = QButtonGroup(self)
@@ -297,7 +247,20 @@ class MainWindow(QMainWindow):
         self.fold_menu.setIconSize(icons.size(18))
         self.fold_menu.setCursor(Qt.CursorShape.PointingHandCursor)
         self.fold_menu.clicked.connect(self.toggle_menu)
-        side.addLayout(row(version, None, self.fold_menu))
+        self.help_button = QToolButton()
+        self.help_button.setProperty("role", "onDark")
+        self.help_button.setIcon(icons.icon("circle-question-mark", t.sidebar_text, 18))
+        self.help_button.setIconSize(icons.size(18))
+        self.help_button.setAccessibleName(tr("Ajuda"))
+        self.help_button.setToolTip(tr("Ajuda (F1)"))
+        self.help_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.help_button.clicked.connect(self.open_help)
+        self._foot = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self._foot.setSpacing(6)
+        self._foot.addWidget(self.help_button)
+        self._foot.addWidget(version, 1)
+        self._foot.addWidget(self.fold_menu)
+        side.addLayout(self._foot)
         self._name_fold()
         self._words_of_side: tuple[QWidget, ...] = (brand, find, switch_name, self.switch, version)
         self.narrow = False
@@ -312,10 +275,146 @@ class MainWindow(QMainWindow):
         self.show_screen("home")
         return shell
 
+    # --- the screens, each one made when somebody first asks for it -----------------------------
+
+    def _add[W: QWidget](self, key: str, page: W) -> W:
+        self.made[key] = page
+        self.pages.addWidget(page)
+        return page
+
+    def _screen(self, key: str) -> QWidget:
+        page: QWidget = getattr(self, "run_page" if key == "run" else key)
+        return page
+
+    @property
+    def screens(self) -> dict[str, QWidget]:
+        """All of them, even the ones not made yet."""
+        return {key: self._screen(key) for key in SCREENS}
+
+    def _running(self, key: str) -> bool:
+        return bool(getattr(self.made.get(key), "running", False))
+
+    def _current(self) -> str:
+        current = self.pages.currentWidget()
+        return next((key for key, page in self.made.items() if page is current), "home")
+
+    @cached_property
+    def map(self) -> MapPage:
+        from ispbench.gui.pages.home_map import MapPage
+
+        page = self._add("map", MapPage(self.ctx))
+        page.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
+        page.create_scenario.connect(self._create_scenario)
+        page.over.connect(self.measurement_over.emit)
+        page.spread.connect(lambda _: self._make_room())
+        return page
+
+    @cached_property
+    def campaigns(self) -> CampaignsPage:
+        from ispbench.gui.pages.campaigns import CampaignsPage
+
+        page = self._add("campaigns", CampaignsPage(self.ctx))
+        page.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
+        page.create_scenario.connect(self._create_scenario)
+        page.open_rules.connect(self._show_rules)
+        return page
+
+    @cached_property
+    def outages(self) -> OutagesPage:
+        from ispbench.gui.pages.outages import OutagesPage
+
+        return self._add("outages", OutagesPage(self.ctx))
+
+    @cached_property
+    def scenarios(self) -> ScenariosPage:
+        from ispbench.gui.pages.scenarios import ScenariosPage
+
+        return self._add("scenarios", ScenariosPage(self.ctx))
+
+    @cached_property
+    def history(self) -> HistoryPage:
+        from ispbench.gui.pages.history import HistoryPage
+
+        page = self._add("history", HistoryPage(self.ctx))
+        page.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
+        page.compare_event.connect(self._compare_event)
+        return page
+
+    @cached_property
+    def compare(self) -> AnalysisPage:
+        from ispbench.gui.pages.analysis import AnalysisPage
+
+        page = self._add("compare", AnalysisPage(self.ctx))
+        page.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
+        page.show_runs.connect(self._show_runs)
+        page.see_example.connect(lambda: self.rebuild_requested.emit("example"))
+        return page
+
+    @cached_property
+    def isps(self) -> IspsPage:
+        from ispbench.gui.pages.isps import IspsPage
+
+        page = self._add("isps", IspsPage(self.ctx))
+        page.compare_requested.connect(self._compare_pair)
+        page.measure_requested.connect(self.start_measurement)
+        page.open_campaigns.connect(lambda: self.show_screen("campaigns"))
+        page.create_scenario.connect(self._create_scenario)
+        page.known.connect(self.home.show_known)
+        return page
+
+    @cached_property
+    def sitting(self) -> SittingPage:
+        from ispbench.gui.pages.sitting import SittingPage
+
+        page = self._add("sitting", SittingPage(self.ctx))
+        page.over.connect(self.measurement_over.emit)
+        page.over.connect(lambda: self._show_live(""))
+        return page
+
+    @cached_property
+    def lan(self) -> LanPage:
+        from ispbench.gui.pages.lan import LanPage
+
+        page = self._add("lan", LanPage(self.ctx))
+        page.compare_requested.connect(self._compare_pair)
+        page.over.connect(self.measurement_over.emit)
+        return page
+
+    @cached_property
+    def tools(self) -> ToolsPage:
+        from ispbench.gui.pages.tools import ToolsPage
+
+        return self._add("tools", ToolsPage(self.ctx))
+
+    @cached_property
+    def settings(self) -> SettingsPage:
+        from ispbench.gui.pages.settings import SettingsPage
+
+        page = self._add("settings", SettingsPage(self.ctx))
+        page.language_changed.connect(lambda: self.rebuild_requested.emit("language"))
+        page.theme_changed.connect(lambda: self.rebuild_requested.emit("theme"))
+        page.size_changed.connect(lambda: self.rebuild_requested.emit("size"))
+        page.see_example.connect(lambda: self.rebuild_requested.emit("example"))
+        page.tray_changed.connect(self.tray_changed.emit)
+        return page
+
+    @cached_property
+    def run_page(self) -> RunPage:
+        from ispbench.gui.pages.run import RunPage
+
+        page = self._add("run", RunPage(self.ctx))
+        page.test_again.connect(self._test_again)
+        page.back.connect(self._back_from_run)
+        page.compare_dns.connect(self._compare_dns)
+        page.compare_sides.connect(self._compare_pair)
+        page.deleted.connect(self._run_discarded)
+        return page
+
+    # --- the menu -------------------------------------------------------------------------------
+
     def _make_room(self) -> None:
         """The drawing of the home takes the window: the menu keeps only its pictures."""
-        current = self.pages.currentWidget()
-        drawing = current is self.map and self.map.stack.currentWidget() is self.map.board
+        drawing = self._current() == "map" and self.map.stack.currentWidget() is self.map.board
         self.sidebar.setVisible(not (drawing and self.isFullScreen()))
         tight = self.width() < LEAST_WIDTH
         narrow = drawing or tight or self.ctx.config.menu == "narrow"
@@ -327,6 +426,12 @@ class MainWindow(QMainWindow):
             each.setVisible(not narrow)
         self.switch_small.setVisible(narrow)
         self.sidebar.setFixedWidth(NARROW_WIDTH if narrow else SIDE_WIDTH)
+        way = QBoxLayout.Direction
+        self._foot.setDirection(way.TopToBottom if narrow else way.LeftToRight)
+        for each in (self.help_button, self.fold_menu):
+            self._foot.setAlignment(
+                each, Qt.AlignmentFlag.AlignHCenter if narrow else Qt.AlignmentFlag.AlignVCenter
+            )
         edge = 12 if narrow else 18
         self._side.setContentsMargins(edge, 22, edge, 18)
         style = Qt.ToolButtonStyle
@@ -394,24 +499,51 @@ class MainWindow(QMainWindow):
 
     def undo(self) -> None:
         """Of the screen, when it has a way back of its own; else the last thing done anywhere."""
-        current = self.pages.currentWidget()
-        if current is self.compare and self.compare.undo():
+        current = self._current()
+        if current == "compare" and self.compare.undo():
             return
-        if current is self.map and self.map.undo():
+        if current == "map" and self.map.undo():
             return
         if not self.ctx.undo():
             self.ctx.say(tr("Não há nada para desfazer"))
-        elif current is self.run_page:
+        elif current == "run":
             self.run_page.refresh()
 
     def open_finder(self) -> Finder | None:
         if self.wizard is not None:
             return None
+        from ispbench.gui.finder import Finder
+
         finder = Finder(self, self.ctx.tokens, self._places, self._many_places)
         finder.open_over(self)
         return finder
 
+    def open_help(self) -> HelpDialog | None:
+        """The questions of the screen the person is on. It stays open beside the window."""
+        from ispbench.gui.help import HelpDialog
+
+        if self.wizard is not None:
+            return None
+        screen = self._current()
+        if self._help is not None and isValid(self._help):
+            self._help.about(screen)
+        else:
+            self._help = HelpDialog(self, self.ctx.tokens, screen)
+        self._help.show()
+        self._help.raise_()
+        self._help.activateWindow()
+        return self._help
+
+    def _answer(self, ask: str) -> None:
+        found = self.open_help()
+        if found is not None:
+            found.search.setText(ask)
+
     def _places(self) -> list[Place]:
+        from ispbench.gui.events import note as note_event
+        from ispbench.gui.finder import Place
+        from ispbench.gui.pages.settings import SECTIONS, THEMES
+
         ctx, does, screens = self.ctx, tr("Fazer"), tr("Telas")
         places = [
             Place(tr("Testar agora"), does, lambda: self.start_measurement("test"), usual=True,
@@ -422,7 +554,8 @@ class MainWindow(QMainWindow):
                   words=tr("troquei roteador plano técnico")),
             Place(tr("Criar um cenário"), does, self._create_scenario,
                   words=tr("casa operadora novo")),
-            Place(tr("Gerar relatório"), does, self.history.make_report, words="html pdf"),
+            Place(tr("Gerar relatório"), does, lambda: self.history.make_report(),
+                  words="html pdf"),
             Place(tr("Abrir a lixeira"), does, self._open_trash, words=tr("apagadas")),
         ]  # fmt: skip
         if self.ctx.example:
@@ -449,7 +582,13 @@ class MainWindow(QMainWindow):
 
     def _many_places(self) -> list[Place]:
         """The homes, the rooms, the analyses, the charts and the last runs."""
-        ctx, places = self.ctx, []
+        from ispbench.explore import metrics
+        from ispbench.explore.panels import READY
+        from ispbench.gui.finder import Place
+        from ispbench.gui.help import QUESTIONS
+
+        ctx = self.ctx
+        places: list[Place] = []
         looks = tr("Análise")
         for panel in READY:
             places.append(Place(panel.title, looks, partial(self._analyze, panel.key),
@@ -460,6 +599,10 @@ class MainWindow(QMainWindow):
         for metric in metrics.CATALOG.values():
             places.append(Place(metric.title, tr("Gráficos"), partial(self._look_at, metric.key),
                                 words=tr("gráfico métrica")))  # fmt: skip
+        for question in QUESTIONS:
+            ask = tr(question.ask)
+            places.append(Place(ask, tr("Ajuda"), partial(self._answer, ask),
+                                words=tr(question.words) if question.words else ""))  # fmt: skip
         active = ctx.active_scenario()
         for scenario in ctx.db.scenarios.list():
             now = active is not None and scenario.id == active.id
@@ -588,6 +731,8 @@ class MainWindow(QMainWindow):
         self.ctx.set_active(str(value))
 
     def _create_scenario(self) -> None:
+        from ispbench.gui.pages.scenarios import edit_scenario
+
         saved = edit_scenario(self.ctx, self)
         if saved is not None:
             self.ctx.set_active(saved.id)
@@ -596,7 +741,7 @@ class MainWindow(QMainWindow):
     # --- navigation -----------------------------------------------------------------------------
 
     def show_screen(self, key: str) -> None:
-        widget = self.screens[key]
+        widget = self._screen(key)
         if key in self._dirty:
             self._dirty.discard(key)
             refresh = getattr(widget, "refresh", None)
@@ -621,10 +766,10 @@ class MainWindow(QMainWindow):
             self.live.setText("  " + tr("Medindo… ver"))
         elif self.ready is not None:
             self.live.setText("  " + tr("Resultado pronto: ver"))
-        elif self.sitting.running:
+        elif self._running("sitting"):
             self.live.setText("  " + tr("Acompanhando… ver"))
         self.live.setAccessibleName(self.live.text().strip())
-        following = self.sitting.running and key != "sitting"
+        following = self._running("sitting") and key != "sitting"
         self.live.setVisible(
             (running and key != "measuring") or self.ready is not None or following
         )
@@ -640,8 +785,7 @@ class MainWindow(QMainWindow):
         """Where the person is, for the window that replaces this one."""
         if self.wizard is not None:
             return ("wizard", str(self.wizard.step))
-        current = self.pages.currentWidget()
-        key = next((k for k, w in self.screens.items() if w is current), "home")
+        key = self._current()
         if key == "run" and self.run_page.run_id is not None:
             return ("run", self.run_page.run_id, self.run_page.mode)
         return ("home",) if key in ("run", "measuring") else (key,)
@@ -660,8 +804,7 @@ class MainWindow(QMainWindow):
             self.show_screen(place[0])
 
     def open_run(self, run_id: str, mode: str = "detail") -> None:
-        current = self.pages.currentWidget()
-        origin = next((k for k, w in self.screens.items() if w is current), "home")
+        origin = self._current()
         self._run_origin = (
             origin if origin in ("home", "map", "history", "campaigns", "compare") else "home"
         )
@@ -696,19 +839,19 @@ class MainWindow(QMainWindow):
 
     def _data_changed(self) -> None:
         self._fill_switch()
-        current = self.pages.currentWidget()
-        for key, widget in self.screens.items():
-            if key in ("measuring",):
-                continue
-            if widget is current and key != "run":
-                refresh = getattr(widget, "refresh", None)
+        current = self._current()
+        for key in SCREENS:
+            if key == current and key not in ("measuring", "run"):
+                refresh = getattr(self.made[key], "refresh", None)
                 if refresh is not None:
                     refresh()
-            else:
+            elif key != "measuring":
                 self._dirty.add(key)
         self._think.start()
 
     def follow(self, kind: str) -> None:
+        from ispbench.analysis.sitting import Kind
+
         self.show_screen("sitting")
         if kind:
             self.sitting.begin(Kind(kind))
@@ -739,13 +882,15 @@ class MainWindow(QMainWindow):
         if self.measuring.running:
             self.show_screen("measuring")
             return
-        for key, page in (("lan", self.lan), ("map", self.map)):
-            if page.running:
+        for key in ("lan", "map"):
+            if self._running(key):
                 self.show_screen(key)
                 return
         self.ready = None
         scenario = self.ctx.active_scenario()
         if scenario is None:
+            from ispbench.gui.pages.scenarios import edit_scenario
+
             saved = edit_scenario(self.ctx, self)
             if saved is None:
                 return
@@ -778,6 +923,7 @@ class MainWindow(QMainWindow):
                 # Busy elsewhere, perhaps writing: say it is ready instead of changing the screen.
                 self.ready = (run_id, mode)
         self._show_live(self.place()[0])
+        announce(self, tr("A medição terminou."))
         self.measurement_over.emit()
 
     def _measure_failed(self, message: str) -> None:
@@ -794,6 +940,8 @@ class MainWindow(QMainWindow):
         if self.wizard is not None:
             self.top.removeWidget(self.wizard)
             self.wizard.deleteLater()
+        from ispbench.gui.pages.wizard import Wizard
+
         self.wizard = Wizard(self.ctx, start_at=step)
         self.wizard.finished.connect(self._wizard_done)
         self.wizard.language_changed.connect(lambda: self.rebuild_requested.emit("wizard-language"))
@@ -814,14 +962,11 @@ class MainWindow(QMainWindow):
 
     def shut_down(self) -> None:
         """This window goes away (closed, or replaced by one in another language)."""
-        self.lan.shut_down()
-        self.map.shut_down()
-        self.tools.shut_down()
-        self.compare.shut_down()
         self._think.stop()
-        self.isps.shut_down()
-        self.sitting.shut_down()
-        self.settings.shut_down()
+        for page in self.made.values():
+            end = getattr(page, "shut_down", None)
+            if end is not None:
+                end()
 
     # --- opening and closing --------------------------------------------------------------------
 

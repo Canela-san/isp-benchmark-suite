@@ -13,7 +13,7 @@ from ispbench.domain import Profile, Scenario, WifiStandard
 from ispbench.gui import charts
 from ispbench.gui.context import AppContext
 from ispbench.gui.measure import MeasureProcess, failure_text, run_arguments
-from ispbench.gui.widgets import Card, HeroFrame, Page, button, label, tabular
+from ispbench.gui.widgets import Card, HeroFrame, Page, announce, button, label, tabular
 from ispbench.i18n import N_, tr
 from ispbench.labels import STANDARD_LABELS
 from ispbench.services import band_text, signal_word
@@ -331,6 +331,7 @@ class MeasuringPage(Page):
             "surroundings": tr("Contando as redes Wi-Fi em volta…"),
         }
         self.caption.setText(captions.get(phase, ""))
+        announce(self, self.caption.text())
         if phase in ("download", "upload", "dns", "route", "services", "surroundings"):
             self.value.setText("—")
         if phase in ("download", "upload"):

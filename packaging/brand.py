@@ -9,6 +9,7 @@ It writes:
 - ``assets/brand/``: the logo (light and dark), the README banner and the GitHub social preview,
   as SVG with the text turned into outlines (they look the same with or without the font
   installed) and the preview also as PNG, which is what GitHub accepts;
+- in the same folder, the buttons and the small icons of the README;
 - ``src/ispbench/data/fonts/``: the font cut down to the Latin characters, as WOFF2 for the
   site and the HTML report, and as four static TTF weights for the app (Qt does not apply the
   weight axis of a variable font loaded by the app itself).
@@ -36,6 +37,27 @@ INK = "#18223A"
 PALE = "#FFE7A3"
 SOFT = "#C9CFDB"
 WHITE = "#FFFFFF"
+
+EDGE = "#3B4868"
+"""Around what is ink-colored, for whoever reads on a dark page."""
+
+ICONS = ROOT / "src" / "ispbench" / "gui" / "resources" / "icons"
+ACTIONS = (
+    ("linux", "Instalar no Linux", "download", YELLOW, INK),
+    ("windows", "Baixar para Windows", "monitor", INK, WHITE),
+    ("site", "Conhecer o site", "globe", INK, WHITE),
+)
+TILES = (
+    ("campanhas", "calendar-days", "Campanhas"),
+    ("quedas", "unplug", "Quedas"),
+    ("microcortes", "zap", "Microcortes"),
+    ("cabo", "ethernet-port", "Porta do cabo"),
+    ("rede-local", "router", "Rede local"),
+    ("dns", "globe", "DNS"),
+    ("relatorio", "file-text", "Relatório"),
+    ("backup", "save", "Backup"),
+    ("privacidade", "lock", "Privacidade"),
+)
 
 WORDMARK = "ispbench"
 WORDMARK_TRACKING = -0.045
@@ -264,6 +286,42 @@ def banner(ts: Typesetter) -> str:
     return _svg(w, h, f"ispbench. {TAGLINE}", body)
 
 
+def _lucide(name: str, x: float, y: float, size: float, color: str) -> str:
+    """One of the icons of the app, in any color and place."""
+    text = (ICONS / f"{name}.svg").read_text(encoding="utf-8")
+    inside = text[text.index(">", text.index("<svg")) + 1 : text.rindex("</svg>")].strip()
+    return (
+        f'<g transform="translate({_n(x)} {_n(y)}) scale({_n(size / 24, 4)})" fill="none"'
+        f' stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+        f"{inside}</g>"
+    )
+
+
+def action(ts: Typesetter, text: str, icon_name: str, fill: str, ink: str) -> str:
+    """A button for the README, where there is no style sheet."""
+    high, edge, size, gap, letters = 52.0, 24.0, 20.0, 10.0, 18.0
+    probe = ts.shape(text, letters, 600, -0.01)
+    left = edge + size + gap
+    said = ts.shape(text, letters, 600, -0.01, left, probe.baseline((high - probe.line_height) / 2))
+    wide = left + probe.width + edge
+    body = "\n".join([
+        f'<rect x="1" y="1" width="{_n(wide - 2)}" height="{_n(high - 2)}" rx="14" fill="{fill}"'
+        f' stroke="{EDGE if fill == INK else fill}" stroke-width="2"/>',
+        _lucide(icon_name, edge, (high - size) / 2, size, ink),
+        f'<path fill="{ink}" d="{said.d}"/>',
+    ])  # fmt: skip
+    return _svg(wide, high, text, body)
+
+
+def tile(icon_name: str, about: str) -> str:
+    """An icon on an ink square: it reads on a light page and on a dark one."""
+    body = (
+        f'<rect x="1" y="1" width="42" height="42" rx="12" fill="{INK}" stroke="{EDGE}"'
+        f' stroke-width="1.5"/>{_lucide(icon_name, 11, 11, 22, YELLOW)}'
+    )
+    return _svg(44, 44, about, body)
+
+
 def social_preview(ts: Typesetter) -> str:
     """GitHub's social preview, 1280x640, drawn on a 1072x536 grid as in the identity board."""
     w, h = 1072, 536
@@ -406,6 +464,8 @@ def main() -> None:
         "banner.svg": banner(ts),
         "social-preview.svg": social_preview(ts),
     }
+    files |= {f"button-{name}.svg": action(ts, *rest) for name, *rest in ACTIONS}
+    files |= {f"tile-{name}.svg": tile(icon_name, about) for name, icon_name, about in TILES}
     for name, text in files.items():
         (BRAND / name).write_text(text, encoding="utf-8")
         written.append(BRAND / name)

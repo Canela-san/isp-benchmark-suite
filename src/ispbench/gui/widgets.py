@@ -8,6 +8,8 @@ from typing import Any
 
 from PySide6.QtCore import QLocale, QObject, QPoint, QPointF, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
+    QAccessible,
+    QAccessibleAnnouncementEvent,
     QColor,
     QFocusEvent,
     QFont,
@@ -403,6 +405,12 @@ def dots(menu: QMenu, name: str, tokens: Tokens, *, on_dark: bool = False) -> QT
     menu.setParent(widget, menu.windowFlags())
     widget.setMenu(menu)
     return widget
+
+
+def announce(widget: QWidget, text: str) -> None:
+    """Said by the screen reader, wherever the focus is: what sighted people notice by itself."""
+    if text and QAccessible.isActive():
+        QAccessible.updateAccessibility(QAccessibleAnnouncementEvent(widget, text))
 
 
 def link(text: str, on_click: Callable[[], object]) -> QToolButton:

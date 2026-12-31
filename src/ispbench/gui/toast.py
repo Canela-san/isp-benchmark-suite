@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from PySide6.QtCore import QEvent, QObject, QPropertyAnimation, Qt, QTimer
 from PySide6.QtWidgets import QFrame, QGraphicsOpacityEffect, QWidget
 
-from ispbench.gui.plots.base import FADE_MS, moves
-from ispbench.gui.widgets import button, label, row
+from ispbench.gui.motion import FADE_MS, moves
+from ispbench.gui.widgets import announce, button, label, row
 from ispbench.i18n import tr
 
 SHOWN_MS = 5000
@@ -51,6 +51,7 @@ class Toast(QFrame):
     def say(self, said: Said) -> None:
         self.text.setText(said.text)
         self.setAccessibleName(said.text)
+        announce(self, said.text)
         self._run_it = said.run
         self.act.setVisible(said.run is not None)
         self.act.setText(said.action or tr("Desfazer"))

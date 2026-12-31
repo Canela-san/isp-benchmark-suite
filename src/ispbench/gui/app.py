@@ -135,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtWidgets import QApplication
 
     from ispbench import i18n, paths
-    from ispbench.gui import desktop, dialogs, fonts, icons, plots, screen_first, theme
+    from ispbench.gui import desktop, dialogs, fonts, icons, motion, screen_first, theme
     from ispbench.gui.context import AppContext
     from ispbench.gui.main_window import MainWindow
     from ispbench.gui.recover import open_data
@@ -182,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
 
     def still() -> None:
         """Whoever asked the system for less movement gets it here too."""
-        plots.set_motion(access.motionPreference() is not Qt.MotionPreference.ReducedMotion)
+        motion.set_motion(access.motionPreference() is not Qt.MotionPreference.ReducedMotion)
 
     still()
     access.motionPreferenceChanged.connect(lambda _: still())
@@ -213,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
         window = MainWindow(ctx)
         window.stays = lambda: tray.shown
         window.left.connect(app.quit)
-        window.settings.tray_changed.connect(tray.update)
+        window.tray_changed.connect(tray.update)
         window.measurement_over.connect(tray.fill)
         window.rebuild_requested.connect(rebuild)
         window.measurement_over.connect(apply_waiting)

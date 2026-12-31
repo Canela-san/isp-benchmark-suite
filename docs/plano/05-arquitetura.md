@@ -125,7 +125,6 @@ isp-benchmark-suite/
 │   ├── pyinstaller/            # ispbench.spec, entry.py, trim.py
 │   ├── linux/                  # deb.py, apt_repo.py, testes em contêiner e do agendador, chave pública
 │   └── windows/                # msix.py, test_msix.ps1, STORE.md
-├── legacy/                     # net_analyzer.sh e analise_redes.py até a 1.0
 └── .github/
     ├── workflows/              # ci.yml, packages.yml, apt.yml (docs.yml depois)
     ├── ISSUE_TEMPLATE/

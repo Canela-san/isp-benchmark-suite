@@ -96,13 +96,15 @@ O app mede a internet da pessoa enquanto ela a usa. Ele precisa ser educado.
 - **Dados de exemplo** com um clique, num cenário marcado como exemplo, para explorar os gráficos antes de ter os próprios. Eles nunca se misturam com os dados da pessoa e saem com um clique.
 - **Tour curto** das telas novas, que se pula com uma tecla.
 - **Erro que ajuda:** o que houve, o que fazer e um botão que faz.
-- **Relatório e linha de comando em inglês**, que hoje só existem em português.
+- **Relatório e linha de comando em inglês.**
+
+**O que entrou na 0.9.0:** o próximo passo, as novidades da versão, os dados de exemplo, o relatório e o terminal em inglês, e a ajuda pela tecla F1. Ela abre com as perguntas da tela em que a pessoa está, tem busca, e as mesmas perguntas aparecem no Ctrl+K. O tour das telas novas deu lugar a ela: ajuda que a pessoa chama atrapalha menos do que a que aparece sozinha.
 
 ## 13.8 Sem susto
 
 - **Cópia de segurança** semanal e antes de qualquer ação grande, com a opção de guardar numa pasta que a pessoa já sincroniza.
 - **Voltar a uma cópia** pelo app, vendo antes o que cada uma tem.
-- **Conferência do banco** ao abrir depois de um desligamento brusco.
+- **Conferência do banco** ao abrir depois de um desligamento brusco. Se ele estiver danificado, o app oferece recuperar o que der, voltar à última cópia ou começar do zero, e nunca apaga o arquivo original.
 
 ## 13.9 Como saber que ficou bom
 

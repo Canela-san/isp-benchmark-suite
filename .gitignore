@@ -27,10 +27,6 @@ htmlcov/
 build/
 dist/
 
-# Gráficos gerados pela ferramenta antiga
-legacy/*.png
-legacy/*.jpg
-
 # Temporários da ferramenta antiga
 tmp_*
 

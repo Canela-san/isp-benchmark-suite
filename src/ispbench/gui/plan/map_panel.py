@@ -65,6 +65,7 @@ class HeatLegend(QWidget):
         self.table: Sequence[QColor] = colors.ramp(dark=tokens.dark)
         self.ends = ("", "")
         self.names: list[tuple[QColor, str]] = []
+        self.setAccessibleName(tr("Escala de cores"))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def show_scale(self, low: str, high: str, *, change: bool = False) -> None:
