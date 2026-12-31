@@ -13,7 +13,7 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QColor
 
 from ispbench import homemap, whatif
-from ispbench.analysis.heatmap import Heat, heat
+from ispbench.analysis.heatmap import Heat, gathered, heat
 from ispbench.domain import FloorPlan
 from ispbench.domain import plan_shapes as shapes
 from ispbench.domain.floorplan import Point
@@ -199,12 +199,14 @@ def _by_node(done: Painted, grounds: Grounds, value: Callable[[Place], float | N
     if not known:
         return done
     ground = grounds.plain
-    ways = [(ground.ways(ground.cell(s.at), s.away), s.value) for s in known]
     painted = heat(ground, known)
-    nearest = [
-        min(ways, key=lambda way: way[0][i])[1] if v is not None else None
-        for i, v in enumerate(painted.values)
-    ]
+    # One for each place, and not the middle of several: a name has no middle.
+    few = gathered(ground, known)
+    reach = ground.reach(few)
+    nearest: list[float | None] = [None] * len(ground.room)
+    for cell, spot in zip(reach.cells, reach.spots, strict=True):
+        if nearest[cell] is None and painted.values[cell] is not None:
+            nearest[cell] = round(few[spot].value)
     count = max(1, len(set(question.nodes.values())) - 1)
     table = [QColor(c) for c in NODE_COLORS[question.dark]][: count + 1]
     done.picture = heat_picture(painted, [None if v is None else v / count for v in nearest], table,

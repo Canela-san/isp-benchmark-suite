@@ -9,15 +9,17 @@ import math
 import statistics
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from ispbench import textfmt
 from ispbench.analysis.heatmap import (
     FAR_M,
+    IN_THE_WAY,
     STOREY_M,
     Ground,
     Heat,
     Sample,
+    gathered,
     guess,
     heat,
     materials_help,
@@ -157,6 +159,8 @@ def places(plan: FloorPlan, items: Sequence[Measured]) -> tuple[list[Place], dic
     floors = {f.id for f in plan.floors}
     first = plan.floors[0].id
     groups: list[tuple[str, Point, list[Measured]]] = []
+    tiles: dict[tuple[str, int, int], list[int]] = defaultdict(list)
+    """The groups by where they are, so that each spot is only compared with the ones around it."""
     by_room: dict[str, list[Measured]] = defaultdict(list)
     for item in items:
         run = item.run
@@ -165,12 +169,15 @@ def places(plan: FloorPlan, items: Sequence[Measured]) -> tuple[list[Place], dic
         floor = run.floor or first
         if run.spot is not None and run.plan_id == plan.id and floor in floors:
             spot = run.spot
-            beside = (g for g in groups if g[0] == floor and math.dist(g[1], spot) <= SAME_SPOT_M)
-            near = next(beside, None)
-            if near is None:
-                groups.append((floor, spot, [item]))
+            x, y = int(spot[0] // SAME_SPOT_M), int(spot[1] // SAME_SPOT_M)
+            beside = [n for i in (x - 1, x, x + 1) for j in (y - 1, y, y + 1)
+                      for n in tiles.get((floor, i, j), ())
+                      if math.dist(groups[n][1], spot) <= SAME_SPOT_M]  # fmt: skip
+            if beside:
+                groups[min(beside)][2].append(item)
             else:
-                near[2].append(item)
+                tiles[floor, x, y].append(len(groups))
+                groups.append((floor, spot, [item]))
         elif run.room is not None:
             by_room[run.room].append(item)
     found = [Place(at, runs[0].run.room, True, tuple(runs), floor) for floor, at, runs in groups]
@@ -233,6 +240,7 @@ class Grounds:
     plain: Ground
     heavy: Ground | None
     """``None`` when nobody said what any wall is made of."""
+    _chosen: dict[tuple[Sample, ...], Ground] = field(default_factory=dict)
 
     @classmethod
     def of(cls, plan: FloorPlan, floor: str, others: Iterable[Point] = ()) -> Grounds | None:
@@ -244,7 +252,7 @@ class Grounds:
         said = plan.material or any(
             [*(w.material for w in drawn.walls), *(o.material for o in drawn.openings),
              *(o.is_window for o in drawn.openings),
-             *(t.kind in ("fridge", "mirror", "aquarium") for t in drawn.things)]
+             *(t.kind in IN_THE_WAY for t in drawn.things)]
         )  # fmt: skip
         heavy = Ground.of(plan, points, floor=floor) if said else None
         return cls(plan, floor, plain, heavy)
@@ -252,7 +260,11 @@ class Grounds:
     def best(self, known: Sequence[Sample]) -> Ground:
         if self.heavy is None:
             return self.plain
-        return self.heavy if materials_help(self.plain, self.heavy, known) else self.plain
+        name = tuple(known)
+        if name not in self._chosen:
+            better = materials_help(self.plain, self.heavy, known)
+            self._chosen[name] = self.heavy if better else self.plain
+        return self._chosen[name]
 
     def weighs(self, known: Sequence[Sample]) -> bool | None:
         """Whether the materials count on this map; ``None`` when there are none to count."""
@@ -475,30 +487,41 @@ def suggestions(
     known = samples(grounds.plan, grounds.floor, here, lambda p: p.value(metric))
     if known:
         judge = grounds.best(known)
-        pairs = []
-        for i, one in enumerate(known):
-            for two in known[i + 1 :]:
+        few = gathered(ground, known)
+        reach = judge.reach(few)
+        at_cell: dict[int, list[int]] = defaultdict(list)
+        for index, one in enumerate(few):
+            at_cell[judge.cell(one.at)].append(index)
+        pairs = {}
+        meters = judge.step / 5
+        for cell, spot, way in zip(reach.cells, reach.spots, reach.ways, strict=True):
+            for index in at_cell.get(cell, ()):  # the spots that are neighbors of another
+                one, two = few[min(index, spot)], few[max(index, spot)]
                 off = abs(one.value - two.value)
                 bigger = max(abs(one.value), abs(two.value))
                 apart = metric.apart if metric.ends else metric.apart * bigger
-                far = judge.distance(one.at, two.at)
-                if off > 2 * apart and 2.0 < far < FAR_M:
-                    pairs.append((off / apart, one.at, two.at))
-        for _, a, b in sorted(pairs, reverse=True):
+                if off > 2 * apart and 2.0 < way * meters < FAR_M:
+                    pairs[one.at, two.at] = off / apart
+        for (a, b), _ in sorted(pairs.items(), key=lambda pair: pair[1], reverse=True):
             middle = _halfway(ground, a, b)
             if len(chosen) < most and middle is not None and far_enough(middle):
                 chosen.append(Suggestion(middle, room_at(floor, middle), "apart"))
+    nearest = [1 << 30] * len(ground.room)
+    reach = ground.reach(gathered(ground, [Sample(at, 0.0) for at in spots]))
+    for cell, way in zip(reach.cells, reach.ways, strict=True):
+        nearest[cell] = min(nearest[cell], way)
+    for each in chosen:
+        nearest = list(map(min, nearest, ground.ways(ground.cell(each.at)), strict=True))
     while len(chosen) < most:
-        taken = [ground.ways(ground.cell(s)) for s in (*spots, *(c.at for c in chosen))]
         best, most_far = None, FAR_FROM_ALL_M / (ground.step / 5)
         for index in ground.cells_inside:
-            far_ = min((w[index] for w in taken), default=1 << 30)
-            if far_ > most_far and _clear_of_walls(ground, index):
-                best, most_far = index, far_
+            if nearest[index] > most_far and _clear_of_walls(ground, index):
+                best, most_far = index, nearest[index]
         if best is None:
             break
         at = ground.center(best)
         chosen.append(Suggestion(at, room_at(floor, at), "far"))
+        nearest = list(map(min, nearest, ground.ways(ground.cell(at)), strict=True))
     return chosen
 
 

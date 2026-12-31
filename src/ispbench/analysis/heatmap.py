@@ -3,20 +3,25 @@
 
 A signal does not go through a wall as it goes through a door. So the distance between a spot and
 another place is the length of the way there, and each wall crossed counts as some meters more. The
-value of a place is the average of the spots, each weighing less the farther it is. Far from every
-spot nothing is known, and the map says so by fading out: it does not guess.
+value of a place is the average of the nearest spots, each weighing less the farther it is. Far from
+every spot nothing is known, and the map says so by fading out: it does not guess.
 
 Plain Python on a grid (docs/adr/0011): the screen smooths it when drawing. The ways are counted in
 fifths of a cell, so the shortest one is found by going through lists, without comparing numbers.
+What the grid of a home needs is kept while the drawing does not change, and each place only
+listens to the few spots nearest to it (docs/adr/0022): the map has to answer at once with thousands
+of measurements.
 """
 
 from __future__ import annotations
 
 import math
 import statistics
+from array import array
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from ispbench.analysis.materials import WALL_M, weight
 from ispbench.domain import plan_shapes as shapes
@@ -27,13 +32,26 @@ FAR_M = 7.0
 """Up to ``NEAR_M`` from a spot the color is full; from ``FAR_M`` on there is none."""
 MARGIN_M = 0.75
 STEP_M = 0.125
-MAX_CELLS = 16_000
-"""A home of 200 square meters in the finest cells; a bigger one gets bigger cells."""
+MAX_CELLS = 8_000
+"""A home of 100 square meters in the finest cells; a bigger one gets bigger cells. Twice as many
+take twice as long and guess no better."""
 SMOOTH = 8
 STOREY_M = 2.8
 """From one floor to the next."""
 ENOUGH_TO_JUDGE = 5
 """Spots needed to know whether the materials help this map."""
+MOST_SPOTS = 150
+"""More than this in a home are less than half a meter apart: neighbors in the same room are then
+taken together, by the middle of what they say."""
+MOST_JUDGES = 48
+"""Of the spots, how many are taken away in turn to see how wrong the others are."""
+NEAR_SPOTS = 8
+"""How many spots a place listens to. On invented homes with 20 to 150 spots this is never worse
+than listening to all of them, and up to a third better with many (docs/adr/0022)."""
+TILE_M = 0.4
+_KEPT = 64
+IN_THE_WAY = ("fridge", "mirror", "aquarium")
+"""Furniture that stops a signal like a wall."""
 _STRAIGHT, _SLANTED = 5, 7
 """In fifths of a cell."""
 _FAR = 1 << 30
@@ -62,6 +80,16 @@ class Heat:
     """The cells in some room; empty when the walls close nothing."""
 
 
+@dataclass(frozen=True, slots=True)
+class Reach:
+    """Which spots speak for each cell, at most ``NEAR_SPOTS``: three lists side by side, from the
+    shortest way to the longest."""
+
+    cells: list[int]
+    spots: list[int]
+    ways: list[int]
+
+
 @dataclass(slots=True)
 class Ground:
     """A floor on a grid: which neighbors have a wall between them. It is the same for every metric
@@ -85,6 +113,8 @@ class Ground:
     measures there, and a hole in the colors would look like news."""
     _near: list[list[tuple[int, int]]] = field(default_factory=list)
     _ways: dict[tuple[int, int], list[int]] = field(default_factory=dict)
+    _cells: dict[Point, int] = field(default_factory=dict)
+    _reaches: dict[tuple[tuple[int, int], ...], Reach] = field(default_factory=dict)
 
     @classmethod
     def of(
@@ -101,32 +131,45 @@ class Ground:
         around = bounds(drawn, [to_mm(p) for p in others])
         if around is None:
             return None
+        return _made(_Drawn(drawn, around, plan.material if materials else "", materials))
+
+    @classmethod
+    def _of(cls, drawn: Floor, around: Sequence[float], usual: str, materials: bool) -> Ground:
         left, top = around[0] / 1000 - MARGIN_M, around[1] / 1000 - MARGIN_M
         width, height = around[2] / 1000 + MARGIN_M - left, around[3] / 1000 + MARGIN_M - top
         step = max(STEP_M, math.sqrt(width * height / MAX_CELLS))
         ground = cls(drawn, left, top, step, math.ceil(width / step), math.ceil(height / step))
         ground._find_rooms()
-        ground._raise_walls(plan.material if materials else "", materials)
+        ground._raise_walls(usual, materials)
         ground._join()
         return ground
 
     def cell(self, point: Sequence[float]) -> int:
         """The cell of a place. Beside a wall, the closest one on the same side of it."""
+        at = (point[0], point[1])
+        known = self._cells.get(at)
+        if known is None:
+            known = self._cells[at] = self._cell(at)
+        return known
+
+    def _cell(self, point: Point) -> int:
         column = min(self.columns - 1, max(0, int((point[0] - self.left) / self.step)))
         row = min(self.rows - 1, max(0, int((point[1] - self.top) / self.step)))
         index = row * self.columns + column
         if self.inside is None:
-            return index
-        place = (point[0] * 1000, point[1] * 1000)
-        faces = shapes.shape(self.floor).faces
-        here = next((i for i, face in enumerate(faces) if face.has(place)), -1)
-        if self.room[index] == here:
             return index
         beside = [
             r * self.columns + c
             for r in range(max(0, row - 1), min(self.rows, row + 2))
             for c in range(max(0, column - 1), min(self.columns, column + 2))
         ]
+        if len({self.room[i] for i in beside}) == 1:
+            return index  # no wall near it: nothing to choose
+        place = (point[0] * 1000, point[1] * 1000)
+        faces = shapes.shape(self.floor).faces
+        here = next((i for i, face in enumerate(faces) if face.has(place)), -1)
+        if self.room[index] == here:
+            return index
         return min(
             (i for i in beside if self.room[i] == here),
             key=lambda i: math.dist(self.center(i), point),
@@ -188,7 +231,7 @@ class Ground:
     def _stand(self, kind: str, ring: Sequence[Point]) -> None:
         """A fridge, a big mirror, a tank of water: they are in the way like a wall. Its diagonals,
         and not its sides: what is measured beside one says nothing of the inside of it."""
-        if kind not in ("fridge", "mirror", "aquarium"):
+        if kind not in IN_THE_WAY:
             return
         a, b, c, d = ring
         for p, q in ((a, c), (b, d)):
@@ -294,8 +337,87 @@ class Ground:
                         if total < far[other] and total <= most:
                             far[other] = total
                             rings[total].append(other)
+        if len(self._ways) >= _KEPT:
+            self._ways.clear()
         self._ways[start, first] = far
         return far
+
+    def reach(self, samples: Sequence[Sample]) -> Reach:
+        """The nearest spots of every cell, all found in one go: from each spot at the same time,
+        and a cell that already has its own does not let the farther ones through."""
+        unit = self.step / 5
+        starts = tuple((self.cell(s.at), round(s.away / unit)) for s in samples)
+        known = self._reaches.get(starts)
+        if known is None:
+            if len(self._reaches) >= _KEPT // 8:
+                self._reaches.clear()
+            known = self._reaches[starts] = self._reach(starts, round(FAR_M / unit))
+        return known
+
+    def _reach(self, starts: Sequence[tuple[int, int]], most: int) -> Reach:
+        count = len(starts)
+        size = len(self.room)
+        far = array("H", b"\xff\xff") * (size * count)  # of each cell from each spot
+        full = [0] * size
+        cells: list[int] = []
+        spots: list[int] = []
+        ways: list[int] = []
+        rings: list[list[int]] = [[] for _ in range(most + 1)]
+        for spot, (cell, first) in enumerate(starts):
+            if first <= most:
+                far[cell * count + spot] = first
+                rings[first].append(cell * count + spot)
+        near = self._near
+        for so_far in range(most + 1):
+            for both in rings[so_far]:
+                if far[both] < so_far:
+                    continue
+                cell, spot = divmod(both, count)
+                if full[cell] >= NEAR_SPOTS:
+                    continue
+                full[cell] += 1
+                cells.append(cell)
+                spots.append(spot)
+                ways.append(so_far)
+                for other, more in near[cell]:
+                    total = so_far + more
+                    if total <= most and full[other] < NEAR_SPOTS:
+                        there = other * count + spot
+                        if total < far[there]:
+                            far[there] = total
+                            rings[total].append(there)
+            rings[so_far] = []
+        return Reach(cells, spots, ways)
+
+    def nearest(self, start: int, spots: dict[int, list[tuple[int, int]]]) -> list[tuple[int, int]]:
+        """The spots nearest to a cell, as (which, how far). ``spots``: for each cell with some,
+        which ones and the way each already has behind it. It stops as soon as it has enough."""
+        most = round(FAR_M / (self.step / 5))
+        far = {start: 0}
+        rings: list[list[int]] = [[] for _ in range(most + 1)]
+        rings[0].append(start)
+        found: list[tuple[int, int]] = []
+        near = self._near
+        for so_far in range(most + 1):
+            for index in rings[so_far]:
+                if index < 0:
+                    found.append((-1 - index, so_far))
+                    continue
+                if far[index] < so_far:
+                    continue
+                for which, away in spots.get(index, ()):
+                    if away == 0:
+                        found.append((which, so_far))
+                    elif so_far + away <= most:
+                        rings[so_far + away].append(-1 - which)
+                for other, more in near[index]:
+                    total = so_far + more
+                    if total <= most and total < far.get(other, _FAR):
+                        far[other] = total
+                        rings[total].append(other)
+            if len(found) >= NEAR_SPOTS:
+                break
+        return found[:NEAR_SPOTS]
 
     def distance(self, a: Sequence[float], b: Sequence[float]) -> float:
         """In meters, walls included; infinite beyond ``FAR_M``."""
@@ -314,12 +436,65 @@ class Ground:
         return [i for i, inside in enumerate(self.inside) if inside]
 
 
+class _Drawn:
+    """What the grid of a floor depends on. Naming a room or moving a sofa changes none of it."""
+
+    __slots__ = ("_hash", "around", "floor", "materials", "parts", "usual")
+
+    def __init__(self, floor: Floor, around: Sequence[float], usual: str, materials: bool) -> None:
+        self.floor, self.around, self.usual, self.materials = floor, around, usual, materials
+        heavy = tuple(t for t in floor.things if t.kind in IN_THE_WAY) if materials else ()
+        self.parts = (floor.walls, floor.openings, tuple(floor.corners.items()), heavy,
+                      tuple(around), usual, materials)  # fmt: skip
+        self._hash = hash(self.parts)
+
+    def __hash__(self) -> int:
+        return self._hash
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _Drawn) and self.parts == other.parts
+
+
+@lru_cache(maxsize=8)
+def _made(drawn: _Drawn) -> Ground:
+    return Ground._of(drawn.floor, drawn.around, drawn.usual, drawn.materials)
+
+
+@lru_cache(maxsize=16)
+def _table(step: float) -> tuple[float, ...]:
+    """What each length weighs, once: there are far fewer lengths than cells."""
+    unit = step / 5
+    return tuple(1.0 / ((n * unit) ** 2 + 0.15) for n in range(round(FAR_M / unit) + 1))
+
+
 def merged(samples: Iterable[Sample]) -> list[Sample]:
     """One for each spot: the median of what was measured there."""
     at: dict[tuple[Point, float], list[float]] = defaultdict(list)
     for sample in samples:
         at[sample.at, sample.away].append(sample.value)
     return [Sample(p, statistics.median(values), away) for (p, away), values in at.items()]
+
+
+def gathered(ground: Ground, samples: Iterable[Sample], most: int = MOST_SPOTS) -> list[Sample]:
+    """The spots, one for each place. With too many, the ones close together in the same room
+    become one: where most of them are, with the median of what they say."""
+    alone = merged(samples)
+    tile = TILE_M
+    found = alone
+    while len(found) > most:
+        groups: dict[tuple[int, int, int, float], list[Sample]] = defaultdict(list)
+        for each in alone:
+            room = ground.room[ground.cell(each.at)]
+            at = int(each.at[0] // tile), int(each.at[1] // tile)
+            groups[room, at[0], at[1], each.away].append(each)
+        found = []
+        for (*_, away), together in groups.items():
+            x = sum(s.at[0] for s in together) / len(together)
+            y = sum(s.at[1] for s in together) / len(together)
+            middle = min(together, key=lambda s: math.dist(s.at, (x, y)))
+            found.append(Sample(middle.at, statistics.median(s.value for s in together), away))
+        tile *= 1.25
+    return found
 
 
 def smoothed(
@@ -373,21 +548,22 @@ def heat(ground: Ground, samples: Sequence[Sample]) -> Heat:
     """The color of the home, from what was measured at some of its places."""
     size = len(ground.room)
     unit = ground.step / 5
-    # What each length weighs, once: there are far fewer lengths than cells.
-    most = round(FAR_M / unit)
-    table = [1.0 / ((n * unit) ** 2 + 0.15) for n in range(most + 1)]
+    table = _table(ground.step)
+    known = gathered(ground, samples)
+    reach = ground.reach(known)
+    numbers = [s.value for s in known]
     totals, weights, nearest = [0.0] * size, [0.0] * size, [_FAR] * size
+    for cell, spot, way in zip(reach.cells, reach.spots, reach.ways, strict=True):
+        share = table[way]
+        totals[cell] += share * numbers[spot]
+        weights[cell] += share
+        if nearest[cell] == _FAR:
+            nearest[cell] = way  # the first to get there is the nearest
     inside = ground.inside
-    for sample in merged(samples):
-        ways, value = ground.ways(ground.cell(sample.at), sample.away), sample.value
-        for index, way in enumerate(ways):
-            if way > most or (inside is not None and not inside[index]):
-                continue
-            share = table[way]
-            totals[index] += share * value
-            weights[index] += share
-            if way < nearest[index]:
-                nearest[index] = way
+    if inside is not None:
+        for index, within in enumerate(inside):
+            if not within:
+                weights[index], nearest[index] = 0.0, _FAR
     values = [t / w if w else None for t, w in zip(totals, weights, strict=True)]
     span = FAR_M - NEAR_M
     certainty = [
@@ -405,28 +581,43 @@ def heat(ground: Ground, samples: Sequence[Sample]) -> Heat:
 # --- how well it does -----------------------------------------------------------------------------
 
 
+def _by_cell(ground: Ground, samples: Sequence[Sample]) -> dict[int, list[tuple[int, int]]]:
+    """Which spots each cell has, and how much way each one already has behind it."""
+    unit = ground.step / 5
+    found: dict[int, list[tuple[int, int]]] = defaultdict(list)
+    for index, sample in enumerate(samples):
+        found[ground.cell(sample.at)].append((index, round(sample.away / unit)))
+    return dict(found)
+
+
+def _said(
+    ground: Ground, samples: Sequence[Sample], near: Iterable[tuple[int, int]]
+) -> float | None:
+    table = _table(ground.step)
+    total = weights = 0.0
+    for index, way in near:
+        total += table[way] * samples[index].value
+        weights += table[way]
+    return total / weights if weights else None
+
+
 def guess(ground: Ground, samples: Sequence[Sample], at: Point) -> float | None:
     """What the others say of one place, without coloring the whole home."""
-    unit = ground.step / 5
-    ways = ground.ways(ground.cell(at))
-    total = weights = 0.0
-    for sample in samples:
-        way = ways[ground.cell(sample.at)]
-        if way == _FAR:
-            continue
-        share = 1.0 / ((way * unit + sample.away) ** 2 + 0.15)
-        total += share * sample.value
-        weights += share
-    return total / weights if weights else None
+    return _said(ground, samples, ground.nearest(ground.cell(at), _by_cell(ground, samples)))
 
 
 def left_out(ground: Ground, samples: Sequence[Sample]) -> list[float]:
     """Each spot taken away in turn: how wrong the others are about it. Empty for the ones no other
-    says anything about."""
-    alone = merged(samples)
+    says anything about. With many spots, some of them all over the home are enough to judge."""
+    alone = gathered(ground, samples)
+    spots = _by_cell(ground, alone)
+    every = max(1, math.ceil(len(alone) / MOST_JUDGES))
     errors = []
-    for index, sample in enumerate(alone):
-        said = guess(ground, alone[:index] + alone[index + 1 :], sample.at)
+    for index in range(0, len(alone), every):
+        sample = alone[index]
+        cell = ground.cell(sample.at)
+        others = {**spots, cell: [each for each in spots[cell] if each[0] != index]}
+        said = _said(ground, alone, ground.nearest(cell, others))
         if said is not None:
             errors.append(abs(said - sample.value))
     return errors
@@ -447,12 +638,16 @@ def materials_help(plain: Ground, heavy: Ground, samples: Sequence[Sample]) -> b
 
 __all__ = [
     "FAR_M",
+    "IN_THE_WAY",
     "NEAR_M",
+    "NEAR_SPOTS",
     "STOREY_M",
     "WALL_M",
     "Ground",
     "Heat",
+    "Reach",
     "Sample",
+    "gathered",
     "guess",
     "heat",
     "left_out",
