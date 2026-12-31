@@ -268,6 +268,12 @@ A 0.7.0 já mostra qual operadora é melhor e com que certeza. Esta versão cuid
 
 **Pronto quando:** uma comparação real entre duas operadoras, em duas casas, vai do convite ao placar sem usar a linha de comando; o relatório de reclamação é entendido por quem nunca viu o app; a lista de defeitos conhecidos não tem nenhum que dê número errado ou perca dados; e o app está pronto para pessoas de fora.
 
+**Situação: lançada em 31 de dezembro de 2026, menos o bloco M.** Os blocos A a L estão no app. Além do plano, entraram a simulação do Wi-Fi com o melhor lugar para o roteador, a casa mobiliada e em 3D, o backup num arquivo só e a recuperação de dados danificados. Com milhares de medições, o app continua fluido ([ADR 0022](../adr/0022-tela-primeiro.md)).
+
+- **Falta o bloco M.** O instalador assinado e a Microsoft Store dependem de um certificado e de uma conta no Partner Center.
+- **Falta o uso de verdade:** uma comparação entre duas operadoras em duas casas, o ícone perto do relógio em várias áreas de trabalho e alguém de fora lendo o relatório de reclamação.
+- **Ficaram de fora:** o aviso por e-mail, porque o ntfy resolve sem guardar senha; mudar a ordem dos blocos do Início; e o que está em [13.6](13-conforto-e-beleza.md#136-do-seu-jeito).
+
 ### Se precisar cortar
 
 Dentro de cada versão, sai primeiro o que está mais para o fim desta lista:
@@ -343,7 +349,8 @@ Já saíram da 0.9.0 e foram para [depois da 1.0](#depois-da-10), para a versão
 **Tamanho:** M
 
 - Beta com amigos e parentes de **operadoras diferentes**, o que também gera as primeiras comparações reais entre operadoras.
-- Correções a partir do retorno. Nenhuma função nova.
+- Correções a partir do retorno. Nenhuma função nova no beta. Antes dele, ainda entram ideias novas na série 0.9.
+- **A 1.0.0 conta como a primeira versão.** Ela não precisa abrir bancos nem arquivos das versões 0.x: saem as migrações antigas, o `import-legacy` e os formatos anteriores. Quem já usa o app será avisado antes, com um jeito de guardar o que tem.
 - Publicação na Microsoft Store.
 
 **Pronto quando:** a lista de verificação de lançamento está completa e a 1.0 está publicada nos dois canais.

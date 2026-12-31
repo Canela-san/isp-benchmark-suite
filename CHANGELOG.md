@@ -4,6 +4,10 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+## [0.9.0] - 2026-12-31
+
+Escolher a operadora com números, simular o Wi-Fi da casa e saber por que o jogo travou. E tudo fluido, mesmo com milhares de medições.
+
 ### Adicionado
 
 - **Simular o Wi-Fi.** Uma aba nova no Mapa mostra como o sinal se espalha pela casa, a partir da planta, mesmo antes de medir. Arraste o roteador, ponha um repetidor e veja o sinal, a velocidade esperada e qual aparelho atende cada cômodo, em 2,4, 5 e 6 GHz. Cada lugar medido deixa a conta mais parecida com a sua casa, e a tela diz quanto ela erra ([como é feita](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#simulação-do-wi-fi)).
@@ -27,6 +31,9 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 - **O que há de novo** aparece no Início ao abrir uma versão nova. Fora do apt e da Store, o app pergunta uma vez se deve avisar quando sair outra.
 - **Relatório e terminal em inglês,** com a ajuda dos comandos, quando o app está em inglês. A reclamação para a operadora continua em português.
 - **Arraste um arquivo `.ispbench` ou `.ispbackup` para a janela** para abrir.
+- **Ajuda dentro do app.** A tecla F1, ou o ponto de interrogação no pé do menu, responde às dúvidas da tela aberta e mostra os atalhos. As perguntas também aparecem no Ctrl+K.
+- **Leitor de tela:** o app avisa em voz quando uma medição termina e quando um aviso aparece, e todos os controles têm nome.
+- **Tab completa os comandos no terminal,** no bash, no zsh e no fish. O pacote .deb já traz; para os outros casos há `ispbench completion`.
 - **Mobiliar a casa:** de 15 móveis para mais de 70, separados por cômodo, com 13 cores para escolher. Há pisos (madeira, taco, porcelanato, azulejo, grama…), mureta, guarda-corpo, divisa sem parede, portão de garagem e porta de vidro. "Sem cores, só as linhas", em Mostrar, volta ao desenho simples.
 - **A casa em 3D.** Um botão no Mapa ergue a planta como uma maquete, com os móveis e as cores do sinal no chão. Gire com o mouse, aproxime com a roda e salve a imagem.
 - **Marcar o lugar com precisão:** ao clicar no mapa, aparece a distância até as paredes, como numa trena. As setas acertam o ponto, e Shift anda de 5 em 5 cm.
@@ -34,6 +41,7 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 ### Mudado
 
 - **O app ficou fluido com milhares de medições.** Com 6 mil no banco e 2 mil na planta, abrir o Mapa ou o Histórico prendia a janela por 7 a 8 segundos, e agora leva uma fração de segundo. Arrastar móveis e paredes, dar zoom e sair da edição também ([como](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/adr/0022-tela-primeiro.md)).
+- **A janela abre em cerca de 60% do tempo de antes.** Cada tela é montada só quando você entra nela.
 - **O mapa erra menos.** Cada lugar ouve só os 8 pontos mais próximos, e o roteador e as paredes entram na conta quando os próprios pontos mostram que ajudam. O painel diz quanto a cor erra entre um ponto e outro.
 - **"Mover o roteador" virou a aba Simular,** e não pede mais 8 lugares medidos.
 - **As metas de 40% e 80% aparecem como referência, e não como regra atual.** Elas são da Resolução 574/2011, que a Anatel marca como revogada. O relatório e a metodologia agora dizem isso.
@@ -49,6 +57,10 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 - Se gravar no banco falhasse no último instante, como com o disco cheio, toda gravação seguinte falhava também até reabrir o app.
 - Ao trocar de assunto numa tela, o app podia continuar arrumando cartões que já tinham saído e registrar um erro interno.
 - As opções desligadas de uma janela pareciam ligadas.
+
+### Removido
+
+- **A ferramenta antiga em Bash** saiu do repositório. Ela continua na tag [`legacy-bash`](https://github.com/Canela-san/isp-benchmark-suite/tree/legacy-bash), e o app ainda importa os arquivos dela.
 
 ## [0.8.0] - 2026-12-30
 
@@ -306,7 +318,8 @@ A base do aplicativo: instala, abre, verifica o computador e importa as mediçõ
 
 - Os dados de medição (`datasets/` e `relatórios/`) saíram de todo o histórico do Git, porque tinham IP público, coordenadas e o nome da máquina.
 
-[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.8.0...HEAD
+[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.5.0...v0.7.0
 [0.5.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.4.0...v0.5.0
