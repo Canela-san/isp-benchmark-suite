@@ -63,10 +63,24 @@ def contrast(image: QImage, area: QRect) -> float:
     )
 
 
+def _settle(root: QWidget) -> None:
+    """Until nothing changes any more: a new size of a part asks for a new layout of what holds it,
+    and so on, and what is read in the background (the connection) may come in at any moment."""
+    before = None
+    for turn in range(30):
+        QApplication.processEvents()
+        now = [
+            (w.size(), w.isVisible(), w.text() if isinstance(w, QLabel) else "")
+            for w in root.findChildren(QWidget)
+        ]
+        if turn >= 3 and now == before:
+            return
+        before = now
+
+
 def unreadable(root: QWidget) -> list[str]:
     """Labels and buttons under ``root`` whose text does not stand out, or is cut."""
-    for _ in range(3):  # a new size of a part asks for a new layout of what holds it, and so on
-        QApplication.processEvents()
+    _settle(root)
     image = root.grab().toImage()
     scale = image.devicePixelRatio()
     found = []
