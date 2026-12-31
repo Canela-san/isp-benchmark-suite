@@ -13,13 +13,14 @@ from datetime import UTC, datetime, tzinfo
 from html import escape
 
 from ispbench import textfmt
+from ispbench.i18n import N_, tr
 
 INK = "#18223A"
 YELLOW = "#FFC21A"
 GRAPHITE = "#4A5468"
 LINE = "#D9DDE4"
 PAPER = "#F6F7F9"
-WEEKDAYS = ("Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom")
+WEEKDAYS = (N_("Seg"), N_("Ter"), N_("Qua"), N_("Qui"), N_("Sex"), N_("Sáb"), N_("Dom"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +140,11 @@ def _date_ticks(x0: float, x1: float, zone: tzinfo | None) -> list[tuple[str, fl
         t = x0 + (x1 - x0) * i / (count - 1)
         moment = datetime.fromtimestamp(t, zone or UTC)
         span_days = (x1 - x0) / 86400
-        label = moment.strftime("%d/%m") if span_days >= 2 else moment.strftime("%d/%m %H:%M")
+        label = (
+            textfmt.day(moment)
+            if span_days >= 2
+            else f"{textfmt.day(moment)} {textfmt.clock(moment)}"
+        )
         ticks.append((label, t))
     return ticks
 
@@ -168,7 +173,9 @@ def week_grid(
         )
     for day in range(7):
         y = top + day * (size + gap)
-        parts.append(f'<text x="0" y="{y + size - 3}" class="tick light">{WEEKDAYS[day]}</text>')
+        parts.append(
+            f'<text x="0" y="{y + size - 3}" class="tick light">{tr(WEEKDAYS[day])}</text>'
+        )
         for hour in range(24):
             x = left + hour * (size + gap)
             cx, cy = x + size / 2, y + size / 2
@@ -182,7 +189,7 @@ def week_grid(
             opacity = 0.2 + 0.8 * max(0.0, min(1.0, score))
             if runs < min_runs:
                 opacity = min(opacity, 0.35)
-            label = f"{WEEKDAYS[day]} {hour}h: {runs} medições"
+            label = f"{tr(WEEKDAYS[day])} {hour}h: {textfmt.runs(runs)}"
             parts.append(
                 f'<circle cx="{cx}" cy="{cy}" r="{size / 2}" fill="{YELLOW}" '
                 f'fill-opacity="{opacity:.2f}"><title>{escape(label)}</title></circle>'

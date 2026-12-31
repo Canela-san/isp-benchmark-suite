@@ -15,8 +15,9 @@ from rich.table import Table
 
 from ispbench import config as config_module
 from ispbench import textfmt
+from ispbench.analysis.compare import lowered
 from ispbench.campaigns import courtesy, plan, service
-from ispbench.campaigns.notify import notify
+from ispbench.campaigns.notify import tell
 from ispbench.campaigns.plan import SlotState, Stage
 from ispbench.campaigns.schedule import Scheduler, SchedulerError, system_scheduler
 from ispbench.cli.base import CliError, DbOption, campaign_app, console, write_json
@@ -70,10 +71,18 @@ def _scheduler() -> Scheduler:
 def _find(db: Database, query: str) -> Campaign:
     found = db.campaigns.find(query)
     if not found:
-        raise CliError(f"nenhuma campanha corresponde a “{query}”. Veja: ispbench campaign list")
+        raise CliError(
+            tr("nenhuma campanha corresponde a “{query}”. Veja: ispbench campaign list").format(
+                query=query
+            )
+        )
     if len(found) > 1:
         names = "; ".join(f"{c.title} ({textfmt.short_id(c.id)})" for c in found[:5])
-        raise CliError(f"mais de uma campanha corresponde a “{query}”: {names}")
+        raise CliError(
+            tr("mais de uma campanha corresponde a “{query}”: {names}").format(
+                query=query, names=names
+            )
+        )
     return found[0]
 
 
@@ -129,9 +138,11 @@ def campaign_add(
     try:
         times = plan.parse_times(at) if at is not None else model.times
     except ValueError as exc:
-        raise CliError(f"“{exc}” não é um horário. Use algo como 08:00 ou 21:30") from exc
+        raise CliError(
+            tr("“{exc}” não é um horário. Use algo como 08:00 ou 21:30").format(exc=exc)
+        ) from exc
     if not 1 <= len(times) <= plan.MAX_TIMES:
-        raise CliError(f"informe de 1 a {plan.MAX_TIMES} horários por dia")
+        raise CliError(tr("informe de 1 a {most} horários por dia").format(most=plan.MAX_TIMES))
     length = model.days if days is None else (days or None)
     speed = min(len(times), model.speed_tests_per_day if speed_tests is None else speed_tests)
     scheduler = _scheduler()
@@ -139,8 +150,10 @@ def campaign_add(
         target = resolve_scenario(db, scenario)
         if every_link and target.only_one_medium:
             raise CliError(
-                "este cenário é de uma conexão só. Para guardar várias nele: "
-                "ispbench scenario edit CENÁRIO --medium any"
+                tr(
+                    "este cenário é de uma conexão só. Para guardar várias nele: ispbench scenario "
+                    "edit CENÁRIO --medium any"
+                )
             )
         try:
             made = service.create(
@@ -157,7 +170,9 @@ def campaign_add(
                 db_path=db_path,
             )
         except SchedulerError as exc:
-            raise CliError(f"o sistema não aceitou o agendamento: {exc}", code=4) from exc
+            raise CliError(
+                tr("o sistema não aceitou o agendamento: {exc}").format(exc=exc), code=4
+            ) from exc
         provider = config_module.load().provider
         use = service.estimate(
             db,
@@ -169,10 +184,18 @@ def campaign_add(
             provider=provider,
         )
         first = plan.next_run(made, datetime.now().astimezone())
-    console.print(f"Campanha criada: “{made.title}” (ID {textfmt.short_id(made.id)})")
-    console.print(f"Horários: {plan.times_text(made.times)}, até 15 min depois, por sorteio.")
+    console.print(
+        tr("Campanha criada: “{title}” (ID {id})").format(
+            title=made.title, id=textfmt.short_id(made.id)
+        )
+    )
+    console.print(
+        tr("Horários: {times}, até 15 min depois, por sorteio.").format(
+            times=plan.times_text(made.times)
+        )
+    )
     if first is not None:
-        console.print(f"Primeira medição: {textfmt.soon(first)}.")
+        console.print(tr("Primeira medição: {soon}.").format(soon=textfmt.soon(first)))
     console.print(service.data_text(use))
     if (note := service.speed_limit_text(speed, provider, 2 if every_link else 1)) is not None:
         console.print(note)
@@ -191,10 +214,10 @@ def campaign_list(
         write_json([_as_dict(item) for item in items])
         return
     if not items:
-        console.print("Nenhuma campanha ainda. Crie uma com: ispbench campaign add")
+        console.print(tr("Nenhuma campanha ainda. Crie uma com: ispbench campaign add"))
         return
     table = Table()
-    for name in ("Campanha", "Situação", "Medições", "Próxima", "ID"):
+    for name in (tr("Campanha"), tr("Situação"), tr("Medições"), tr("Próxima"), "ID"):
         table.add_column(name, style="dim" if name == "ID" else None)
     for item in items:
         table.add_row(
@@ -207,7 +230,7 @@ def campaign_list(
     console.print(table)
     settings = config_module.load()
     if (text := courtesy.pause_text(settings, datetime.now().astimezone())) is not None:
-        console.print(f"{text}. Para voltar: ispbench campaign resume")
+        console.print(tr("{text}. Para voltar: ispbench campaign resume").format(text=text))
     console.print(service.usage_text(used_mb, settings.monthly_limit_gb))
 
 
@@ -244,7 +267,7 @@ def campaign_show(query: QueryArg, db_path: DbOption = None) -> None:
     state = tr(service.STAGE_TEXT[item.stage])
     line = f"{state} · {service.progress_text(item)}"
     if item.next_at:
-        line += f" · próxima {textfmt.soon(item.next_at)}"
+        line += tr(" · próxima {soon}").format(soon=textfmt.soon(item.next_at))
     console.print(line)
     table = Table(box=None, pad_edge=False, padding=(0, 1, 0, 0))
     table.add_column("")
@@ -255,7 +278,8 @@ def campaign_show(query: QueryArg, db_path: DbOption = None) -> None:
         table.add_row(textfmt.day(day), *(SYMBOLS[s.state] if s else " " for s in cells))
     console.print(table)
     console.print(
-        "● medida  ◐ em parte  [red]✗[/] falhou  / pulada  ○ perdida  · por vir", highlight=False
+        tr("● medida  ◐ em parte  [red]✗[/] falhou  / pulada  ○ perdida  · por vir"),
+        highlight=False,
     )
 
 
@@ -279,10 +303,14 @@ def campaign_pause(
     """Para de medir por enquanto: uma campanha, ou todas por um tempo."""
     if query is not None:
         if hours is not None or until_tomorrow:
-            raise CliError("--hours e --until-tomorrow valem para todas: não diga a campanha")
+            raise CliError(tr("--hours e --until-tomorrow valem para todas: não diga a campanha"))
         with Database.open(db_path) as db:
             chosen = service.pause(db, _scheduler(), _find(db, query))
-        console.print(f"Pausada: “{chosen.title}”. Para continuar: ispbench campaign resume")
+        console.print(
+            tr("Pausada: “{title}”. Para continuar: ispbench campaign resume").format(
+                title=chosen.title
+            )
+        )
         return
     now = datetime.now().astimezone()
     until = config_module.BY_HAND
@@ -292,8 +320,10 @@ def campaign_pause(
         until = courtesy.until_tomorrow(now)
     settings = config_module.load().with_(paused_until=until)
     config_module.save(settings)
-    console.print(f"Campanhas: {(courtesy.pause_text(settings, now) or '').lower()}.")
-    console.print("Para voltar antes: ispbench campaign resume")
+    console.print(
+        tr("Campanhas: {pause}.").format(pause=lowered(courtesy.pause_text(settings, now) or ""))
+    )
+    console.print(tr("Para voltar antes: ispbench campaign resume"))
 
 
 @campaign_app.command("rules")
@@ -339,7 +369,7 @@ def campaign_rules(
             try:
                 start, end = (plan.parse_times(x)[0] for x in quiet.split("-"))
             except ValueError, IndexError:
-                raise CliError("informe um intervalo, ex.: --quiet 9:00-12:00") from None
+                raise CliError(tr("informe um intervalo, ex.: --quiet 9:00-12:00")) from None
             changes |= {"quiet_from": start, "quiet_to": end}
             changes["quiet_days"] = "every" if settings.quiet_days == "none" else (
                 settings.quiet_days
@@ -357,7 +387,7 @@ def campaign_rules(
         config_module.save(settings)
     if (text := courtesy.pause_text(settings, datetime.now().astimezone())) is not None:
         console.print(f"{text}.")
-    for line in courtesy.rules_text(settings) or ["Nenhuma regra: as campanhas medem sempre."]:
+    for line in courtesy.rules_text(settings) or [tr("Nenhuma regra: as campanhas medem sempre.")]:
         console.print(f"• {line}")
 
 
@@ -388,9 +418,11 @@ def campaign_edit(
         try:
             times = plan.parse_times(at) if at is not None else chosen.times
         except ValueError as exc:
-            raise CliError(f"“{exc}” não é um horário. Use algo como 08:00 ou 21:30") from exc
+            raise CliError(
+                tr("“{exc}” não é um horário. Use algo como 08:00 ou 21:30").format(exc=exc)
+            ) from exc
         if not 1 <= len(times) <= plan.MAX_TIMES:
-            raise CliError(f"informe de 1 a {plan.MAX_TIMES} horários por dia")
+            raise CliError(tr("informe de 1 a {most} horários por dia").format(most=plan.MAX_TIMES))
         wanted = chosen.speed_tests_per_day if speed_tests is None else speed_tests
         try:
             changed = service.edit(
@@ -406,12 +438,18 @@ def campaign_edit(
                 room=same_room(db, chosen.scenario_id, room) if room else chosen.room,
             )
         except SchedulerError as exc:
-            raise CliError(f"o sistema não aceitou o agendamento: {exc}", code=4) from exc
+            raise CliError(
+                tr("o sistema não aceitou o agendamento: {exc}").format(exc=exc), code=4
+            ) from exc
         item = service.info(db, changed)
-    console.print(f"Campanha mudada: “{changed.title}” · {plan.times_text(changed.times)}")
+    console.print(
+        tr("Campanha mudada: “{title}” · {times}").format(
+            title=changed.title, times=plan.times_text(changed.times)
+        )
+    )
     line = f"{tr(service.STAGE_TEXT[item.stage])} · {service.progress_text(item)}"
     if item.next_at is not None:
-        line += f" · próxima {textfmt.soon(item.next_at)}"
+        line += tr(" · próxima {soon}").format(soon=textfmt.soon(item.next_at))
     console.print(line)
 
 
@@ -420,17 +458,19 @@ def campaign_resume(query: OptionalQuery = None, db_path: DbOption = None) -> No
     """Volta a medir: uma campanha pausada, ou todas."""
     if query is None:
         config_module.save(config_module.load().with_(paused_until=""))
-        console.print("As campanhas voltaram a medir nos horários delas.")
+        console.print(tr("As campanhas voltaram a medir nos horários delas."))
         return
     with Database.open(db_path) as db:
         chosen = _find(db, query)
         if plan.stage(chosen, datetime.now().astimezone()) is Stage.ENDED:
-            raise CliError("esta campanha já terminou; crie outra com: ispbench campaign add")
+            raise CliError(tr("esta campanha já terminou; crie outra com: ispbench campaign add"))
         try:
             service.resume(db, _scheduler(), chosen, db_path=db_path)
         except SchedulerError as exc:
-            raise CliError(f"o sistema não aceitou o agendamento: {exc}", code=4) from exc
-    console.print(f"Medindo de novo: “{chosen.title}”.")
+            raise CliError(
+                tr("o sistema não aceitou o agendamento: {exc}").format(exc=exc), code=4
+            ) from exc
+    console.print(tr("Medindo de novo: “{title}”.").format(title=chosen.title))
 
 
 @campaign_app.command("remove")
@@ -439,7 +479,11 @@ def campaign_remove(query: QueryArg, db_path: DbOption = None) -> None:
     with Database.open(db_path) as db:
         chosen = _find(db, query)
         service.remove(db, _scheduler(), chosen)
-    console.print(f"Campanha removida: “{chosen.title}”. As medições dela continuam no cenário.")
+    console.print(
+        tr("Campanha removida: “{title}”. As medições dela continuam no cenário.").format(
+            title=chosen.title
+        )
+    )
 
 
 @campaign_app.command("unschedule", hidden=True)
@@ -545,7 +589,7 @@ def _forget(campaign_id: str) -> None:
     try:
         system_scheduler().remove(campaign_id)
     except SchedulerError as exc:
-        console.print(f"O agendamento não saiu do sistema: {exc}")
+        console.print(tr("O agendamento não saiu do sistema: {exc}").format(exc=exc))
 
 
 def _tell(message: service.Message | None, wanted: str, *, ending: bool = False) -> None:
@@ -553,4 +597,4 @@ def _tell(message: service.Message | None, wanted: str, *, ending: bool = False)
         return
     console.print(f"{message.title}. {message.text}")
     if wanted == "all" or (wanted == "problems" and (message.problem or ending)):
-        notify(message.title, message.text)
+        tell(message.title, message.text)

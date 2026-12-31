@@ -21,6 +21,8 @@ import json
 import secrets
 from typing import Any
 
+from ispbench.i18n import tr
+
 VERSION = 1
 PORT = 47815
 """TCP for the tests, UDP for finding each other."""
@@ -66,11 +68,11 @@ async def receive(reader: asyncio.StreamReader) -> dict[str, Any]:
     async with asyncio.timeout(HANDSHAKE_S):
         line = await reader.readline()
     if not line.endswith(b"\n") or len(line) > MAX_LINE:
-        raise LanError("o outro computador não respondeu como o ISP Bench")
+        raise LanError(tr("o outro computador não respondeu como o ISP Bench"))
     try:
         data = json.loads(line)
     except ValueError as exc:
-        raise LanError("o outro computador não respondeu como o ISP Bench") from exc
+        raise LanError(tr("o outro computador não respondeu como o ISP Bench")) from exc
     if not isinstance(data, dict):
-        raise LanError("o outro computador não respondeu como o ISP Bench")
+        raise LanError(tr("o outro computador não respondeu como o ISP Bench"))
     return data

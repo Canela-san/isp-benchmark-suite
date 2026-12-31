@@ -114,6 +114,11 @@ def when(moment: datetime, *, year: bool = False) -> str:
     return _strftime(moment, pattern)
 
 
+def date_text(moment: date) -> str:
+    """``17/12/2026`` or ``17 Dec 2026``."""
+    return _strftime(moment, tr("%d/%m/%Y"))
+
+
 def day(moment: date) -> str:
     """``17/12`` or ``17 Dec``."""
     return _strftime(moment, tr("%d/%m"))

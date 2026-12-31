@@ -20,7 +20,7 @@ from pathlib import Path
 
 from ispbench import config as config_module
 from ispbench import paths, textfmt
-from ispbench.campaigns.notify import notify
+from ispbench.campaigns.notify import tell
 from ispbench.config import Config
 from ispbench.domain import Medium, Outage, Place, PortDrop, Scenario, WatchSpan, new_id
 from ispbench.domain.clock import format_utc, parse_utc
@@ -72,7 +72,7 @@ class World:
     links: Callable[[], list[Link]]
     wall: Callable[[], float] = time.time
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
-    tell: Callable[[str, str], object] = notify
+    tell: Callable[[str, str], object] = tell
     ports: Callable[[], Mapping[str, float]] = dict
 
 

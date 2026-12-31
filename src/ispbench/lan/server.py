@@ -18,6 +18,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from ispbench.i18n import tr
 from ispbench.lan import protocol
 from ispbench.lan.protocol import LanError
 
@@ -90,8 +91,10 @@ class LanServer:
             self._server = await asyncio.start_server(self._accept, self.host, self.port)
         except OSError as exc:
             raise LanError(
-                f"não deu para abrir a porta {self.port}: {exc.strerror or exc}. Já há outro "
-                "servidor ligado neste computador?"
+                tr(
+                    "não deu para abrir a porta {port}: {reason}. Já há outro servidor ligado "
+                    "neste computador?"
+                ).format(port=self.port, reason=exc.strerror or exc)
             ) from exc
         self.port = self._server.sockets[0].getsockname()[1]
         answer = json.dumps(

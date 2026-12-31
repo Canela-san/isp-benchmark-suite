@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 import certifi
 
 from ispbench import __version__
+from ispbench.i18n import tr
 from ispbench.probes import net
 
 TIMEOUT_S = 10.0
@@ -42,9 +43,9 @@ def parse_address(text: str) -> Place:
         parts = urlsplit(clean)
         _ = parts.port  # read here: a port out of range only shows when asked
     except ValueError:
-        raise ValueError("a porta vai de 1 a 65535") from None
+        raise ValueError(tr("a porta vai de 1 a 65535")) from None
     if parts.scheme not in SHARED_PORTS or not parts.hostname:
-        raise ValueError("só endereços http e https")
+        raise ValueError(tr("só endereços http e https"))
     host = parts.hostname
     port = parts.port or SHARED_PORTS[parts.scheme]
     path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
@@ -54,7 +55,7 @@ def parse_address(text: str) -> Place:
     try:
         ascii_host = host.encode("idna").decode()
     except UnicodeError:
-        raise ValueError(f"“{host}” não é um nome de site") from None
+        raise ValueError(tr("“{host}” não é um nome de site").format(host=host)) from None
     if "." not in ascii_host:
         raise ValueError(f"“{host}” não é um nome de site completo, como globo.com")
     return Place(parts.scheme, ascii_host, port, path)
@@ -106,7 +107,7 @@ async def check(
     start = time.perf_counter_ns()
     addresses = await resolve(place.host)
     if not addresses:
-        return failed("dns", "o nome não existe ou o DNS não respondeu")
+        return failed("dns", tr("o nome não existe ou o DNS não respondeu"))
     done |= {"dns_ms": _ms(start), "address": addresses[0]}
     writer: asyncio.StreamWriter | None = None
     try:
@@ -115,7 +116,7 @@ async def check(
             try:
                 reader, writer = await asyncio.open_connection(addresses[0], place.port)
             except ConnectionRefusedError:
-                return failed("connect", "o servidor respondeu que não atende nessa porta")
+                return failed("connect", tr("o servidor respondeu que não atende nessa porta"))
             except OSError as exc:
                 return failed("connect", exc.strerror or str(exc))
             done["connect_ms"] = _ms(start)
@@ -127,7 +128,12 @@ async def check(
                         server_hostname=place.host,
                     )
                 except ssl.SSLCertVerificationError as exc:
-                    return failed("tls", f"certificado inválido: {exc.verify_message}")
+                    return failed(
+                        "tls",
+                        tr("certificado inválido: {verify_message}").format(
+                            verify_message=exc.verify_message
+                        ),
+                    )
                 except (ssl.SSLError, OSError) as exc:
                     return failed("tls", str(exc))
                 done["tls_ms"] = _ms(start)
@@ -141,11 +147,11 @@ async def check(
             line = await reader.readline()
             match = re.match(rb"HTTP/[\d.]+ (\d{3})", line)
             if match is None:
-                return failed("http", "a resposta não é de um site")
+                return failed("http", tr("a resposta não é de um site"))
             done |= {"first_byte_ms": _ms(start), "status": int(match[1])}
     except TimeoutError:
         step = "connect" if "connect_ms" not in done else "tls" if writer is None else "http"
-        return failed(step, f"sem resposta em {TIMEOUT_S:.0f} s")
+        return failed(step, tr("sem resposta em {seconds:.0f} s").format(seconds=TIMEOUT_S))
     except OSError as exc:
         return failed("http", exc.strerror or str(exc))
     finally:

@@ -37,7 +37,7 @@ def scheduler(monkeypatch: pytest.MonkeyPatch) -> MemoryScheduler:
 @pytest.fixture
 def told(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     messages: list[str] = []
-    monkeypatch.setattr(commands, "notify", lambda title, text: messages.append(f"{title}. {text}"))
+    monkeypatch.setattr(commands, "tell", lambda title, text: messages.append(f"{title}. {text}"))
     return messages
 
 

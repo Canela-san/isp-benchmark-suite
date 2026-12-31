@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sys
 
+from ispbench.i18n import tr
 from ispbench.probes.base import (
     TIMED_OUT,
     TIMEOUT_S,
@@ -49,4 +50,6 @@ elif sys.platform == "linux":
 else:
 
     def system_icmp() -> IcmpBackend:
-        raise IcmpUnavailableError(f"sistema não suportado: {sys.platform}")
+        raise IcmpUnavailableError(
+            tr("sistema não suportado: {platform}").format(platform=sys.platform)
+        )

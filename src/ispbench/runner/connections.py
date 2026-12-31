@@ -6,6 +6,7 @@ from collections.abc import Sequence
 
 from ispbench.domain import Medium, Scenario
 from ispbench.egress import Link, can_choose
+from ispbench.i18n import tr
 
 AUTO = "auto"
 """The one the scenario is about, or else the one the system prefers."""
@@ -35,8 +36,10 @@ def pick(links: Sequence[Link], scenario: Scenario, via: str = AUTO) -> list[Lin
     if wanted == ALL:
         if declared is not None and any(link.medium is not declared for link in links):
             raise NoSuchConnectionError(
-                "este cenário é de uma conexão só. Para guardar várias nele: "
-                "ispbench scenario edit CENÁRIO --medium any"
+                tr(
+                    "este cenário é de uma conexão só. Para guardar várias nele: ispbench scenario "
+                    "edit CENÁRIO --medium any"
+                )
             )
         usable = [link for link in links if can_choose(link)]
         return list(usable) if len(usable) > 1 else [None]
@@ -48,12 +51,18 @@ def pick(links: Sequence[Link], scenario: Scenario, via: str = AUTO) -> list[Lin
     medium = _WORDS.get(wanted)
     found = next((x for x in links if x.interface.casefold() == wanted or x.medium is medium), None)
     if found is None:
-        here = ", ".join(x.interface for x in links) or "nenhuma"
-        raise NoSuchConnectionError(f"não há conexão “{via}” ligada agora. Ligadas: {here}")
+        here = ", ".join(x.interface for x in links) or tr("nenhuma")
+        raise NoSuchConnectionError(
+            tr("não há conexão “{via}” ligada agora. Ligadas: {here}").format(via=via, here=here)
+        )
     if len(links) == 1:
         return [None]
     if not can_choose(found):
-        raise NoSuchConnectionError(f"este sistema não deixa escolher a conexão {found.interface}")
+        raise NoSuchConnectionError(
+            tr("este sistema não deixa escolher a conexão {interface}").format(
+                interface=found.interface
+            )
+        )
     return [found]
 
 

@@ -27,6 +27,7 @@ import dns.rcode
 import dns.rdatatype
 
 from ispbench import __version__
+from ispbench.i18n import tr
 from ispbench.probes.base import TIMED_OUT, TIMEOUT_S, ProbeResult, ReplyKind
 
 _UNREACHABLE_ERRNOS = {errno.ENETUNREACH, errno.EHOSTUNREACH}
@@ -145,7 +146,7 @@ async def https_first_byte(
             writer.close()
     elapsed = _elapsed_us(start)
     if not status_line.startswith(b"HTTP/"):
-        return ProbeResult(ReplyKind.ERROR, elapsed, error="resposta sem HTTP")
+        return ProbeResult(ReplyKind.ERROR, elapsed, error=tr("resposta sem HTTP"))
     return ProbeResult(ReplyKind.REPLY, elapsed, responder=address)
 
 

@@ -17,6 +17,8 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any
 
+from ispbench.i18n import tr
+
 SUFFIX = ".ispbackup"
 FORMAT = 1
 MOST_BYTES = 4 * 1024**3
@@ -83,7 +85,7 @@ def pack(database: Path, destination: Path, inside: Inside,
     said = {k: v for k, v in asdict(inside).items() if v not in ("", None)}
     head = json.dumps({"format": FORMAT, **said}, ensure_ascii=False).encode()
     if len(head) > _MOST_HEADER:
-        raise ValueError("cabeçalho grande demais")
+        raise ValueError(tr("cabeçalho grande demais"))
     size, done = max(1, database.stat().st_size), 0
     temporary = destination.with_name(destination.name + ".tmp")
     try:
@@ -141,16 +143,16 @@ def unpack(path: Path, destination: Path, most: int = MOST_BYTES,
         with path.open("rb") as raw, zstd.ZstdFile(raw) as packed, destination.open("wb") as out:
             while chunk := packed.read(_CHUNK):
                 if done == 0 and not chunk.startswith(SQLITE_HEADER):
-                    raise BadArchiveError("não há um banco de dados do ISP Bench no arquivo")
+                    raise BadArchiveError(tr("não há um banco de dados do ISP Bench no arquivo"))
                 done += len(chunk)
                 if done > most:
-                    raise BadArchiveError("o arquivo é grande demais para ser um backup")
+                    raise BadArchiveError(tr("o arquivo é grande demais para ser um backup"))
                 out.write(chunk)
                 on_progress(min(1.0, raw.tell() / size))
     except (zstd.ZstdError, EOFError) as exc:
-        raise BadArchiveError("o arquivo está danificado ou incompleto") from exc
+        raise BadArchiveError(tr("o arquivo está danificado ou incompleto")) from exc
     if done == 0:
-        raise BadArchiveError("o arquivo está vazio")
+        raise BadArchiveError(tr("o arquivo está vazio"))
 
 
 def check(database: Path) -> None:
@@ -159,9 +161,9 @@ def check(database: Path) -> None:
         with closing(sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)) as conn:
             conn.execute("PRAGMA trusted_schema = OFF")
             if conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
-                raise BadArchiveError("o arquivo está danificado")
+                raise BadArchiveError(tr("o arquivo está danificado"))
     except sqlite3.Error as exc:
-        raise BadArchiveError(f"o arquivo está danificado: {exc}") from exc
+        raise BadArchiveError(tr("o arquivo está danificado: {exc}").format(exc=exc)) from exc
 
 
 __all__ = ["MOST_BYTES", "SUFFIX", "BadArchiveError", "Inside", "check", "count", "is_archive",

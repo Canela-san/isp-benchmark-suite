@@ -15,12 +15,13 @@ import typer
 
 from ispbench.cli.base import CliError, app, console
 from ispbench.domain import Medium
+from ispbench.i18n import N_, tr
 from ispbench.lan import protocol
 from ispbench.lan.client import LanSpeed, Partner, PartnerEcho, connect, discover
 from ispbench.lan.protocol import LanError
 from ispbench.lan.server import LanServer
 
-MEDIUM_WARNING = (
+MEDIUM_WARNING = N_(
     "Este computador está no Wi-Fi. O resultado vai misturar os dois lados: para medir só o Wi-Fi "
     "do outro computador, ligue este ao roteador por cabo."
 )
@@ -54,17 +55,27 @@ def serve(
         match event["event"]:
             case "serving":
                 code = event["code"]
-                console.print(f"Código: [bold]{code[:3]} {code[3:]}[/]")
-                console.print("No outro computador: ispbench run --profile lan --code " + code)
-                console.print("Ctrl+C desliga.", style="dim")
+                console.print(
+                    tr("Código: [bold]{code} {code2}[/]").format(code=code[:3], code2=code[3:])
+                )
+                console.print(
+                    tr("No outro computador: ispbench run --profile lan --code {code}").format(
+                        code=code
+                    )
+                )
+                console.print(tr("Ctrl+C desliga."), style="dim")
             case "client":
-                console.print(f"Atendendo {event['address']}…")
+                console.print(tr("Atendendo {address}…").format(address=event["address"]))
             case "wrong_code":
-                console.print(f"[yellow]Código errado vindo de {event['address']}[/]")
+                console.print(
+                    tr("[yellow]Código errado vindo de {address}[/]").format(
+                        address=event["address"]
+                    )
+                )
             case "stopped" if event["reason"] == "wrong_codes":
-                console.print("[red]Desliguei: muitos códigos errados.[/]")
+                console.print(tr("[red]Desliguei: muitos códigos errados.[/]"))
             case "stopped":
-                console.print("Desliguei: ninguém usou por um bom tempo.")
+                console.print(tr("Desliguei: ninguém usou por um bom tempo."))
 
     async def work() -> None:
         server = LanServer(port=port, medium=medium, sink=show)
@@ -73,13 +84,13 @@ def serve(
         await server.run()
 
     if kind is Medium.WIFI and not as_json:
-        console.print(f"[yellow]![/] {MEDIUM_WARNING}")
+        console.print(f"[yellow]![/] {tr(MEDIUM_WARNING)}")
     try:
         asyncio.run(work())
     except LanError as exc:
         raise CliError(str(exc), code=4) from exc
     except KeyboardInterrupt:
-        console.print("Desligado.")
+        console.print(tr("Desligado."))
 
 
 def _stop_when_the_window_closes(loop: asyncio.AbstractEventLoop, server: LanServer) -> None:
@@ -104,16 +115,22 @@ async def find_partner(address: str | None) -> Partner:
         try:
             return Partner(host, int(port) if port else protocol.PORT)
         except ValueError:
-            raise LanError(f"“{address}” não é um endereço como 192.168.0.10") from None
+            raise LanError(
+                tr("“{address}” não é um endereço como 192.168.0.10").format(address=address)
+            ) from None
     found = await discover()
     if not found:
         raise LanError(
-            "não achei nenhum parceiro na rede. No outro computador, rode: ispbench serve. Se ele "
-            "já está ligado, informe o endereço com --partner"
+            tr(
+                "não achei nenhum parceiro na rede. No outro computador, rode: ispbench serve. "
+                "Se ele já está ligado, informe o endereço com --partner"
+            )
         )
     if len(found) > 1:
         names = ", ".join(f"{p.name} ({p.address})" for p in found)
-        raise LanError(f"há mais de um parceiro; escolha com --partner: {names}")
+        raise LanError(
+            tr("há mais de um parceiro; escolha com --partner: {names}").format(names=names)
+        )
     return found[0]
 
 
@@ -124,7 +141,7 @@ async def partner_session(
     """The partner, already sure of the code: a wrong one is told before measuring anything."""
     clean = protocol.clean_code(code)
     if len(clean) != protocol.CODE_DIGITS:
-        raise LanError(f"o código tem {protocol.CODE_DIGITS} números, como 482 913")
+        raise LanError(tr("o código tem {n} números, como 482 913").format(n=protocol.CODE_DIGITS))
     partner = await find_partner(address)
     async with connect(partner, clean, "echo"):
         pass

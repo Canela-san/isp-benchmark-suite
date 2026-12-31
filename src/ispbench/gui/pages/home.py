@@ -9,7 +9,7 @@ from datetime import datetime
 from functools import partial
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QShowEvent
+from PySide6.QtGui import QCursor, QShowEvent
 from PySide6.QtWidgets import (
     QBoxLayout,
     QGridLayout,
@@ -30,7 +30,7 @@ from ispbench.campaigns.plan import Stage
 from ispbench.deciding import Found
 from ispbench.domain import Medium, Profile, Scenario
 from ispbench.environment import signal_word
-from ispbench.gui import charts, dialogs, icons, library
+from ispbench.gui import charts, dialogs, icons, library, news
 from ispbench.gui.cable_card import cable_notice
 from ispbench.gui.context import AppContext
 from ispbench.gui.dns_help import notice_card
@@ -85,6 +85,17 @@ LOOK_MS = 15_000
 """How often the connections are looked at while the screen is open."""
 HERO_SIDE_BY_SIDE = 860
 """Room for the last result beside the buttons."""
+PARTS = (
+    ("follow", N_("Vou jogar e Vou entrar numa reunião")),
+    ("connections", N_("Por conexão")),
+    ("rooms", N_("Por cômodo")),
+    ("verdicts", N_("Para o que serve")),
+    ("next", N_("Próximo passo e novidades")),
+    ("falls", N_("Quedas dos últimos dias")),
+    ("campaign", N_("Campanhas")),
+    ("days", N_("O gráfico dos dias")),
+)
+"""What the person may take off this screen. What is wrong right now always shows."""
 WHOLE_HOME = ""
 Same = tuple[Medium | None, str | None, str | None]
 """The medium, the connection and the room that the screen is about."""
@@ -132,6 +143,8 @@ class HomePage(Page):
     open_outages = Signal()
     follow = Signal(str)
     """``game`` or ``meeting``: follow it from now on; empty to see the ones of before."""
+    go = Signal(str)
+    """A screen, or a part of the settings (``settings:backup``)."""
     open_isps = Signal(str)
     """The tab of the ISPs to open."""
     see_example = Signal()
@@ -194,6 +207,9 @@ class HomePage(Page):
         named = shown is not None and (several or medium is not None)
         what = [shown.name if shown and named else None, last_any.run.room if last_any else None]
         self.add(self._hero(scenario, last_any, " · ".join(w for w in what if w) or None))
+        told = news.card(ctx, self.go.emit, self._refresh_here, measured_once=last_any is not None)
+        if told is not None:
+            self.add(told)
         falls = self._falls(scenario, medium)
         state = watching.current()
         if falls is not None and state is not None and state.status is Status.DOWN:
@@ -208,31 +224,57 @@ class HomePage(Page):
             self.add(self._none_by(scenario, medium, counts))
             self.body.addStretch(1)
             return
-        if several:
+        if several and self._shows("connections"):
             self.add(self._by_connection(scenario, found, shown))
-        if len(rooms) > 1:
+        if len(rooms) > 1 and self._shows("rooms"):
             self.add(self._by_room(scenario, rooms, place, everywhere))
-        self.add(self._verdicts(recent, place.room if place else None))
+        if self._shows("verdicts"):
+            self.add(self._verdicts(recent, place.room if place else None))
         changed = self._scene_notice(recent, scenario)
         if changed is not None:
             self.add(changed)
         self.next_place = QWidget()
         self.next_place.setLayout(column(spacing=16))
         self.add(self.next_place)
+        self.next_place.setVisible(self._shows("next"))
         self._show_next()
         notice = self._dns_notice(recent)
         if notice is not None:
             self.add(notice)
-        if falls is not None:
+        if falls is not None and self._shows("falls"):
             self.add(falls)
         campaign = self._campaign(scenario, last_any is not None)
-        if campaign is not None:
+        if campaign is not None and self._shows("campaign"):
             self.add(campaign)
         same = (medium, shown.key if shown else None, place.room if place else None)
-        self.add(self._days(recent, scenario.plan_down_mbps, same))
+        if self._shows("days"):
+            self.add(self._days(recent, scenario.plan_down_mbps, same))
+        self.add(row(None, link(tr("Escolher o que aparece aqui"), self._choose_parts)))
         self.body.addStretch(1)
 
     # --- parts ----------------------------------------------------------------------------------
+
+    def _shows(self, part: str) -> bool:
+        return part not in self.ctx.config.home_hidden
+
+    def _choose_parts(self) -> None:
+        menu = self.parts_menu()
+        menu.exec(QCursor.pos())
+        menu.deleteLater()
+
+    def parts_menu(self) -> QMenu:
+        menu = QMenu(self)
+        for key, name in PARTS:
+            action = menu.addAction(tr(name))
+            action.setCheckable(True)
+            action.setChecked(self._shows(key))
+            action.toggled.connect(partial(self._show_part, key))
+        return menu
+
+    def _show_part(self, part: str, shown: bool) -> None:
+        hidden = [key for key, _ in PARTS if not (shown if key == part else self._shows(key))]
+        self.ctx.save_config(self.ctx.config.with_(home_hidden=tuple(hidden)))
+        self._refresh_here()
 
     def _medium_line(
         self, scenario: Scenario, only: str, counts: dict[Medium | None, int]
@@ -519,7 +561,8 @@ class HomePage(Page):
         actions = row(test, slow, None, spacing=14)
         actions_width = test.minimumSizeHint().width() + slow.minimumSizeHint().width() + 14
         left.addLayout(actions)
-        left.addLayout(self._follow_line())
+        if self._shows("follow"):
+            left.addLayout(self._follow_line())
         left.addSpacing(4)
         left.addLayout(self._where_line(scenario))
         left.addLayout(self._profile_line())

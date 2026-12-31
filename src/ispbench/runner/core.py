@@ -43,6 +43,7 @@ from ispbench.domain import (
     new_id,
 )
 from ispbench.domain.clock import utc_now
+from ispbench.i18n import tr
 from ispbench.localtz import local_zone_name
 from ispbench.netinfo import Around, NetContext
 from ispbench.netinfo.hardware import CpuTime, Moment
@@ -244,7 +245,9 @@ class Runner:
                     host = plan.host or plan.address
                     return await self.kit.https(host, plan.address, plan.path, timeout * 2)
                 case ProbeKind.ECHO:
-                    return ProbeResult(ReplyKind.ERROR, error="sem parceiro")  # see ispbench.lan
+                    return ProbeResult(
+                        ReplyKind.ERROR, error=tr("sem parceiro")
+                    )  # see ispbench.lan
         except Exception as exc:
             return ProbeResult(ReplyKind.ERROR, error=f"{type(exc).__name__}: {exc}")
 
@@ -460,7 +463,7 @@ class Runner:
         context = await self._read_scene()
         if kit.icmp is None:
             self._flags.add(flags.ICMP_UNAVAILABLE)
-            self._warn("icmp_unavailable", kit.icmp_problem or "ping indisponível")
+            self._warn("icmp_unavailable", kit.icmp_problem or tr("ping indisponível"))
 
         path_task = self._spawn(self._read_path()) if kit.icmp is not None else None
         nat_task = self._spawn(self._check_nat()) if kit.nat is not None else None
@@ -552,11 +555,16 @@ class Runner:
             found = [name for name in missing if resolved.get((name, 4))]
             if found:
                 self._context["system_dns_missed"] = found
-                self._warn("dns_missed", f"o DNS em uso não achou: {', '.join(found)}")
+                self._warn(
+                    "dns_missed",
+                    tr("o DNS em uso não achou: {names}").format(names=", ".join(found)),
+                )
             missing = [name for name in missing if name not in found]
         if missing:
             self._context["unresolved_targets"] = missing
-            self._warn("unresolved", f"sem endereço para: {', '.join(missing)}")
+            self._warn(
+                "unresolved", tr("sem endereço para: {names}").format(names=", ".join(missing))
+            )
         return resolved
 
     async def _check_ipv6(
@@ -602,12 +610,12 @@ class Runner:
                 port = await self._gateway_port(gateway)
                 plan = SeriesPlan(GATEWAY, gateway, ProbeKind.TCP, port=port) if port else None
                 if plan is None:
-                    self._warn("gateway_silent", "o roteador não respondeu por TCP")
+                    self._warn("gateway_silent", tr("o roteador não respondeu por TCP"))
             if plan is not None:
                 idle.append(plan)
                 load.append(plan)
         else:
-            self._warn("no_gateway", "roteador não encontrado")
+            self._warn("no_gateway", tr("roteador não encontrado"))
         if icmp and self._path is not None and self._path.isp_edge is not None:
             idle.append(
                 SeriesPlan(ISP_EDGE, self._path.isp_edge, ProbeKind.ICMP, flags=(flags.ISP_EDGE,))
@@ -745,7 +753,7 @@ class Runner:
                         provider=provider.name,
                         direction=direction,
                         status=ResultStatus.FAILED,
-                        error="o provedor do teste de velocidade não respondeu",
+                        error=tr("o provedor do teste de velocidade não respondeu"),
                     )
                 )
                 self._emit("phase_finished", phase=str(direction))
@@ -834,7 +842,7 @@ class Runner:
     async def _trace_routes(self, phase: Phase) -> None:
         icmp = self.kit.icmp
         if icmp is None:
-            self._warn("route_skipped", "a rota precisa de ping, que não está disponível")
+            self._warn("route_skipped", tr("a rota precisa de ping, que não está disponível"))
             return
 
         async def one(target_id: str, address: str) -> RouteTrace:

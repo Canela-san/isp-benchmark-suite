@@ -18,6 +18,7 @@ from ispbench import textfmt
 from ispbench.analysis.stats import summarize_rtts
 from ispbench.cli.base import CliError, DbOption, console, tool_app
 from ispbench.cli.scenarios import resolve_scenario
+from ispbench.i18n import N_, tr
 from ispbench.probes import IcmpBackend, IcmpUnavailableError, system_icmp
 from ispbench.storage import Database
 
@@ -39,7 +40,7 @@ def _icmp() -> IcmpBackend:
     try:
         return system_icmp()
     except IcmpUnavailableError as exc:
-        raise CliError(f"{exc}. Veja: ispbench doctor") from exc
+        raise CliError(tr("{exc}. Veja: ispbench doctor").format(exc=exc)) from exc
 
 
 async def _address(host: str) -> str:
@@ -48,7 +49,7 @@ async def _address(host: str) -> str:
     name = host.strip().removeprefix("https://").removeprefix("http://").split("/")[0]
     found = await net.resolve(name)
     if not found:
-        raise CliError(f"não achei o endereço de “{host}”")
+        raise CliError(tr("não achei o endereço de “{host}”").format(host=host))
     return found[0]
 
 
@@ -67,28 +68,37 @@ def tool_dns(as_json: JsonOption = False) -> None:
         _event("done", best=best.address if best else None, name=best.name if best else None)
         return
     table = Table()
-    for name in ("Servidor", "Endereço"):
+    for name in (tr("Servidor"), tr("Endereço")):
         table.add_column(name)
-    for name in ("Site famoso", "Site menos visitado", "Sem resposta"):
+    for name in (tr("Site famoso"), tr("Site menos visitado"), tr("Sem resposta")):
         table.add_column(name, justify="right")
     for r in results:
         table.add_row(
-            f"[bold]{r.name}[/] (em uso)" if r.system else r.name,
+            tr("[bold]{name}[/] (em uso)").format(name=r.name) if r.system else r.name,
             r.address,
             textfmt.ms(r.cached_ms),
             textfmt.ms(r.uncached_ms),
-            f"{r.lost} de {r.asked}" if r.lost else "",
+            tr("{lost} de {asked}").format(lost=r.lost, asked=r.asked) if r.lost else "",
         )
     console.print(table)
     for r in results:
         if r.redirects:
-            console.print(f"[yellow]![/] {r.name} responde por sites que não existem.")
+            console.print(
+                tr("[yellow]![/] {name} responde por sites que não existem.").format(name=r.name)
+            )
     if best is None:
-        console.print("O DNS em uso está bom: trocar não faria diferença que dê para sentir.")
+        console.print(tr("O DNS em uso está bom: trocar não faria diferença que dê para sentir."))
     else:
         console.print(
-            f"Vale trocar para o {best.name} ({best.address}): {textfmt.ms(best.cached_ms)} nos "
-            f"sites famosos e {textfmt.ms(best.uncached_ms)} nos menos visitados."
+            tr(
+                "Vale trocar para o {name} ({address}): {ms} nos sites famosos e {ms2} "
+                "nos menos visitados."
+            ).format(
+                name=best.name,
+                address=best.address,
+                ms=textfmt.ms(best.cached_ms),
+                ms2=textfmt.ms(best.uncached_ms),
+            )
         )
 
 
@@ -109,10 +119,10 @@ def tool_site(
         _event("done", **result.as_dict())
         return
     steps = (
-        ("dns", "Achar o endereço (DNS)", result.dns_ms),
-        ("connect", "Conectar", result.connect_ms),
-        ("tls", "Combinar a criptografia", result.tls_ms),
-        ("http", "Receber o primeiro byte", result.first_byte_ms),
+        ("dns", tr("Achar o endereço (DNS)"), result.dns_ms),
+        ("connect", tr("Conectar"), result.connect_ms),
+        ("tls", tr("Combinar a criptografia"), result.tls_ms),
+        ("http", tr("Receber o primeiro byte"), result.first_byte_ms),
     )
     for step, name, value in steps:
         if step == result.failed_at:
@@ -120,7 +130,11 @@ def tool_site(
             raise typer.Exit(1)
         if value is not None:
             console.print(f"[green]✓[/] {name}: {textfmt.ms(value)}")
-    console.print(f"No ar, resposta {result.status}, em {textfmt.ms(result.total_ms)} no total.")
+    console.print(
+        tr("No ar, resposta {status}, em {ms} no total.").format(
+            status=result.status, ms=textfmt.ms(result.total_ms)
+        )
+    )
 
 
 @tool_app.command("port")
@@ -138,9 +152,9 @@ def tool_port(
             async with asyncio.timeout(5):
                 _, writer = await asyncio.open_connection(address, port)
         except TimeoutError:
-            return False, None, "sem resposta: fechada por um firewall ou fora do ar"
+            return False, None, tr("sem resposta: fechada por um firewall ou fora do ar")
         except ConnectionRefusedError:
-            return False, None, "fechada: o servidor respondeu que ninguém atende nela"
+            return False, None, tr("fechada: o servidor respondeu que ninguém atende nela")
         except OSError as exc:
             return False, None, exc.strerror or str(exc)
         elapsed = (time.perf_counter() - start) * 1000
@@ -179,18 +193,18 @@ def tool_route(
         _event("done", reached=reached)
         return
     table = Table()
-    for name in ("Salto", "Endereço", "Perda", "Média", "Pior"):
-        table.add_column(name, justify="left" if name == "Endereço" else "right")
+    for name in (tr("Salto"), tr("Endereço"), tr("Perda"), tr("Média"), tr("Pior")):
+        table.add_column(name, justify="left" if name == tr("Endereço") else "right")
     for hop in hops:
         table.add_row(
             str(hop.hop),
-            hop.address or "não responde",
+            hop.address or tr("não responde"),
             textfmt.pct(hop.loss_pct) if hop.address else "",
             textfmt.ms(hop.rtt_avg_ms) if hop.address else "",
             textfmt.ms(hop.rtt_worst_ms) if hop.address else "",
         )
     console.print(table)
-    console.print("Chegou ao destino." if reached else "O destino não responde a ping.")
+    console.print(tr("Chegou ao destino.") if reached else tr("O destino não responde a ping."))
 
 
 @tool_app.command("ping")
@@ -218,7 +232,9 @@ def tool_ping(
                 if not _event("row", ms=value):
                     return
             else:
-                console.print(textfmt.ms(value) if value is not None else "[red]sem resposta[/]")
+                console.print(
+                    textfmt.ms(value) if value is not None else tr("[red]sem resposta[/]")
+                )
             if count == 0 or len(samples) < count:
                 await asyncio.sleep(max(0.0, 1.0 - (time.monotonic() - start)))
 
@@ -230,9 +246,17 @@ def tool_ping(
         return
     if s.sent:
         console.print(
-            f"{s.sent} enviados, perda de {textfmt.pct(s.loss_pct)}. Mediana "
-            f"{textfmt.ms(s.p50_ms)}, p95 {textfmt.ms(s.p95_ms)}, pior {textfmt.ms(s.max_ms)}, "
-            f"jitter {textfmt.ms(s.jitter_ms)}."
+            tr(
+                "{sent} enviados, perda de {pct}. Mediana {ms}, p95 {ms2}, pior {ms3}, jitter "
+                "{ms4}."
+            ).format(
+                sent=s.sent,
+                pct=textfmt.pct(s.loss_pct),
+                ms=textfmt.ms(s.p50_ms),
+                ms2=textfmt.ms(s.p95_ms),
+                ms3=textfmt.ms(s.max_ms),
+                ms4=textfmt.ms(s.jitter_ms),
+            )
         )
 
 
@@ -250,11 +274,15 @@ def tool_channels(as_json: JsonOption = False, simulate: SimulateOption = False)
 
     context = netinfo.collect() if not simulate else None
     if context is not None and context.wifi is None:
-        raise CliError("o computador não está no Wi-Fi, e só ele ouve as redes em volta")
+        raise CliError(tr("o computador não está no Wi-Fi, e só ele ouve as redes em volta"))
     found = simulated_air() if context is None else netinfo.heard(context)
     if not found:
-        raise CliError("o sistema não informou as redes em volta. No Windows, isto pede a "
-                       "permissão de Localização; no Linux, o NetworkManager")  # fmt: skip
+        raise CliError(
+            tr(
+                "o sistema não informou as redes em volta. No Windows, isto pede a permissão "
+                "de Localização; no Linux, o NetworkManager"
+            )
+        )
     air = read_air(found)
     gateway = context.gateway_v4 if context is not None else "192.168.1.1"
     if as_json:
@@ -262,21 +290,33 @@ def tool_channels(as_json: JsonOption = False, simulate: SimulateOption = False)
         return
     for band in air.bands:
         name = textfmt.number(band.band, 1 if band.band == 2.4 else 0)
-        console.print(f"[bold]{name} GHz[/]: {band.networks} redes de outras casas")
+        console.print(
+            tr("[bold]{name} GHz[/]: {networks} redes de outras casas").format(
+                name=name, networks=band.networks
+            )
+        )
         table = Table()
-        for title in ("Canal", "Redes", "Mais forte"):
+        for title in (tr("Canal"), tr("Redes"), tr("Mais forte")):
             table.add_column(title, justify="right")
         for busy in band.busy:
-            here = " (o seu)" if busy.channel == band.channel else ""
+            here = tr(" (o seu)") if busy.channel == band.channel else ""
             table.add_row(f"{busy.channel}{here}", str(busy.networks),
                           f"{textfmt.number(busy.strongest_dbm, 0)} dBm")  # fmt: skip
         console.print(table)
         if band.now is None:
             continue
         if band.best is None:
-            console.print(f"O canal {band.channel} está bom: trocar não mudaria muito.")
+            console.print(
+                tr("O canal {channel} está bom: trocar não mudaria muito.").format(
+                    channel=band.channel
+                )
+            )
         else:
-            console.print(f"Vale trocar do canal {band.channel} para o {band.best.channel}.")
+            console.print(
+                tr("Vale trocar do canal {channel} para o {to}.").format(
+                    channel=band.channel, to=band.best.channel
+                )
+            )
 
 
 @tool_app.command("mesh")
@@ -289,7 +329,7 @@ def tool_mesh(as_json: JsonOption = False, simulate: SimulateOption = False) -> 
     context = netinfo.collect()
     gateway = context.gateway_v4 or context.gateway_v6
     if not simulate and (context.wifi is None or gateway is None):
-        raise CliError("o computador não está no Wi-Fi")
+        raise CliError(tr("o computador não está no Wi-Fi"))
     watch = RoamWatch()
     began = time.monotonic()
 
@@ -321,8 +361,11 @@ def tool_mesh(as_json: JsonOption = False, simulate: SimulateOption = False) -> 
             if roam is not None and as_json:
                 _event("roam", **dataclasses.asdict(roam))
             elif roam is not None:
-                console.print(f"Passou do aparelho {roam.before} para o {roam.after}: "
-                              f"{textfmt.ms(roam.stopped_ms)} sem resposta")  # fmt: skip
+                console.print(
+                    tr("Passou do aparelho {before} para o {after}: {ms} sem resposta").format(
+                        before=roam.before, after=roam.after, ms=textfmt.ms(roam.stopped_ms)
+                    )
+                )
             if as_json and not _event(
                 "row", node=watch.node, signal=signal, ms=wait if answered else None,
                 stuck=watch.stuck,
@@ -335,7 +378,7 @@ def tool_mesh(as_json: JsonOption = False, simulate: SimulateOption = False) -> 
         asyncio.run(work())
 
 
-WAYS = (("São Paulo", "valve-gru"), ("o Google", "google"), ("os EUA", "aws-us"))
+WAYS = ((N_("São Paulo"), "valve-gru"), (N_("o Google"), "google"), (N_("os EUA"), "aws-us"))
 """Targets of the catalog whose way says something: one close, one everywhere and one far."""
 
 
@@ -382,7 +425,7 @@ def tool_network(
             look.check_ports(net.resolve),
             *(way(target_id) for _, target_id in WAYS),
         )
-        named = [(name, hops) for (name, _), hops in zip(WAYS, routes, strict=True)]
+        named = [(tr(name), hops) for (name, _), hops in zip(WAYS, routes, strict=True)]
         return look.as_data(dns_found, ipv6, ports, named)
 
     data = _simulated_check() if simulate else asyncio.run(work())
@@ -398,7 +441,10 @@ def tool_network(
         console.print(f"{colors[each.level]} [bold]{each.title}.[/] {each.text}")
     for name, hops in look.ways(data):
         if hops:
-            console.print(f"Até {name}: " + " → ".join(f"{h.name} ({h.country})" for h in hops))
+            console.print(
+                tr("Até {name}: ").format(name=name)
+                + " → ".join(f"{h.name} ({h.country})" for h in hops)
+            )
 
 
 def _simulated_check() -> dict[str, Any]:
@@ -408,9 +454,9 @@ def _simulated_check() -> dict[str, Any]:
     ports = {str(p.number): p.number != 25 for p in look.PORTS}
     return look.as_data(
         {"invents": True, "caught": False, "public": True}, "none", ports,
-        [("São Paulo", [near, look.Hop(64501, "Ponto de troca", "BR")]),
-         ("o Google", [near, look.Hop(15169, "Google LLC", "US")]),
-         ("os EUA", [near, look.Hop(64502, "Rede de trânsito", "US"),
+        [(tr("São Paulo"), [near, look.Hop(64501, tr("Ponto de troca"), "BR")]),
+         (tr("o Google"), [near, look.Hop(15169, "Google LLC", "US")]),
+         (tr("os EUA"), [near, look.Hop(64502, tr("Rede de trânsito"), "US"),
                   look.Hop(14618, "Amazon.com, Inc.", "US")])],
     )  # fmt: skip
 
@@ -439,7 +485,7 @@ def _simulated_world(kind: str) -> Any:
     def signal() -> float | None:
         return -79.0 if 27 <= (time.monotonic() - began) % 90 < 36 else -58.0
 
-    name = "São Paulo" if kind == "game" else "Google"
+    name = tr("São Paulo") if kind == "game" else "Google"
     return World(echo=echo, router="192.0.2.1", server="203.0.113.7", server_name=name,
                  signal=signal, traffic=lambda: 0)  # fmt: skip
 
@@ -458,7 +504,7 @@ def _real_world(kind: str) -> Any:
     games = [t for t in builtin_catalog().targets if t.category is Category.GAMES]
     server, name = ("8.8.8.8", "Google")
     if kind == "game" and games:
-        server, name = games[0].hosts[0], "São Paulo"
+        server, name = games[0].hosts[0], tr("São Paulo")
 
     def signal() -> float | None:
         wifi = netinfo.wifi_now(context) if context.wifi is not None else None
@@ -529,7 +575,7 @@ def tool_follow(
         _event("finished", session=None if made is None else made.id)
         return
     if made is None:
-        console.print("Foi curto demais para guardar: são precisos 30 segundos.")
+        console.print(tr("Foi curto demais para guardar: são precisos 30 segundos."))
         return
     console.print(unpacked(made.data).text)
 
@@ -553,7 +599,7 @@ def tool_calc(
     from ispbench.tools import calc
 
     speed = textfmt.number(calc.megabytes_per_second(mbps), 1)
-    console.print(f"{textfmt.mbps(mbps)} são {speed} MB/s.")
+    console.print(tr("{mbps} são {speed} MB/s.").format(mbps=textfmt.mbps(mbps), speed=speed))
     if gigabytes:
         wait = calc.download_seconds(gigabytes, mbps)
         console.print(f"{textfmt.number(gigabytes, 1)} GB levam {textfmt.seconds(wait)}.")

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from ispbench import __version__, paths
+from ispbench.i18n import N_, tr
 from ispbench.storage import migrations
 from ispbench.storage.database import MIN_SQLITE
 
@@ -103,12 +104,14 @@ def check_data_dir() -> Check:
     except OSError as exc:
         return Check(
             "data_dir",
-            "Pasta de dados",
+            tr("Pasta de dados"),
             Level.ERROR,
-            f"não dá para gravar em {folder}: {exc.strerror or exc}",
-            "Verifique as permissões da pasta ou defina outra em ISPBENCH_DATA_DIR.",
+            tr("não dá para gravar em {folder}: {reason}").format(
+                folder=folder, reason=exc.strerror or exc
+            ),
+            tr("Verifique as permissões da pasta ou defina outra em ISPBENCH_DATA_DIR."),
         )
-    return Check("data_dir", "Pasta de dados", Level.OK, str(folder))
+    return Check("data_dir", tr("Pasta de dados"), Level.OK, str(folder))
 
 
 def check_sqlite() -> Check:
@@ -116,12 +119,19 @@ def check_sqlite() -> Check:
         wanted = ".".join(map(str, MIN_SQLITE))
         return Check(
             "sqlite",
-            "Banco de dados (SQLite)",
+            tr("Banco de dados (SQLite)"),
             Level.ERROR,
-            f"versão {sqlite3.sqlite_version}; é preciso a {wanted} ou mais nova",
-            "Atualize o sistema ou use o pacote do ISP Bench, que traz o próprio SQLite.",
+            tr("versão {sqlite_version}; é preciso a {wanted} ou mais nova").format(
+                sqlite_version=sqlite3.sqlite_version, wanted=wanted
+            ),
+            tr("Atualize o sistema ou use o pacote do ISP Bench, que traz o próprio SQLite."),
         )
-    return Check("sqlite", "Banco de dados (SQLite)", Level.OK, f"versão {sqlite3.sqlite_version}")
+    return Check(
+        "sqlite",
+        tr("Banco de dados (SQLite)"),
+        Level.OK,
+        tr("versão {sqlite_version}").format(sqlite_version=sqlite3.sqlite_version),
+    )
 
 
 def check_database() -> Check:
@@ -129,9 +139,9 @@ def check_database() -> Check:
     if not db.exists():
         return Check(
             "database",
-            "Suas medições",
+            tr("Suas medições"),
             Level.INFO,
-            "ainda não há banco; ele é criado na primeira medição ou importação",
+            tr("ainda não há banco; ele é criado na primeira medição ou importação"),
         )
     try:
         conn = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True)
@@ -143,30 +153,36 @@ def check_database() -> Check:
     except sqlite3.Error as exc:
         return Check(
             "database",
-            "Suas medições",
+            tr("Suas medições"),
             Level.ERROR,
-            f"não foi possível ler {db}: {exc}",
-            "Feche outros programas que estejam usando o arquivo e tente de novo.",
+            tr("não foi possível ler {db}: {exc}").format(db=db, exc=exc),
+            tr("Feche outros programas que estejam usando o arquivo e tente de novo."),
         )
     latest = migrations.latest_version()
     if version > latest:
         return Check(
             "database",
-            "Suas medições",
+            tr("Suas medições"),
             Level.ERROR,
-            f"o banco é da versão {version} do esquema, mais nova que a deste app ({latest})",
-            "Atualize o ISP Bench.",
+            tr(
+                "o banco é da versão {version} do esquema, mais nova que a deste app ({latest})"
+            ).format(version=version, latest=latest),
+            tr("Atualize o ISP Bench."),
         )
-    detail = f"{runs} medições em {db} (esquema {version})"
+    detail = tr("{runs} medições em {db} (esquema {version})").format(
+        runs=runs, db=db, version=version
+    )
     if version < latest:
-        detail += f"; será atualizado para o esquema {latest}, com backup antes"
-    return Check("database", "Suas medições", Level.OK, detail)
+        detail += tr("; será atualizado para o esquema {latest}, com backup antes").format(
+            latest=latest
+        )
+    return Check("database", tr("Suas medições"), Level.OK, detail)
 
 
-_ICMP = "Ping sem administrador (ICMP)"
-_WIFI = "Dados do Wi-Fi"
-_ROUTE = "Rota até os servidores"
-_SCHEDULER = "Agendamento de medições"
+_ICMP = N_("Ping sem administrador (ICMP)")
+_WIFI = N_("Dados do Wi-Fi")
+_ROUTE = N_("Rota até os servidores")
+_SCHEDULER = N_("Agendamento de medições")
 
 
 def _run_quiet(*argv: str) -> int | None:
@@ -184,32 +200,44 @@ if sys.platform == "win32":
         try:
             ctypes.WinDLL("iphlpapi").IcmpCreateFile  # noqa: B018
         except OSError, AttributeError:
-            return Check("icmp", _ICMP, Level.ERROR, "IcmpSendEcho indisponível no Windows")
-        return Check("icmp", _ICMP, Level.OK, "IcmpSendEcho2 do Windows")
+            return Check("icmp", tr(_ICMP), Level.ERROR, tr("IcmpSendEcho indisponível no Windows"))
+        return Check("icmp", tr(_ICMP), Level.OK, tr("IcmpSendEcho2 do Windows"))
 
     def check_wifi() -> Check:
         try:
             ctypes.WinDLL("wlanapi")
         except OSError:
             return Check(
-                "wifi", _WIFI, Level.INFO, "sem o serviço de Wi-Fi (computador só com cabo?)"
+                "wifi",
+                tr(_WIFI),
+                Level.INFO,
+                tr("sem o serviço de Wi-Fi (computador só com cabo?)"),
             )
         return Check(
             "wifi",
-            _WIFI,
+            tr(_WIFI),
             Level.OK,
-            "WlanAPI do Windows",
-            "No Windows 11 24H2 ou mais novo, ler banda e sinal pede a permissão de Localização.",
+            tr("WlanAPI do Windows"),
+            tr(
+                "No Windows 11 24H2 ou mais novo, ler banda e sinal pede a permissão de "
+                "Localização."
+            ),
         )
 
     def check_route_tools() -> Check:
-        return Check("route", _ROUTE, Level.OK, "feita pelo próprio app (IcmpSendEcho2 com TTL)")
+        return Check(
+            "route", tr(_ROUTE), Level.OK, tr("feita pelo próprio app (IcmpSendEcho2 com TTL)")
+        )
 
     def check_scheduler() -> Check:
         system_root = os.environ.get("SYSTEMROOT", r"C:\Windows")
         if (Path(system_root) / "System32" / "schtasks.exe").exists():
-            return Check("scheduler", _SCHEDULER, Level.OK, "Agendador de Tarefas do Windows")
-        return Check("scheduler", _SCHEDULER, Level.WARNING, "Agendador de Tarefas não encontrado")
+            return Check(
+                "scheduler", tr(_SCHEDULER), Level.OK, tr("Agendador de Tarefas do Windows")
+            )
+        return Check(
+            "scheduler", tr(_SCHEDULER), Level.WARNING, tr("Agendador de Tarefas não encontrado")
+        )
 
 else:
 
@@ -224,63 +252,80 @@ else:
         try:
             probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP)
         except PermissionError:
-            detail = "o sistema não deixa programas comuns enviarem ping"
+            detail = tr("o sistema não deixa programas comuns enviarem ping")
             allowed = _ping_group_range()
             if allowed:
                 detail += f" (net.ipv4.ping_group_range = {allowed[0]} {allowed[1]})"
             return Check(
                 "icmp",
-                _ICMP,
+                tr(_ICMP),
                 Level.WARNING,
                 detail,
-                "Libere com: sudo sysctl -w net.ipv4.ping_group_range='0 2147483647'. "
-                "Sem isso, as medições usam conexões TCP, que funcionam com menos alvos.",
+                tr(
+                    "Libere com: sudo sysctl -w net.ipv4.ping_group_range='0 2147483647'. Sem "
+                    "isso, as medições usam conexões TCP, que funcionam com menos alvos."
+                ),
             )
         except OSError as exc:
-            return Check("icmp", _ICMP, Level.WARNING, f"socket ICMP indisponível: {exc}")
+            return Check(
+                "icmp",
+                tr(_ICMP),
+                Level.WARNING,
+                tr("socket ICMP indisponível: {exc}").format(exc=exc),
+            )
         probe.close()
-        return Check("icmp", _ICMP, Level.OK, "sockets ICMP sem privilégio")
+        return Check("icmp", tr(_ICMP), Level.OK, tr("sockets ICMP sem privilégio"))
 
     def check_wifi() -> Check:
         found = [tool for tool in ("iw", "nmcli") if shutil.which(tool)]
         if "iw" in found:
-            return Check("wifi", _WIFI, Level.OK, f"ferramentas encontradas: {', '.join(found)}")
+            return Check(
+                "wifi",
+                tr(_WIFI),
+                Level.OK,
+                tr("ferramentas encontradas: {names}").format(names=", ".join(found)),
+            )
         return Check(
             "wifi",
-            _WIFI,
+            tr(_WIFI),
             Level.WARNING,
-            "o programa iw não está instalado: banda, canal e sinal do Wi-Fi ficariam de fora",
-            "Instale com: sudo apt install iw",
+            tr("o programa iw não está instalado: banda, canal e sinal do Wi-Fi ficariam de fora"),
+            tr("Instale com: sudo apt install iw"),
         )
 
     def check_route_tools() -> Check:
         found = [tool for tool in ("mtr", "tracepath") if shutil.which(tool)]
         if found:
-            return Check("route", _ROUTE, Level.OK, f"ferramentas encontradas: {', '.join(found)}")
+            return Check(
+                "route",
+                tr(_ROUTE),
+                Level.OK,
+                tr("ferramentas encontradas: {names}").format(names=", ".join(found)),
+            )
         return Check(
             "route",
-            _ROUTE,
+            tr(_ROUTE),
             Level.WARNING,
-            "nem mtr nem tracepath estão instalados",
-            "Instale com: sudo apt install mtr-tiny",
+            tr("nem mtr nem tracepath estão instalados"),
+            tr("Instale com: sudo apt install mtr-tiny"),
         )
 
     def check_scheduler() -> Check:
         if not shutil.which("systemctl"):
             return Check(
                 "scheduler",
-                _SCHEDULER,
+                tr(_SCHEDULER),
                 Level.WARNING,
-                "sem systemd: campanhas agendadas não funcionam",
+                tr("sem systemd: campanhas agendadas não funcionam"),
             )
         if _run_quiet("systemctl", "--user", "show-environment") == 0:
-            return Check("scheduler", _SCHEDULER, Level.OK, "timers do systemd do usuário")
+            return Check("scheduler", tr(_SCHEDULER), Level.OK, tr("timers do systemd do usuário"))
         return Check(
             "scheduler",
-            _SCHEDULER,
+            tr(_SCHEDULER),
             Level.WARNING,
-            "o systemd do usuário não respondeu (sessão sem login gráfico ou contêiner?)",
-            "Campanhas agendadas precisam de uma sessão de usuário normal.",
+            tr("o systemd do usuário não respondeu (sessão sem login gráfico ou contêiner?)"),
+            tr("Campanhas agendadas precisam de uma sessão de usuário normal."),
         )
 
 

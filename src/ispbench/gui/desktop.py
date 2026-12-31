@@ -83,6 +83,11 @@ def _system_libraries() -> Iterator[None]:
         os.environ[LIBRARY_PATH] = bundled
 
 
+def open_url(address: str) -> bool:
+    with _system_libraries():
+        return QDesktopServices.openUrl(QUrl(address))
+
+
 def open_path(path: Path) -> bool:
     """A folder in the file manager, a report in the browser."""
     with _system_libraries():

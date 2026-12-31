@@ -1,4 +1,4 @@
-"""A desktop notification, best effort: a measurement never fails because of one.
+"""Telling the person something, best effort: a measurement never fails because of a notice.
 
 Linux asks the desktop directly over D-Bus (``busctl`` comes with systemd, which the campaigns
 already need). Windows shows a toast through PowerShell, under the app's Start menu entry.
@@ -47,6 +47,17 @@ def windows_command(title: str, text: str) -> list[str]:
     # The text goes in the environment, never in the script: a scenario title is not code.
     os.environ["ISPBENCH_TOAST"] = toast
     return ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script]
+
+
+def tell(title: str, text: str) -> bool:
+    """On this computer and, for who asked for it, on the phone."""
+    from ispbench import config, phone
+
+    shown = notify(title, text)
+    settings = config.load()
+    if not phone.is_on(settings) or os.environ.get("ISPBENCH_NO_NOTIFICATIONS"):
+        return shown
+    return phone.send(settings, title, text) or shown
 
 
 def notify(title: str, text: str) -> bool:

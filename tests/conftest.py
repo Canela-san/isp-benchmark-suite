@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from ispbench import example
+from ispbench import example, i18n
 from ispbench.storage import Database
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -35,3 +35,13 @@ def legacy_files() -> list[Path]:
 def example_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Six weeks of two made-up ISPs, by cable and Wi-Fi in four rooms, made once."""
     return example.create(tmp_path_factory.mktemp("example") / "example.db", per_day=6)
+
+
+@pytest.fixture(autouse=True)
+def in_portuguese(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The language of the texts the tests look for, whatever the system speaks. The terminal
+    changes it for the whole program, so it is also put back."""
+    monkeypatch.setenv("LC_ALL", "pt_BR.UTF-8")
+    i18n.set_language("pt_BR")
+    yield
+    i18n.set_language("pt_BR")

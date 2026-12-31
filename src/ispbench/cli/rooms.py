@@ -9,8 +9,9 @@ from rich.table import Table
 
 from ispbench import textfmt
 from ispbench.cli.base import CliError, DbOption, console, room_app, write_json
-from ispbench.cli.data import count_text, find_runs
+from ispbench.cli.data import find_runs
 from ispbench.cli.scenarios import resolve_scenario
+from ispbench.i18n import tr
 from ispbench.services import clean_room, measured, room_sides, same_room, set_room
 from ispbench.storage import Database
 
@@ -46,18 +47,20 @@ def room_list(
         return
     if not any(side.room for side in found):
         console.print(
-            f"Nenhuma medição de “{chosen.title}” tem cômodo. Diga ao medir: "
-            "ispbench run --room Quarto. Ou depois: ispbench room set Quarto ID"
+            tr(
+                "Nenhuma medição de “{title}” tem cômodo. Diga ao medir: ispbench run --room "
+                "Quarto. Ou depois: ispbench room set Quarto ID"
+            ).format(title=chosen.title)
         )
         return
     table = Table(title=chosen.title, title_justify="left")
-    table.add_column("Cômodo")
-    table.add_column("Conexão")
-    for name in ("Medições", "Download", "Upload", "Latência", "Sinal"):
+    table.add_column(tr("Cômodo"))
+    table.add_column(tr("Conexão"))
+    for name in (tr("Medições"), "Download", "Upload", tr("Latência"), tr("Sinal")):
         table.add_column(name, justify="right")
     for side in found:
         table.add_row(
-            side.room or "[dim]sem cômodo[/]",
+            side.room or tr("[dim]sem cômodo[/]"),
             side.connection,
             str(len(side.items)),
             textfmt.mbps(side.download_mbps),
@@ -78,11 +81,11 @@ def room_set(
 ) -> None:
     """Diz em que cômodo medições já feitas foram feitas."""
     if name.strip() and clean_room(name) is None:
-        raise CliError("esse nome de cômodo não serve")
+        raise CliError(tr("esse nome de cômodo não serve"))
     with Database.open(db_path) as db:
         ids = find_runs(db, run_ids)
         run = db.runs.get(ids[0])
         room = same_room(db, run.scenario_id, name) if run else clean_room(name)
         n = set_room(db, ids, room)
-    done = count_text(n, "medição", "medições")
-    console.print(f"{done}: {room}." if room else f"{done} sem cômodo.")
+    done = textfmt.runs(n)
+    console.print(f"{done}: {room}." if room else tr("{done} sem cômodo.").format(done=done))

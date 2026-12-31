@@ -16,6 +16,7 @@ from dataclasses import dataclass
 import psutil
 
 from ispbench.domain import Direction, ThroughputKind
+from ispbench.i18n import N_, tr
 from ispbench.lan import protocol
 from ispbench.lan.protocol import LanError, WrongCodeError
 from ispbench.lan.server import BLOCK, is_local
@@ -23,9 +24,9 @@ from ispbench.probes.base import TIMED_OUT, ProbeResult, ReplyKind
 from ispbench.throughput import ByteCounter, ProviderUnavailableError, ServerInfo
 
 ERRORS = {
-    "code": "o código não confere. Veja o código na tela do outro computador",
-    "busy": "o outro computador está atendendo outro teste; espere ele terminar",
-    "operation": "o outro computador tem outra versão do ISP Bench; atualize os dois",
+    "code": N_("o código não confere. Veja o código na tela do outro computador"),
+    "busy": N_("o outro computador está atendendo outro teste; espere ele terminar"),
+    "operation": N_("o outro computador tem outra versão do ISP Bench; atualize os dois"),
 }
 
 
@@ -99,7 +100,7 @@ async def connect(
 ) -> AsyncIterator[tuple[asyncio.StreamReader, asyncio.StreamWriter]]:
     """An open connection, both sides sure of the other, ready for ``operation``."""
     if not is_local(partner.address):
-        raise LanError("o servidor precisa estar na sua rede, não na internet")
+        raise LanError(tr("o servidor precisa estar na sua rede, não na internet"))
     try:
         async with asyncio.timeout(protocol.HANDSHAKE_S):
             reader, writer = await asyncio.open_connection(
@@ -107,14 +108,16 @@ async def connect(
             )
     except (OSError, TimeoutError) as exc:
         raise LanError(
-            f"não consegui falar com {partner.address}. O servidor está ligado e os dois estão na "
-            "mesma rede? Redes de convidados costumam isolar os aparelhos"
+            tr(
+                "não consegui falar com {address}. O servidor está ligado e os dois estão na "
+                "mesma rede? Redes de convidados costumam isolar os aparelhos"
+            ).format(address=partner.address)
         ) from exc
     try:
         try:
             greeting = await protocol.receive(reader)
             if greeting.get("app") != "ispbench" or greeting.get("protocol") != protocol.VERSION:
-                raise LanError(ERRORS["operation"])
+                raise LanError(tr(ERRORS["operation"]))
             theirs, ours = str(greeting.get("nonce", "")), secrets.token_hex(16)
             await protocol.send(
                 writer,
@@ -126,12 +129,14 @@ async def connect(
             )
             answer = await protocol.receive(reader)
         except (OSError, TimeoutError) as exc:
-            raise LanError("o outro computador parou de responder") from exc
+            raise LanError(tr("o outro computador parou de responder")) from exc
         if "error" in answer:
-            message = ERRORS.get(str(answer["error"]), "o outro computador recusou o teste")
+            message = tr(
+                ERRORS.get(str(answer["error"])) or N_("o outro computador recusou o teste")
+            )
             raise WrongCodeError(message) if answer["error"] == "code" else LanError(message)
         if not protocol.same(answer.get("proof"), protocol.proof(code, "server", ours, theirs)):
-            raise WrongCodeError("o outro computador não provou que conhece o código")
+            raise WrongCodeError(tr("o outro computador não provou que conhece o código"))
         yield reader, writer
     finally:
         writer.close()

@@ -18,6 +18,8 @@ from array import array
 from collections.abc import Sequence
 from itertools import accumulate, pairwise
 
+from ispbench.i18n import tr
+
 VERSION = 1
 LOST = -1
 """A probe without a reply. A real time is never negative."""
@@ -55,7 +57,7 @@ def _unpack[V: (int, float)](data: bytes, kind: str) -> tuple[list[int], array[V
     except zlib.error as exc:
         raise ValueError(f"amostras danificadas: {exc}") from exc
     if len(body) != size:
-        raise ValueError("amostras de tamanho errado")
+        raise ValueError(tr("amostras de tamanho errado"))
     middle = count * steps.itemsize
     steps.frombytes(body[:middle])
     values.frombytes(body[middle:])

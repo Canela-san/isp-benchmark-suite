@@ -45,8 +45,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ispbench.analysis.cleanup import suspects
 from ispbench.config import Config
 from ispbench.domain import Medium, Run, RunStatus
+from ispbench.domain.clock import utc_now
 from ispbench.environment import Scene, Trait
 from ispbench.explore import Filter
 from ispbench.explore.table import table_of
@@ -55,6 +57,7 @@ from ispbench.gui.choosers import Chip, Popup
 from ispbench.gui.context import AppContext
 from ispbench.gui.events import EventsDialog
 from ispbench.gui.lines_bar import Segments
+from ispbench.gui.pages.cleanup_dialog import CleanupDialog
 from ispbench.gui.palette import star_color
 from ispbench.gui.rooms import ask_room
 from ispbench.gui.runs_model import (
@@ -376,6 +379,12 @@ class HistoryPage(Page):
         self.only_line.setLayout(Flow())
         self.only_line.hide()
         self.add(self.only_line)
+        self.clean_line = QWidget()
+        self.clean_text = label("", "small")
+        self.clean_line.setLayout(row(self.clean_text, link(tr("Rever"), self.clean_up), None,
+                                      spacing=6))  # fmt: skip
+        self.clean_line.hide()
+        self.add(self.clean_line)
         self.add(self.filters)
         self.add(self.medium)
         self.add(self.panel)
@@ -742,6 +751,34 @@ class HistoryPage(Page):
         self._fill_table(items, titles, where, since)
         self._show_mode(len(items))
         self._picked()
+        self._suggest([m.run for m in items])
+
+    def _suggest(self, runs: Sequence[Run]) -> None:
+        """Of the ones on the screen, how many say less about the internet than they seem to."""
+        self.suspects = [] if self.in_trash else suspects(runs, self.ctx.config.cleanup_since)
+        count = sum(len(s.run_ids) for s in self.suspects)
+        self.clean_line.setVisible(count > 0)
+        self.clean_text.setText(
+            trn("{n} destas medições pode ter sofrido com algo além da internet.",
+                "{n} destas medições podem ter sofrido com algo além da internet.", count)
+            .format(n=count)
+        )  # fmt: skip
+
+    def clean_up(self) -> None:
+        dialog = CleanupDialog(self, self.suspects)
+        if dialog.exec() != CleanupDialog.DialogCode.Accepted:
+            return
+        if dialog.keep:
+            before = self.ctx.config
+            self.ctx.save_config(before.with_(cleanup_since=utc_now()))
+            self._fill()
+            self.ctx.did(tr("Ficam como estão"), lambda: self._ask_again(before.cleanup_since))
+        elif dialog.chosen:
+            library.ignore(self.ctx, dialog.chosen, True)
+
+    def _ask_again(self, since: str) -> None:
+        self.ctx.save_config(self.ctx.config.with_(cleanup_since=since))
+        self._fill()
 
     def _kept_by_saved(self, items: list[Measured]) -> list[Measured]:
         """What passes by the filters with a name, made on the analysis screen."""

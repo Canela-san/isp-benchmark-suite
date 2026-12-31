@@ -80,6 +80,14 @@ O app mede a internet da pessoa enquanto ela a usa. Ele precisa ser educado.
 | **Nível de detalhe** | simples (frases e notas) ou técnico (p95, intervalos, amostras); muda o que aparece primeiro, nunca o resultado |
 | **Limites dos veredictos** | ajustar o que é "bom" para cada uso, com volta ao padrão |
 
+**O que entrou na 0.9.0:** os temas preto e de alto contraste; cinco tamanhos, que valem para tudo na tela e por isso também fazem o papel da densidade (o menor deixa ver mais); a escolha dos blocos do Início; e o menu recolhido.
+
+**O que ficou de fora, e por quê:**
+
+- **MB/s no lugar de Mbps.** O plano é vendido em Mbps, e o app compara com ele o tempo todo. Dois números para a mesma coisa confundiriam mais do que ajudariam. A conversão está em Ferramentas.
+- **Nível simples ou técnico.** Cada tela já começa pela frase e deixa o detalhe a um clique. Um modo à parte dobraria o que precisa ser conferido em cada mudança.
+- **Cor de destaque, relógio de 12 horas e limites dos veredictos** esperam alguém pedir.
+
 ## 13.7 Ajuda que aparece na hora
 
 - **Próximo passo** no Início: "faltam 2 dias para a comparação ficar firme", "você ainda não tem medições no cabo".

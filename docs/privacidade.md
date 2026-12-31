@@ -41,6 +41,8 @@ O ISP Bench mede a sua internet no seu computador, para você. Não há conta, n
 | Em "Vou jogar" e "Vou entrar numa reunião" | o seu roteador, a Cloudflare e a Steam (jogo) ou o Google (reunião) | uma sonda por segundo enquanto durar, menos de 2 MB por hora. O app não sabe qual jogo é, nem com quem você fala |
 | Em Operadoras, Caminho, quando você clica em Conferir | o DNS que você usa, a Cloudflare, o Gmail e o GitHub | nomes inventados, para ver se o DNS mente, e conexões abertas e fechadas sem dados, para ver quais portas passam. A rota até a Steam, o Google e a Amazon também é traçada, com as mesmas sondas de uma medição |
 | Na mesma conferência | Team Cymru, pelo DNS que você usa | os endereços públicos dos equipamentos do caminho, para saber de que empresa é cada um. O seu IP não é perguntado |
+| Com os avisos no celular ligados (eles vêm desligados) | ntfy.sh, ou o servidor que você escolher | o texto do aviso, que pode ter o nome da campanha, e o seu tópico. O servidor guarda o aviso por algumas horas. Quem souber o nome do tópico lê os avisos, por isso ele é sorteado |
+| Uma vez por dia, só se você aceitar e nunca em quem instala pelo apt ou pela Store | GitHub | a pergunta de qual é a última versão, sem nada seu |
 | Nas Ferramentas | o endereço que você digitar e os DNS comparados | a consulta que você pediu |
 | No teste da rede local | o seu outro computador | dados aleatórios, sem sair da sua casa |
 

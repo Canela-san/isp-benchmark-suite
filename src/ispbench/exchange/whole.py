@@ -29,6 +29,7 @@ from ispbench.domain import FloorPlan
 from ispbench.domain.clock import utc_now
 from ispbench.exchange.ispbench_file import InvalidExportError, bring_up_to_date, open_untrusted
 from ispbench.exchange.ispbench_file import check_schema as same_schema
+from ispbench.i18n import tr
 from ispbench.storage import Database, archive, copies, migrations, transaction
 from ispbench.storage.archive import SUFFIX, BadArchiveError, Inside
 
@@ -81,7 +82,7 @@ def save(db: Database, path: Path, on_progress: Callable[[float], object] = lamb
             archive.check(again)
             with closing(sqlite3.connect(again)) as conn:
                 if archive.count(conn).runs != inside.runs:
-                    raise BadArchiveError("o arquivo não ficou igual ao banco")
+                    raise BadArchiveError(tr("o arquivo não ficou igual ao banco"))
             fresh.replace(path)
         finally:
             fresh.unlink(missing_ok=True)
@@ -177,9 +178,9 @@ def open_backup(path: Path, on_progress: Callable[[float], object] = lambda _: N
         else:
             with path.open("rb") as handle:
                 if handle.read(len(archive.SQLITE_HEADER)) != archive.SQLITE_HEADER:
-                    raise BadArchiveError("não é um backup do ISP Bench")
+                    raise BadArchiveError(tr("não é um backup do ISP Bench"))
             if path.stat().st_size > archive.MOST_BYTES:
-                raise BadArchiveError("o arquivo é grande demais para ser um backup")
+                raise BadArchiveError(tr("o arquivo é grande demais para ser um backup"))
             shutil.copyfile(path, received)
         _checked(received)
         on_progress(0.7)
@@ -199,7 +200,9 @@ def open_backup(path: Path, on_progress: Callable[[float], object] = lambda _: N
             exc, (sqlite3.Error, InvalidExportError, ValueError, KeyError, TypeError)
         ):
             raise
-        raise BadArchiveError(f"o arquivo tem dados que o app não reconhece: {exc}") from exc
+        raise BadArchiveError(
+            tr("o arquivo tem dados que o app não reconhece: {exc}").format(exc=exc)
+        ) from exc
 
 
 def _checked(received: Path) -> None:

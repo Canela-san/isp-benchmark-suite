@@ -25,11 +25,17 @@ from ispbench.analysis.metrics import RunMetrics, bufferbloat_grade
 from ispbench.analysis.periods import HOURS as PERIOD_HOURS
 from ispbench.analysis.periods import LABELS as PERIOD_LABELS
 from ispbench.analysis.stats import percentile
-from ispbench.analysis.verdicts import NAT_LABELS, Verdict, builtin_thresholds, verdicts
+from ispbench.analysis.verdicts import (
+    NAT_LABELS,
+    PERIOD_PHRASES,
+    Verdict,
+    builtin_thresholds,
+    verdicts,
+)
 from ispbench.domain import Milestone, Profile, Scenario
 from ispbench.domain import flags as run_flags
 from ispbench.events import moment, when_text
-from ispbench.i18n import tr
+from ispbench.i18n import language, tr, trn
 from ispbench.labels import describe
 from ispbench.reports import charts
 from ispbench.services import Measured, RoomSide, room_sides, sides, week_cells
@@ -129,12 +135,12 @@ class ScenarioSection:
 
 def _period(runs: Sequence[RunMetrics]) -> str:
     if not runs:
-        return "sem medições"
+        return tr("sem medições")
     first = min(m.local_time for m in runs)
     last = max(m.local_time for m in runs)
     if first.date() == last.date():
-        return first.strftime("%d/%m/%Y")
-    return f"{first.strftime('%d/%m/%Y')} a {last.strftime('%d/%m/%Y')}"
+        return textfmt.date_text(first)
+    return tr("{start} a {end}").format(start=textfmt.date_text(first), end=textfmt.date_text(last))
 
 
 def _median(runs: Sequence[RunMetrics], name: str) -> float | None:
@@ -149,30 +155,32 @@ def _p10(runs: Sequence[RunMetrics], name: str) -> float | None:
 def _numbers(scenario: Scenario, runs: Sequence[RunMetrics]) -> list[Number]:
     down = _median(runs, "download_mbps")
     up = _median(runs, "upload_mbps")
-    down_detail = f"nos piores momentos, {textfmt.mbps(_p10(runs, 'download_mbps'))}"
+    worst = tr("nos piores momentos, {speed}")
+    down_detail = worst.format(speed=textfmt.mbps(_p10(runs, "download_mbps")))
     jitter = _median(runs, "jitter_ms")
     if scenario.plan_down_mbps and down is not None:
-        down_detail = (
-            f"{textfmt.pct(100 * down / scenario.plan_down_mbps, 0)} do plano · " + down_detail
-        )
+        share = textfmt.pct(100 * down / scenario.plan_down_mbps, 0)
+        down_detail = f"{tr('{pct} do plano').format(pct=share)} · {down_detail}"
     bloat = _median(runs, "bufferbloat_ms")
     grade = bufferbloat_grade(bloat)
-    up_detail = f"nos piores momentos, {textfmt.mbps(_p10(runs, 'upload_mbps'))}"
+    up_detail = worst.format(speed=textfmt.mbps(_p10(runs, "upload_mbps")))
     p95 = _median(runs, "latency_p95_ms")
-    latency_detail = f"p95 {textfmt.ms(p95)}" if p95 is not None else "com a rede parada"
+    latency_detail = f"p95 {textfmt.ms(p95)}" if p95 is not None else tr("com a rede parada")
     bloat_detail = (
-        f"+{textfmt.ms(bloat)} com a rede ocupada" if bloat is not None else "sem teste de carga"
+        tr("+{ms} com a rede ocupada").format(ms=textfmt.ms(bloat))
+        if bloat is not None
+        else tr("sem teste de carga")
     )
     return [
         Number("Download", textfmt.mbps(down), down_detail),
         Number("Upload", textfmt.mbps(up), up_detail),
-        Number("Latência", textfmt.ms(_median(runs, "latency_ms")), latency_detail),
+        Number(tr("Latência"), textfmt.ms(_median(runs, "latency_ms")), latency_detail),
         Number(
             "Jitter",
             textfmt.ms(jitter),
-            "variação entre pacotes" if jitter is not None else "não medido",
+            tr("variação entre pacotes") if jitter is not None else tr("não medido"),
         ),
-        Number("Perda", textfmt.pct(_median(runs, "loss_pct")), "das sondas sem resposta"),
+        Number(tr("Perda"), textfmt.pct(_median(runs, "loss_pct")), tr("das sondas sem resposta")),
         Number("Bufferbloat", grade or textfmt.DASH, bloat_detail),
     ]
 
@@ -185,11 +193,11 @@ def _micro(runs: Sequence[RunMetrics]) -> str:
     time = textfmt.seconds(sum(m.micro_s or 0 for m in looked))
     total = sum(m.micro_cuts or 0 for m in looked)
     if not total:
-        return f"Nenhum em {time} de procura."
+        return tr("Nenhum em {time} de procura.").format(time=time)
     home = sum(m.micro_home_cuts or 0 for m in looked)
-    return (
-        f"{total} em {time} de procura: {home} no Wi-Fi ou no roteador, {total - home} depois dele."
-    )
+    return tr(
+        "{total} em {time} de procura: {home} no Wi-Fi ou no roteador, {after} depois dele."
+    ).format(total=total, time=time, home=home, after=total - home)
 
 
 def _week(scenario: Scenario, runs: Sequence[RunMetrics]) -> tuple[Markup, str]:
@@ -197,11 +205,15 @@ def _week(scenario: Scenario, runs: Sequence[RunMetrics]) -> tuple[Markup, str]:
     if reference is None:
         return Markup(""), ""
     caption = (
-        "Cada ponto é uma hora da semana. Ponto cheio: download no plano contratado; "
-        "apagado: abaixo dele, ou poucas medições naquela hora."
+        tr(
+            "Cada ponto é uma hora da semana. Ponto cheio: download no plano contratado; "
+            "apagado: abaixo dele, ou poucas medições naquela hora."
+        )
         if scenario.plan_down_mbps
-        else "Cada ponto é uma hora da semana. Ponto cheio: download entre os melhores "
-        "deste cenário; apagado: bem abaixo, ou poucas medições naquela hora."
+        else tr(
+            "Cada ponto é uma hora da semana. Ponto cheio: download entre os melhores "
+            "deste cenário; apagado: bem abaixo, ou poucas medições naquela hora."
+        )
     )
     svg = charts.week_grid(cells, good=reference, caption=caption)
     return Markup(svg), caption  # noqa: S704 - built from numbers and escaped labels
@@ -215,7 +227,7 @@ def _watch(db: Database, scenario: Scenario) -> WatchView | None:
     return WatchView(
         watch.percent_text(found.isp_pct),
         textfmt.span(found.watched_s),
-        watch.falls_text(len(found.falls)) if found.falls else "nenhuma queda",
+        watch.falls_text(len(found.falls)) if found.falls else tr("nenhuma queda"),
         watch.split_text(found) if found.falls else "",
         [
             (
@@ -249,16 +261,16 @@ def _charts(runs: Sequence[RunMetrics], events: Sequence[Milestone] = ()) -> tup
             charts.Series("Upload", up, "#7A869E", dashed=True),
         ],
         "Mbps",
-        title="Download e upload ao longo do tempo",
+        title=tr("Download e upload ao longo do tempo"),
         marks=marks,
     )
     lat = charts.timeline(
         [
             charts.Series("Internet", latency, charts.INK),
-            charts.Series("Roteador", gateway, "#7A869E", dashed=True),
+            charts.Series(tr("Roteador"), gateway, "#7A869E", dashed=True),
         ],
         "ms",
-        title="Latência ao longo do tempo",
+        title=tr("Latência ao longo do tempo"),
         marks=marks,
     )
     return Markup(speed), Markup(lat)  # noqa: S704 - built from numbers and escaped labels
@@ -296,7 +308,7 @@ def section(
         uses=verdicts(runs, thresholds.uses, nat_type=nat),
         games=verdicts(runs, thresholds.games, nat_type=nat),
         calls=verdicts(runs, thresholds.calls, nat_type=nat),
-        nat=NAT_LABELS.get(nat) if nat else None,
+        nat=tr(NAT_LABELS[nat]) if nat in NAT_LABELS else None,
         week=week,
         week_caption=caption,
         speed_chart=speed,
@@ -328,9 +340,12 @@ def _environment() -> Environment:
     env.filters["pct"] = textfmt.pct
     env.filters["number"] = textfmt.number
     env.filters["unit"] = textfmt.unit
+    env.globals["_"] = tr
+    env.globals["_n"] = trn
+    env.globals["runs_text"] = textfmt.runs
     env.globals["runs_and_days"] = textfmt.runs_and_days
     env.globals["dots"] = lambda level: Markup(charts.level_dots(level))  # noqa: S704
-    env.globals["outcome_label"] = lambda outcome: OUTCOME_LABELS[outcome]
+    env.globals["outcome_label"] = lambda outcome: tr(OUTCOME_LABELS[outcome])
     return env
 
 
@@ -354,12 +369,14 @@ def render(
         generated_at=textfmt.when(generated_at, year=True),
         app_version=__version__,
         method_version=METHOD_VERSION,
+        lang=language().replace("_", "-"),
         icon=Markup(ICON_SVG),  # noqa: S704 - a constant
         font_face=Markup(font_face()),  # noqa: S704 - base64 of a file in the package
-        anatel_disclaimers=anatel.DISCLAIMERS,
-        nat_labels=NAT_LABELS,
-        period_labels=PERIOD_LABELS,
-        period_hours=PERIOD_HOURS,
+        anatel_disclaimers=[tr(line) for line in anatel.DISCLAIMERS],
+        nat_labels={key: tr(text) for key, text in NAT_LABELS.items()},
+        period_labels={key: tr(text) for key, text in PERIOD_LABELS.items()},
+        period_phrases={key: tr(text) for key, text in PERIOD_PHRASES.items()},
+        period_hours={key: tr(text) for key, text in PERIOD_HOURS.items()},
         flags_help=run_flags.DESCRIPTIONS,
     )
 
@@ -368,7 +385,7 @@ def build(
     db: Database,
     scenarios: Sequence[Scenario],
     *,
-    title: str = "Qualidade da internet",
+    title: str = "",
     generated_at: datetime | None = None,
     maps: Maps | None = None,
     complaint: ComplaintView | None = None,
@@ -398,4 +415,10 @@ def build(
             result = compare(everything[0], runs, name_a=first.title, name_b=other.title)
             comparisons.append(ComparisonView(first.title, other.title, result))
     moment = generated_at or datetime.now().astimezone()
-    return render(sections, comparisons, title=title, generated_at=moment, complaint=complaint)
+    return render(
+        sections,
+        comparisons,
+        title=title or tr("Qualidade da internet"),
+        generated_at=moment,
+        complaint=complaint,
+    )

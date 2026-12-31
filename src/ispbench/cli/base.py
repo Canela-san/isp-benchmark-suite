@@ -1,25 +1,28 @@
 """The ``ispbench`` command: the shared pieces and the first commands (doctor, import-legacy).
 
-Messages are in Portuguese, like the app. Machine-readable output (``--json``) uses the English
+Messages are in the language of the app. Machine-readable output (``--json``) uses the English
 field names of the data format.
 """
 
 from __future__ import annotations
 
+import inspect
 import json
 import sys
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 from rich.console import Console
 from rich.table import Table
+from typer.main import get_command
 
 from ispbench import APP_NAME, __version__
+from ispbench.i18n import set_language, system_language, tr
 
 app = typer.Typer(
     name="ispbench",
-    help=f"{APP_NAME}: mede a qualidade da sua internet e compara conexões.",
+    help="ISP Bench: mede a qualidade da sua internet e compara conexões.",
     no_args_is_help=True,
     add_completion=False,
     rich_markup_mode="rich",
@@ -132,8 +135,15 @@ def doctor(
         sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     else:
         console.print(
-            f"[bold]{APP_NAME} {report.version}[/] · Python {report.python} · {report.system} · "
-            f"instalação: {report.install}",
+            tr(
+                "[bold]{name} {version}[/] · Python {python} · {system} · instalação: {install}"
+            ).format(
+                name=APP_NAME,
+                version=report.version,
+                python=report.python,
+                system=report.system,
+                install=report.install,
+            ),
             highlight=False,
         )
         table = Table(show_header=False, box=None, pad_edge=False)
@@ -171,17 +181,21 @@ def import_legacy(
 
     with Database.open(db_path) as db:
         if db.migration.backup is not None:
-            console.print(f"Backup do banco antes de atualizá-lo: {db.migration.backup}")
+            console.print(
+                tr("Backup do banco antes de atualizá-lo: {backup}").format(
+                    backup=db.migration.backup
+                )
+            )
         reports = import_files(files, db, dry_run=dry_run)
 
-    table = Table(title="Simulação: nada foi gravado" if dry_run else None)
-    table.add_column("Arquivo")
-    table.add_column("Cenário")
-    table.add_column("Novas", justify="right")
-    table.add_column("Já existiam", justify="right")
-    table.add_column("Linhas com erro", justify="right")
+    table = Table(title=tr("Simulação: nada foi gravado") if dry_run else None)
+    table.add_column(tr("Arquivo"))
+    table.add_column(tr("Cenário"))
+    table.add_column(tr("Novas"), justify="right")
+    table.add_column(tr("Já existiam"), justify="right")
+    table.add_column(tr("Linhas com erro"), justify="right")
     for report in reports:
-        mark = " [green](novo)[/]" if report.scenario_created else ""
+        mark = tr(" [green](novo)[/]") if report.scenario_created else ""
         table.add_row(
             report.path.name,
             report.scenario_title + mark,
@@ -192,10 +206,14 @@ def import_legacy(
     console.print(table)
     for report in reports:
         for error in report.errors:
-            errors.print(f"[yellow]{report.path.name}, linha {error.line}:[/] {error.message}")
+            errors.print(
+                tr("[yellow]{file}, linha {n}:[/] {message}").format(
+                    file=report.path.name, n=error.line, message=error.message
+                )
+            )
     added = sum(r.runs_added for r in reports)
-    verb = "seriam importadas" if dry_run else "importadas"
-    console.print(f"{added} medições {verb}.")
+    text = tr("{n} medições seriam importadas.") if dry_run else tr("{n} medições importadas.")
+    console.print(text.format(n=added))
 
 
 def _utf8_streams() -> None:
@@ -206,20 +224,40 @@ def _utf8_streams() -> None:
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
 
 
+def _language() -> str:
+    """The app's, or the system's when nothing was chosen yet."""
+    from ispbench import config
+
+    return config.load().language if config.config_path().exists() else system_language()
+
+
+def translated(command: Any) -> Any:
+    """The help of a command and of all inside it, in the language in use. The texts are written in
+    the decorators and docstrings, long before there is a language (scripts/i18n.py reads them)."""
+    for thing in (command, *command.params):
+        for name in ("help", "short_help"):
+            if text := getattr(thing, name, None):
+                setattr(thing, name, tr(inspect.cleandoc(text)))
+    for inside in getattr(command, "commands", {}).values():
+        translated(inside)
+    return command
+
+
 def main(argv: list[str] | None = None) -> int:
     from ispbench.storage import SchemaTooNewError, SQLiteTooOldError
 
     _utf8_streams()
+    set_language(_language())
     try:
-        app(args=argv, prog_name="ispbench", standalone_mode=True)
+        translated(get_command(app))(args=argv, prog_name="ispbench", standalone_mode=True)
     except SystemExit as exit_:
         code = exit_.code
         return code if isinstance(code, int) else (0 if code is None else 1)
     except (SchemaTooNewError, SQLiteTooOldError) as exc:
         # Known situations get a sentence, not a traceback.
-        errors.print(f"[red]Erro:[/] {exc}")
+        errors.print(tr("[red]Erro:[/] {exc}").format(exc=exc))
         return 2
     except CliError as exc:
-        errors.print(f"[red]Erro:[/] {exc}")
+        errors.print(tr("[red]Erro:[/] {exc}").format(exc=exc))
         return exc.code
     return 0

@@ -35,6 +35,7 @@ from ispbench.domain import (
     WatchSpan,
 )
 from ispbench.domain.clock import utc_now
+from ispbench.i18n import tr
 from ispbench.storage import Database, migrations, transaction
 from ispbench.storage.database import connect
 from ispbench.storage.observations import MilestoneRepository, OutageRepository, PortRepository
@@ -277,32 +278,37 @@ def check_schema(
     """Exactly the tables this app created in the version the file says, and ``extra``."""
     check = conn.execute("PRAGMA quick_check").fetchone()
     if check is None or check[0] != "ok":
-        raise InvalidExportError("o arquivo está corrompido")
+        raise InvalidExportError(tr("o arquivo está corrompido"))
     others = conn.execute(
         "SELECT type, name FROM sqlite_schema WHERE type NOT IN ('table', 'index')"
     ).fetchall()
     if others:
         raise InvalidExportError(
-            "o arquivo tem objetos que um do ISP Bench não tem: "
+            tr("o arquivo tem objetos que um do ISP Bench não tem: ")
             + ", ".join(f"{r[0]} {r[1]}" for r in others)
         )
     version = migrations.user_version(conn)
     if not 1 <= version <= migrations.latest_version():
         raise InvalidExportError(
-            f"o arquivo é da versão {version} do banco; esta versão do app lê até a "
-            f"{migrations.latest_version()}"
+            tr(
+                "o arquivo é da versão {version} do banco; esta versão do app lê até a {latest}"
+            ).format(version=version, latest=migrations.latest_version())
         )
     found = _schema(conn)
     expected, indexes = _expected_schema(version)
     unknown_indexes = _indexes(conn) - indexes
     if unknown_indexes:
-        raise InvalidExportError(f"índices desconhecidos no arquivo: {sorted(unknown_indexes)}")
+        raise InvalidExportError(
+            tr("índices desconhecidos no arquivo: {names}").format(names=sorted(unknown_indexes))
+        )
     expected |= extra
     if set(found) != set(expected):
         more = sorted(set(found) - set(expected))
         missing = sorted(set(expected) - set(found))
         raise InvalidExportError(
-            f"tabelas diferentes das do ISP Bench (a mais: {more}, faltando: {missing})"
+            tr("tabelas diferentes das do ISP Bench (a mais: {more}, faltando: {missing})").format(
+                more=more, missing=missing
+            )
         )
     for table, columns in expected.items():
         if found[table] != columns:
@@ -316,7 +322,9 @@ def _validate(conn: sqlite3.Connection) -> dict[str, str]:
     meta = {row[0]: row[1] for row in conn.execute("SELECT key, value FROM export_meta")}
     if meta.get("format_version") != str(FORMAT_VERSION):
         raise InvalidExportError(
-            f"formato {meta.get('format_version')!r}; esta versão do app lê o {FORMAT_VERSION}"
+            tr("formato {found!r}; esta versão do app lê o {ours}").format(
+                found=meta.get("format_version"), ours=FORMAT_VERSION
+            )
         )
     return meta
 
@@ -351,10 +359,10 @@ def read_file(path: Path) -> ExportContents:
     path = Path(path)
     size = path.stat().st_size
     if size > MAX_BYTES:
-        raise InvalidExportError("o arquivo passa de 2 GB")
+        raise InvalidExportError(tr("o arquivo passa de 2 GB"))
     with path.open("rb") as handle:
         if handle.read(len(SQLITE_HEADER)) != SQLITE_HEADER:
-            raise InvalidExportError("não é um arquivo .ispbench")
+            raise InvalidExportError(tr("não é um arquivo .ispbench"))
     with tempfile.TemporaryDirectory(prefix="ispbench-import-") as folder:
         copy = Path(folder) / "received.ispbench"
         shutil.copyfile(path, copy)
@@ -390,21 +398,25 @@ def read_file(path: Path) -> ExportContents:
                     "SELECT count(*) FROM run WHERE scenario_id NOT IN (SELECT id FROM scenario)"
                 ).fetchone()[0]
             except sqlite3.DatabaseError as exc:
-                raise InvalidExportError(f"não foi possível ler o arquivo: {exc}") from exc
+                raise InvalidExportError(
+                    tr("não foi possível ler o arquivo: {exc}").format(exc=exc)
+                ) from exc
             except (ValueError, KeyError, TypeError) as exc:
-                raise InvalidExportError(f"dados inválidos no arquivo: {exc}") from exc
+                raise InvalidExportError(
+                    tr("dados inválidos no arquivo: {exc}").format(exc=exc)
+                ) from exc
         finally:
             conn.close()
     if orphans:
-        raise InvalidExportError("há medições sem cenário no arquivo")
+        raise InvalidExportError(tr("há medições sem cenário no arquivo"))
     if any(b.run.computer_id is not None and b.computer is None for b in bundles):
-        raise InvalidExportError("há medições de um computador que não está no arquivo")
+        raise InvalidExportError(tr("há medições de um computador que não está no arquivo"))
     if {c.scenario_id for c in campaigns} - {s.id for s in scenarios}:
-        raise InvalidExportError("há campanhas sem cenário no arquivo")
+        raise InvalidExportError(tr("há campanhas sem cenário no arquivo"))
     if {e.scenario_id for e in events} - {None} - {s.id for s in scenarios}:
-        raise InvalidExportError("há eventos sem cenário no arquivo")
+        raise InvalidExportError(tr("há eventos sem cenário no arquivo"))
     if {s.plan_id for s in scenarios if s.plan_id} - {p.id for p in plans}:
-        raise InvalidExportError("há cenários de uma planta que não está no arquivo")
+        raise InvalidExportError(tr("há cenários de uma planta que não está no arquivo"))
     return ExportContents(meta, scenarios, campaigns, bundles, plans, spans, outages, events, drops)
 
 

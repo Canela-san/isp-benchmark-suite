@@ -5,16 +5,21 @@ from __future__ import annotations
 import argparse
 import contextlib
 import os
+import re
 import sqlite3
+import subprocess
 import sys
 import threading
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ispbench import APP_ID, APP_NAME, __version__
+from ispbench.i18n import tr
 
 if TYPE_CHECKING:
+    from PySide6.QtCore import QSize
     from PySide6.QtWidgets import QApplication
 
     from ispbench.config import Config
@@ -28,6 +33,8 @@ def _ensure_streams() -> None:
             setattr(sys, name, Path(os.devnull).open("w", encoding="utf-8"))  # noqa: SIM115
 
 
+OUR_SIZE = "ISPBENCH_SIZE"
+"""Says that the size in the environment was put there by us."""
 PRELOAD_MS = 1500
 """After the window opens, when the analysis reads the runs: it then opens at once."""
 
@@ -42,13 +49,37 @@ def _parse(argv: list[str]) -> argparse.Namespace:
 
 
 def choose_tokens(app: QApplication, settings: Config) -> Tokens:
-    from ispbench.gui.theme import DARK, LIGHT, system_is_dark
+    from ispbench.gui.theme import DARK, LIGHT, THEMES, system_is_dark
 
-    if settings.theme == "dark":
-        return DARK
-    if settings.theme == "light":
-        return LIGHT
+    if settings.theme in THEMES:
+        return THEMES[settings.theme]
     return DARK if system_is_dark(app) else LIGHT
+
+
+def use_size(settings: Config) -> None:
+    """Everything bigger or smaller, the drawings included. Qt only reads it when it starts, so a
+    new size opens the app again. Whoever set the variable by hand knows better."""
+    if settings.size != 100 and not os.environ.get("QT_SCALE_FACTOR"):
+        os.environ["QT_SCALE_FACTOR"] = str(settings.size / 100)
+        os.environ[OUR_SIZE] = "1"
+
+
+def open_again() -> None:
+    """Another of us, in the place of this one that ends."""
+    from ispbench.launch import app_command
+
+    env = dict(os.environ)
+    if env.pop(OUR_SIZE, None):
+        env.pop("QT_SCALE_FACTOR", None)
+    subprocess.Popen(app_command(), env=env, close_fds=True)  # noqa: S603 - ourselves
+
+
+def opening_size(settings: Config, room: QSize) -> tuple[int, int]:
+    """As it was when it was closed, if it still fits: the screen may be another one."""
+    width, height = 1240, 820
+    if match := re.fullmatch(r"(\d{3,5})x(\d{3,5})", settings.window):
+        width, height = int(match[1]), int(match[2])
+    return min(width, room.width() - 40), min(height, room.height() - 60)
 
 
 def first_settings() -> Config:
@@ -107,13 +138,18 @@ def main(argv: list[str] | None = None) -> int:
     from ispbench.gui import desktop, dialogs, fonts, icons, plots, screen_first, theme
     from ispbench.gui.context import AppContext
     from ispbench.gui.main_window import MainWindow
+    from ispbench.gui.recover import open_data
     from ispbench.gui.single_instance import InstanceGuard
+    from ispbench.gui.tray import Tray
+    from ispbench.gui.trouble import Trouble
     from ispbench.launch import cli_command
 
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
     desktop.use_the_portal()
+    settings = first_settings()
+    use_size(settings)
     app = QApplication([sys.argv[0], *args_list])
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(__version__)
@@ -150,26 +186,48 @@ def main(argv: list[str] | None = None) -> int:
 
     still()
     access.motionPreferenceChanged.connect(lambda _: still())
-    settings = first_settings()
     i18n.set_language(settings.language)
     translated_qt = desktop.translate_qt(app, settings.language)
-    ctx = AppContext(choose_tokens(app, settings), settings, paths.database_path())
-    theme.apply(app, ctx.tokens, follow_system=settings.theme == "system")
+    tokens = choose_tokens(app, settings)
+    theme.apply(app, tokens, follow_system=settings.theme == "system")
+    path = paths.database_path()
+    trouble = Trouble()
+    if args.exit_on_open:
+        ctx = AppContext(tokens, settings, path)
+    else:
+        trouble.start()
+        opened = open_data(lambda: AppContext(tokens, settings, path), path)
+        if opened is None:
+            if guard is not None:
+                guard.close()
+            return 1
+        ctx = opened
     state: dict[str, MainWindow] = {}
     waiting: list[str] = []
+    again: list[bool] = []
+
+    app.setQuitOnLastWindowClosed(False)  # the window says when it is over: there is the tray
+    tray = Tray(lambda: ctx)
 
     def build(geometry: bytes | None = None) -> MainWindow:
         window = MainWindow(ctx)
+        window.stays = lambda: tray.shown
+        window.left.connect(app.quit)
+        window.settings.tray_changed.connect(tray.update)
+        window.measurement_over.connect(tray.fill)
         window.rebuild_requested.connect(rebuild)
         window.measurement_over.connect(apply_waiting)
         if geometry:
             window.restoreGeometry(geometry)
         else:
-            room = app.primaryScreen().availableGeometry()
-            window.resize(min(1240, room.width() - 40), min(820, room.height() - 60))
-        window.show()
+            window.resize(*opening_size(ctx.config, app.primaryScreen().availableSize()))
+        if not geometry and ctx.config.window == "max":
+            window.showMaximized()
+        else:
+            window.show()
         if not args.exit_on_open:
             QTimer.singleShot(PRELOAD_MS, window, window.compare.preload)
+            QTimer.singleShot(2 * PRELOAD_MS, window, window.look_for_updates)
         state["window"] = window
         return window
 
@@ -178,13 +236,18 @@ def main(argv: list[str] | None = None) -> int:
         window, opened where the old one was."""
         nonlocal ctx
         old = state["window"]
+        if reason == "size":
+            again.append(True)
+            if not old.leave():
+                again.clear()
+            return
         if ctx.measuring():
             waiting[:] = [reason]
             if reason != "system":
                 dialogs.inform(
                     old,
-                    i18n.tr("A mudança fica para depois"),
-                    i18n.tr("Ela aparece quando a medição em andamento terminar."),
+                    i18n.tr(tr("A mudança fica para depois")),
+                    i18n.tr(tr("Ela aparece quando a medição em andamento terminar.")),
                 )
             return
         i18n.set_language(ctx.config.language)
@@ -201,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
                     else AppContext.create(ctx.tokens)
                 )
             except OSError as exc:
-                dialogs.inform(old, i18n.tr("Não deu para abrir"), str(exc), error=True)
+                dialogs.inform(old, i18n.tr(tr("Não deu para abrir")), str(exc), error=True)
                 return
             finally:
                 app.restoreOverrideCursor()
@@ -231,6 +294,19 @@ def main(argv: list[str] | None = None) -> int:
     app.styleHints().colorSchemeChanged.connect(lambda _: schemes.start(100))
 
     window = build()
+    trouble.happened.connect(lambda details: state["window"].tell_trouble(details))
+    if not args.exit_on_open:
+        tray.update()
+
+    def from_tray(act: Callable[[MainWindow], object]) -> None:
+        bring_to_front("")
+        act(state["window"])
+
+    tray.open_window.connect(lambda: bring_to_front(""))
+    tray.test.connect(lambda: from_tray(lambda w: w.start_measurement("test")))
+    tray.follow.connect(lambda kind: from_tray(lambda w: w.follow(kind)))
+    tray.leave.connect(lambda: state["window"].leave())
+    app.aboutToQuit.connect(tray.close)
 
     def bring_to_front(activation: str) -> None:
         # Wayland only lets a window come forward with the token of the click that asked for it.
@@ -284,7 +360,11 @@ def main(argv: list[str] | None = None) -> int:
             "janela aberta e fechada\n" if result["code"] == 0 else "falha ao pintar\n"
         )
         return result["code"]
-    return app.exec()
+    code = app.exec()
+    trouble.stop()
+    if again:
+        open_again()
+    return code
 
 
 if __name__ == "__main__":

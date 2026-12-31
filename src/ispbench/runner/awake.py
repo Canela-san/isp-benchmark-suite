@@ -13,6 +13,7 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from ispbench.i18n import tr
 from ispbench.paths import system_environment
 
 ES_CONTINUOUS = 0x80000000
@@ -54,7 +55,8 @@ def _held_by_systemd(why: str) -> Iterator[None]:
 
 
 @contextmanager
-def awake(why: str = "Medição da internet em andamento") -> Iterator[None]:
+def awake(why: str = "") -> Iterator[None]:
+    why = why or tr("Medição da internet em andamento")
     if sys.platform == "win32":
         import ctypes
 

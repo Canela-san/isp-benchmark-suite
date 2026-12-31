@@ -19,6 +19,13 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 - **Caminho,** em Operadoras: se o DNS inventa endereços ou é desviado, se o IPv6 funciona, se há portas fechadas, por quais empresas os dados passam, quando o caminho mudou, e quanto a VPN custa. No terminal, `ispbench tool network` e `ispbench tool follow`.
 - **Backup completo.** Um botão em Configurações guarda tudo num arquivo só: medições, a planta com a imagem, painéis, filtros, contatos, preços e configurações. Ele é pequeno (6 mil medições em menos de 3 MB) e conferido antes de ficar pronto. Na volta, escolha entre juntar com o que há, trocar tudo ou trazer só a planta, e desfaça com Ctrl+Z. No terminal, `ispbench backup save` e `ispbench backup load`.
 - **A cópia da semana também em outro lugar,** como um pendrive ou uma pasta da nuvem.
+- **Avisos no celular.** Quedas, cabo lento e campanhas também podem chegar pelo ntfy, um app gratuito que não pede conta. Vem desligado. O app sorteia um tópico difícil de adivinhar, e dá para usar um servidor seu.
+- **Do seu jeito:** cinco tamanhos para tudo na tela, tema preto para telas OLED, alto contraste claro e escuro, menu que se recolhe (Ctrl+B), e a escolha do que aparece no Início. A janela abre do tamanho em que foi fechada, e cabe em telas menores.
+- **Ícone perto do relógio,** se você quiser: fechar a janela deixa o app ali, com atalhos para testar, jogar e pausar as campanhas.
+- **Busca nas Configurações,** com um índice das partes. O Ctrl+K também leva a cada uma.
+- **Medições a rever.** O Histórico aponta as que podem ter sofrido com algo além da internet (VPN, outros programas, computador no limite, rede que mudou no meio), diz por quê, e você decide.
+- **O que há de novo** aparece no Início ao abrir uma versão nova. Fora do apt e da Store, o app pergunta uma vez se deve avisar quando sair outra.
+- **Relatório e terminal em inglês,** com a ajuda dos comandos, quando o app está em inglês. A reclamação para a operadora continua em português.
 - **Arraste um arquivo `.ispbench` ou `.ispbackup` para a janela** para abrir.
 - **Mobiliar a casa:** de 15 móveis para mais de 70, separados por cômodo, com 13 cores para escolher. Há pisos (madeira, taco, porcelanato, azulejo, grama…), mureta, guarda-corpo, divisa sem parede, portão de garagem e porta de vidro. "Sem cores, só as linhas", em Mostrar, volta ao desenho simples.
 - **A casa em 3D.** Um botão no Mapa ergue a planta como uma maquete, com os móveis e as cores do sinal no chão. Gire com o mouse, aproxime com a roda e salve a imagem.
@@ -37,6 +44,8 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ### Corrigido
 
+- **O app abre mesmo com os dados danificados.** Depois de uma queda de energia, ele confere o arquivo e oferece recuperar o que der, voltar à última cópia ou começar do zero. O arquivo original nunca é apagado. Antes, o app simplesmente não abria, sem dizer nada. O mesmo vale para dados de uma versão mais nova, disco cheio ou pasta sem permissão.
+- **Um erro dentro do app não passa mais em silêncio:** ele vai para um arquivo de registro, aparece um aviso curto com "Copiar os detalhes", e o resto continua funcionando. O nome da sua pasta pessoal não vai junto.
 - Se gravar no banco falhasse no último instante, como com o disco cheio, toda gravação seguinte falhava também até reabrir o app.
 - Ao trocar de assunto numa tela, o app podia continuar arrumando cartões que já tinham saído e registrar um erro interno.
 - As opções desligadas de uma janela pareciam ligadas.

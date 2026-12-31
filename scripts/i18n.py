@@ -3,8 +3,9 @@
     uv run python scripts/i18n.py           # lists what is missing or left over in each catalog
     uv run python scripts/i18n.py --update  # adds the missing texts (empty) and drops the old ones
 
-Every literal inside ``tr(...)``, ``trn(...)`` and ``N_(...)`` is a text; so are the use labels
-of ``data/thresholds.toml``, which the app shows translated.
+Every literal inside ``tr(...)``, ``trn(...)`` and ``N_(...)`` is a text, and so is every one in
+``_(...)`` and ``_n(...)`` of the report template, and the use labels of
+``data/thresholds.toml``, which the app shows translated.
 """
 
 from __future__ import annotations
@@ -15,13 +16,36 @@ import json
 import re
 import sys
 import tomllib
+from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "src" / "ispbench"
 LOCALE = PACKAGE / "data" / "locale"
 MARKERS = {"tr", "trn", "N_"}
+_STRING = r"""("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')"""
+TEMPLATE = re.compile(rf"\b_n?\(\s*{_STRING}(?:\s*,\s*{_STRING})?")
+"""``_("...")`` and ``_n("...", "...", n)`` in the templates of the reports."""
 PLACEHOLDER = re.compile(r"\{(\w*)\}")
+
+
+def helps(tree: ast.Module) -> Iterator[tuple[str, int]]:
+    """The help of the terminal: every ``help="..."`` and the docstring of each command."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.keyword) and node.arg == "help":
+            if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+                yield node.value.value, node.value.lineno
+        elif (
+            isinstance(node, ast.FunctionDef)
+            and any(
+                isinstance(d, ast.Call)
+                and isinstance(d.func, ast.Attribute)
+                and d.func.attr in ("command", "callback")
+                for d in node.decorator_list
+            )
+            and (text := ast.get_docstring(node))
+        ):
+            yield text, node.lineno
 
 
 def texts() -> dict[str, str]:
@@ -40,10 +64,23 @@ def texts() -> dict[str, str]:
                 if isinstance(argument, ast.Constant) and isinstance(argument.value, str):
                     where = f"{path.relative_to(ROOT)}:{node.lineno}"
                     found.setdefault(argument.value, where)
+        if path.parent.name == "cli":
+            for text, line in helps(tree):
+                found.setdefault(text, f"{path.relative_to(ROOT)}:{line}")
+    for path in sorted(PACKAGE.rglob("*.j2")):
+        source = path.read_text(encoding="utf-8")
+        for match in TEMPLATE.finditer(source):
+            where = f"{path.relative_to(ROOT)}:{source.count(chr(10), 0, match.start()) + 1}"
+            for literal in match.groups():
+                if literal:
+                    found.setdefault(ast.literal_eval(literal), where)
     thresholds = tomllib.loads((PACKAGE / "data" / "thresholds.toml").read_text("utf-8"))
     for group in ("use", "game", "call"):
         for rule in thresholds.get(group, []):
             found.setdefault(str(rule["label"]), "src/ispbench/data/thresholds.toml")
+    targets = tomllib.loads((PACKAGE / "data" / "targets.toml").read_text("utf-8"))
+    for target in targets.get("target", []):
+        found.setdefault(str(target["label"]), "src/ispbench/data/targets.toml")
     return found
 
 

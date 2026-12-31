@@ -18,7 +18,7 @@ from ispbench.domain import Scenario
 from ispbench.gui import desktop, dialogs
 from ispbench.gui.context import AppContext
 from ispbench.gui.plan.report import maps_of
-from ispbench.i18n import tr, using
+from ispbench.i18n import tr
 
 
 def _slug(text: str) -> str:
@@ -42,8 +42,7 @@ def _ask_path(parent: QWidget, scenario: Scenario) -> Path | None:
 
 def _write(parent: QWidget, ctx: AppContext, path: Path, make: Callable[[], str]) -> Path | None:
     try:
-        with using("pt_BR"):
-            html = make()
+        html = make()
         path.write_text(html, encoding="utf-8")
     except OSError as exc:
         dialogs.inform(parent, tr("Não deu para salvar o relatório"), str(exc), error=True)
@@ -65,7 +64,7 @@ def save_complaint(
 
     view = ComplaintView(letter, tuple(weak), list(contacts))
     return _write(parent, ctx, path, lambda: build(
-        ctx.db, [scenario], title="Reclamação sobre a internet", complaint=view
+        ctx.db, [scenario], title=tr("Reclamação sobre a internet"), complaint=view
     ))  # fmt: skip
 
 

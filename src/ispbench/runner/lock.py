@@ -17,6 +17,7 @@ from typing import IO, Self
 
 from ispbench import paths
 from ispbench.domain.clock import utc_now
+from ispbench.i18n import tr
 
 
 class RunInProgressError(RuntimeError):
@@ -24,7 +25,11 @@ class RunInProgressError(RuntimeError):
         self.holder = holder
         pid = holder.get("pid", "?")
         since = holder.get("started_at", "?")
-        super().__init__(f"já há uma medição em andamento (processo {pid}, desde {since})")
+        super().__init__(
+            tr("já há uma medição em andamento (processo {pid}, desde {since})").format(
+                pid=pid, since=since
+            )
+        )
 
 
 if sys.platform == "win32":

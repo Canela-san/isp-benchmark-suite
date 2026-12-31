@@ -9,7 +9,7 @@ blindness; every mark also has its own symbol and word, so color is never the on
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -100,6 +100,70 @@ DARK = Tokens(
     chart_grid="#26324D",
     selection="#4A3F1A",
 )
+
+BLACK = replace(
+    DARK,
+    background="#000000",
+    surface="#0D1220",
+    surface_alt="#161D30",
+    border="#232C44",
+    sidebar="#000000",
+    sidebar_hover="#161D30",
+    chart_grid="#1C2438",
+)
+"""For screens that turn off what is black (OLED)."""
+
+CONTRAST_DARK = replace(
+    DARK,
+    background="#000000",
+    surface="#000000",
+    surface_alt="#141414",
+    border="#8C8C8C",
+    outline="#FFFFFF",
+    text="#FFFFFF",
+    text_muted="#E8E8E8",
+    accent="#FFD21F",
+    accent_text="#000000",
+    accent_soft="#332B00",
+    ok="#5CF2B8",
+    info="#8AD4FF",
+    warning="#FFC24D",
+    error="#FF9A90",
+    sidebar="#000000",
+    sidebar_hover="#2B2B2B",
+    sidebar_text="#FFFFFF",
+    sidebar_muted="#E8E8E8",
+    chart_main="#FFD21F",
+    chart_second="#D0D0D0",
+    chart_grid="#4D4D4D",
+    selection="#665500",
+)
+
+CONTRAST_LIGHT = replace(
+    LIGHT,
+    background="#FFFFFF",
+    surface="#FFFFFF",
+    surface_alt="#F0F0F0",
+    border="#595959",
+    outline="#000000",
+    text="#000000",
+    text_muted="#262626",
+    accent_text="#000000",
+    ok="#00543D",
+    info="#004B7A",
+    warning="#6B3C00",
+    error="#8F1D12",
+    sidebar="#000000",
+    sidebar_hover="#2B2B2B",
+    sidebar_text="#FFFFFF",
+    sidebar_muted="#E8E8E8",
+    chart_main="#000000",
+    chart_second="#595959",
+    chart_grid="#C4C4C4",
+)
+
+THEMES = {"light": LIGHT, "dark": DARK, "black": BLACK, "contrast_light": CONTRAST_LIGHT,
+          "contrast_dark": CONTRAST_DARK}  # fmt: skip
 
 SCENARIO_COLORS = ("#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00")
 """Okabe-Ito, without its yellow (the brand's) and its black (the text's)."""
@@ -277,7 +341,10 @@ def stylesheet(t: Tokens) -> str:
     QFrame[role="line"] {{ background: {t.border}; max-height: 1px; border: none; }}
 
     /* sidebar */
-    QFrame#appSidebar {{ background: {t.sidebar}; border: none; }}
+    QFrame#appSidebar {{
+        background: {t.sidebar}; border: none;
+        border-right: 1px solid {t.border if t.sidebar == t.background else t.sidebar};
+    }}
     QFrame#appSidebar QLabel {{ color: {t.sidebar_text}; }}
     QFrame#appSidebar QLabel[role="small"] {{ color: {t.sidebar_muted}; }}
     QToolButton[nav="true"] {{

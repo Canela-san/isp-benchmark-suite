@@ -71,7 +71,7 @@ from ispbench.services import (
 )
 from ispbench.simulation import band_name, moves_of
 
-SIDE_BY_SIDE = 760
+SIDE_BY_SIDE = 1000
 MOST_IN_MENU = 6
 
 

@@ -15,6 +15,7 @@ from typing import Protocol
 
 from ispbench.analysis.stats import summarize_throughput
 from ispbench.domain import Direction, ResultStatus, ThroughputKind, ThroughputTest
+from ispbench.i18n import tr
 
 SAMPLE_INTERVAL_S = 0.25
 WARMUP_S = 2.0
@@ -141,7 +142,7 @@ async def speed_test(
     ok = counter.total > 0 and summary.mbps_p50 is not None
     error = None
     if not ok:
-        error = counter.errors[0] if counter.errors else "nenhum dado transferido"
+        error = counter.errors[0] if counter.errors else tr("nenhum dado transferido")
     return ThroughputTest(
         kind=provider.kind,
         provider=provider.name,

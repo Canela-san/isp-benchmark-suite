@@ -208,6 +208,6 @@ def label(target_id: str) -> str:
     if target_id in LABELS:
         return tr(LABELS[target_id])
     try:
-        return builtin_catalog().get(target_id).label
+        return tr(builtin_catalog().get(target_id).label)
     except KeyError:
         return target_id

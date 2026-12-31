@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING
 
 from ispbench import __version__
 from ispbench.domain.clock import format_utc
+from ispbench.i18n import tr
 from ispbench.storage import archive, migrations
 
 if TYPE_CHECKING:
@@ -242,14 +243,14 @@ def restore(db: Database, copy: Path, folder: Path, undo: Path | None = None) ->
             with closing(_open(copy)) as source:
                 source.execute("PRAGMA trusted_schema = OFF")
                 if source.execute("PRAGMA quick_check").fetchone()[0] != "ok":
-                    raise BadCopyError("a cópia está danificada")
+                    raise BadCopyError(tr("a cópia está danificada"))
                 if not 1 <= migrations.user_version(source) <= migrations.latest_version():
-                    raise BadCopyError("a cópia é de outra versão do app")
+                    raise BadCopyError(tr("a cópia é de outra versão do app"))
                 source.execute("SELECT count(*) FROM run, scenario WHERE 0")
                 undo = undo or make(db.conn, folder, Kind.UNDO)
                 source.backup(db.conn)
         except sqlite3.Error as exc:
-            raise BadCopyError(f"não deu para ler a cópia: {exc}") from exc
+            raise BadCopyError(tr("não deu para ler a cópia: {exc}").format(exc=exc)) from exc
     db.conn.execute("PRAGMA journal_mode = WAL")
     migrations.migrate(db.conn, backup_dir=None)
     db.forget()

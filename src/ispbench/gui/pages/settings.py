@@ -7,34 +7,41 @@ import platform
 import shutil
 from collections.abc import Sequence
 from dataclasses import replace
+from functools import partial
 from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QStandardPaths, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QButtonGroup,
     QCheckBox,
+    QComboBox,
     QFileDialog,
+    QLabel,
     QLayout,
     QLineEdit,
     QRadioButton,
     QWidget,
 )
 
-from ispbench import METHOD_VERSION, __version__, paths, textfmt
+from ispbench import METHOD_VERSION, __version__, paths, textfmt, updates
 from ispbench.analysis.diagnosis import VERSION as DIAGNOSIS_VERSION
 from ispbench.campaigns import service
 from ispbench.config import Config
 from ispbench.doctor import Level, Report, run_checks
 from ispbench.environment import computer_name
-from ispbench.gui import desktop, dialogs
+from ispbench.explore.filters import plain
+from ispbench.gui import desktop, dialogs, icons, tray, trouble
 from ispbench.gui.context import AppContext
 from ispbench.gui.pages.backup import Backups
+from ispbench.gui.pages.phone_card import PhoneCard
 from ispbench.gui.widgets import (
     CARD_MARGINS,
     Card,
     Combo,
+    Flow,
     Page,
     PathLabel,
     button,
@@ -50,7 +57,21 @@ from ispbench.services import chosen_services
 from ispbench.storage import archive
 from ispbench.targets import DEFAULT_SERVICES, MOST_SERVICES, parse_service
 
-THEMES = (("system", N_("Igual ao sistema")), ("light", N_("Claro")), ("dark", N_("Escuro")))
+THEMES = (
+    ("system", N_("Igual ao sistema")),
+    ("light", N_("Claro")),
+    ("dark", N_("Escuro")),
+    ("black", N_("Preto, para telas OLED")),
+    ("contrast_light", N_("Alto contraste claro")),
+    ("contrast_dark", N_("Alto contraste escuro")),
+)
+SIZE_TEXT = (
+    (90, N_("Pequeno: cabe mais na tela")),
+    (100, N_("Normal")),
+    (115, N_("Grande")),
+    (130, N_("Maior")),
+    (150, N_("O maior")),
+)
 PROVIDERS = (
     ("cloudflare", N_("Cloudflare (padrão)"), N_("Servidores no Brasil; não publica o seu IP.")),
     (
@@ -64,6 +85,20 @@ PROVIDERS = (
         N_("Mede só latência, perda e DNS; gasta poucos dados."),
     ),
 )
+SECTIONS = (
+    ("general", N_("Geral"), N_("idioma tema tamanho letra escuro contraste relógio pasta")),
+    ("phone", N_("Avisos no celular"), N_("notificação ntfy queda telefone")),
+    ("computer", N_("Este computador"), N_("nome placa rede")),
+    ("measurement", N_("Teste de velocidade"), N_("teste velocidade servidor serviços sites")),
+    ("campaigns", N_("Medições automáticas"), N_("campanha aviso limite bateria horário")),
+    ("plan", N_("Planta e mapa"), N_("mapa mouse grade ímã atalhos")),
+    ("privacy", N_("Privacidade"), N_("apagar dados exportar rota")),
+    ("backup", N_("Backup"), N_("cópia segurança restaurar pendrive nuvem voltar")),
+    ("sharing", N_("Compartilhar e importar"), N_("exportar arquivo outro computador")),
+    ("example", N_("Dados de exemplo"), N_("demonstração")),
+    ("about", N_("Sobre"), N_("versão licença diagnóstico problema")),
+)
+"""The parts, in order: a key, the name and more words to find each by."""
 MONTHLY_GB = (0.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0)
 NOTIFY_TEXT = (
     ("problems", N_("Só quedas, falhas e o fim da campanha")),
@@ -84,6 +119,15 @@ LICENSES = (
 )
 
 
+def _all_words(card: QWidget) -> str:
+    """Everything a card says, the choices of its lists included."""
+    parts: list[str] = [w.text() for w in card.findChildren(QLabel)]
+    parts += [w.text() for w in card.findChildren(QAbstractButton)]
+    for combo in card.findChildren(QComboBox):
+        parts += [combo.accessibleName(), *(combo.itemText(i) for i in range(combo.count()))]
+    return " ".join(parts)
+
+
 def _wrong_service(lines: list[str]) -> str:
     """The first line that is not an address of a site."""
     for line in lines:
@@ -99,18 +143,24 @@ def _wrong_service(lines: list[str]) -> str:
 class SettingsPage(Page):
     language_changed = Signal()
     theme_changed = Signal()
+    tray_changed = Signal()
+    size_changed = Signal()
+    """The app has to open again."""
     see_example = Signal()
 
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
         self.ctx = ctx
+        self.looked_for = ""
         self.backups = Backups(ctx, self)
-        self.backups.changed.connect(self._backup_changed)
+        self.phone = PhoneCard(self)
+        for part in (self.backups, self.phone):
+            part.changed.connect(self._part_changed)
 
     def shut_down(self) -> None:
         self.backups.shut_down()
 
-    def _backup_changed(self) -> None:
+    def _part_changed(self) -> None:
         if self.isVisible():
             at = self.verticalScrollBar().value()
             self.refresh()
@@ -129,18 +179,62 @@ class SettingsPage(Page):
     def refresh(self) -> None:
         self.clear()
         self.add(header(tr("Configurações")))
-        self.add(self._general())
-        self.add(self._computer())
-        self.add(self._measurement())
-        self.add(self._campaigns())
-        self.add(self._plan())
-        self.add(self._privacy())
-        self.add(self.backups.card())
-        self.add(self._sharing())
-        if not self.ctx.example:
-            self.add(self._example())
-        self.add(self._about())
+        self.search = QLineEdit(self.looked_for)
+        self.search.setPlaceholderText(tr("Procurar nas configurações"))
+        self.search.setAccessibleName(tr("Procurar nas configurações"))
+        self.search.setClearButtonEnabled(True)
+        self.search.addAction(icons.icon("search", self.ctx.tokens.text_muted, 16),
+                              QLineEdit.ActionPosition.LeadingPosition)  # fmt: skip
+        self.search.textChanged.connect(self.look_for)
+        self.add(self.search)
+        index = QWidget()
+        flow = Flow(4)
+        index.setLayout(flow)
+        self.index = index
+        self.add(index)
+        build = {
+            "general": self._general, "phone": self.phone.card, "computer": self._computer,
+            "measurement": self._measurement, "campaigns": self._campaigns, "plan": self._plan,
+            "privacy": self._privacy, "backup": self.backups.card, "sharing": self._sharing,
+            "example": self._example, "about": self._about,
+        }  # fmt: skip
+        self.sections: dict[str, Card] = {}
+        for key, name, _ in SECTIONS:
+            if key == "example" and self.ctx.example:
+                continue
+            card = self.sections[key] = build[key]()
+            flow.addWidget(link(tr(name), partial(self.show_section, key)))
+            self.add(card)
+        self.nothing = label(tr("Nada com estas palavras."), "muted")
+        self.add(self.nothing)
         self.body.addStretch(1)
+        self.look_for(self.looked_for)
+
+    def look_for(self, text: str) -> None:
+        """Only the parts that have every word typed."""
+        self.looked_for = text
+        words = plain(text).split()
+        for key, name, more in SECTIONS:
+            card = self.sections.get(key)
+            if card is not None:
+                has = f"{tr(name)} {tr(more)} {_all_words(card)}" if words else ""
+                everything = plain(has)
+                card.setVisible(all(w in everything for w in words))
+        self.index.setVisible(not words)
+        self.nothing.setVisible(all(c.isHidden() for c in self.sections.values()))
+
+    def show_section(self, key: str) -> None:
+        """Scroll to a part, for who asked for it here or in another screen."""
+        if self.looked_for:
+            self.search.clear()
+        card = self.sections.get(key)
+        if card is None:
+            return
+
+        def go() -> None:
+            self.verticalScrollBar().setValue(card.mapTo(self.content, QPoint(0, 0)).y() - 24)
+
+        QTimer.singleShot(0, card, go)
 
     # --- sections -------------------------------------------------------------------------------
 
@@ -176,12 +270,27 @@ class SettingsPage(Page):
             self.theme_changed.emit()
 
         theme.currentIndexChanged.connect(set_theme)
-        names = [label(tr("Idioma"), wrap=False), label(tr("Tema"), wrap=False)]
+        size = Combo()
+        size.setAccessibleName(tr("Tamanho"))
+        for percent, name in SIZE_TEXT:
+            size.addItem(tr(name), percent)
+        size.setCurrentIndex(max(0, size.findData(ctx.config.size)))
+        size.activated.connect(lambda _: self._set_size(size))
+        names = [label(tr(x), wrap=False) for x in ("Idioma", "Tema", "Tamanho")]
         width = max(n.sizeHint().width() for n in names) + 12
-        for caption, combo in zip(names, (language, theme), strict=True):
+        for caption, combo in zip(names, (language, theme, size), strict=True):
             caption.setFixedWidth(width)
             caption.setBuddy(combo)
             card.add(row(caption, combo, None))
+        near = QCheckBox(tr("Ícone perto do relógio"))
+        near.setChecked(ctx.config.tray)
+        near.setEnabled(tray.available() or ctx.config.tray)
+        near.toggled.connect(self._use_tray)
+        card.add(column(near, label(
+            tr("Fechar a janela deixa o app ali, com atalhos para testar e pausar. Para sair de "
+               "vez, use Sair no ícone.") if near.isEnabled()
+            else tr("A sua área de trabalho não mostra esses ícones."), "small",
+        ), spacing=2))  # fmt: skip
         folder = paths.data_dir()
         where = column(
             label(tr("Pasta dos dados"), "label"),
@@ -199,6 +308,25 @@ class SettingsPage(Page):
             )
         )
         return card
+
+    def _use_tray(self, on: bool) -> None:
+        self.ctx.save_config(self.ctx.config.with_(tray=on))
+        self.tray_changed.emit()
+
+    def _set_size(self, combo: Combo) -> None:
+        """Qt decides how big things are when it starts, so the app opens again."""
+        wanted = int(combo.currentData())
+        if wanted == self.ctx.config.size:
+            return
+        if self.busy() or self.ctx.example or not dialogs.confirm(
+            self, tr("Abrir o app de novo?"),
+            tr("O novo tamanho vale para tudo, dos textos à planta, e aparece quando o app abrir."),
+            tr("Abrir de novo"),
+        ):  # fmt: skip
+            combo.setCurrentIndex(max(0, combo.findData(self.ctx.config.size)))
+            return
+        self.ctx.save_config(self.ctx.config.with_(size=wanted))
+        self.size_changed.emit()
 
     def _computer(self) -> Card:
         ctx = self.ctx
@@ -360,12 +488,7 @@ class SettingsPage(Page):
         )
         for part in self._rules():
             card.add(part)
-        self._campaigns_card = card
         return card
-
-    def show_campaigns(self) -> None:
-        """Scroll to the rules of the campaigns, for who asked for them in another screen."""
-        QTimer.singleShot(0, lambda: self.ensureWidgetVisible(self._campaigns_card, 0, 24))
 
     def _choice(
         self, name: str, options: Sequence[tuple[str, object]], current: object, key: str
@@ -553,6 +676,14 @@ class SettingsPage(Page):
             tr("Diagnóstico {v}").format(v=DIAGNOSIS_VERSION),
         ]
         card.add(label(" · ".join(versions), "muted", selectable=True))
+        if updates.brought_by_the_system():
+            card.add(label(tr("As versões novas chegam com as atualizações do sistema."), "small"))
+        else:
+            look = QCheckBox(tr("Avisar quando sair uma versão nova"))
+            look.setChecked(self.ctx.config.updates == "yes")
+            look.toggled.connect(lambda on: self.ctx.save_config(
+                self.ctx.config.with_(updates="yes" if on else "no", updates_at="")))  # fmt: skip
+            card.add(look)
         self.checks = label("", rich=True, selectable=True)
         self.checks.setAccessibleName(tr("Resultado da verificação do computador"))
         self.checks.hide()
@@ -610,6 +741,8 @@ class SettingsPage(Page):
         data = report.as_dict()
         data["database"] = self.ctx.db.schema_version
         data["platform"] = platform.platform()
+        if errors := trouble.tail():
+            data["last_errors"] = errors.splitlines()
         clipboard = QGuiApplication.clipboard()
         if clipboard is not None:
             clipboard.setText(json.dumps(data, ensure_ascii=False, indent=2))

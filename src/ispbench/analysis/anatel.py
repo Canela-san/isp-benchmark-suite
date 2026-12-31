@@ -17,6 +17,7 @@ from dataclasses import dataclass
 
 from ispbench.analysis.metrics import RunMetrics
 from ispbench.analysis.stats import mean
+from ispbench.i18n import N_
 
 INSTANT_SHARE = 0.40
 INSTANT_TARGET = 0.95
@@ -25,11 +26,11 @@ BUSY_HOURS = range(10, 22)
 MIN_RUNS = 10
 
 DISCLAIMERS = (
-    "Não é uma medição oficial: a oficial é feita por entidade credenciada pela Anatel.",
-    "As metas de 40% e 80% são da Resolução 574/2011, que a Anatel marca como revogada pela "
-    "717/2019. Elas ficam aqui como referência conhecida, e não como regra em vigor.",
-    "Serve como registro para conversar com a operadora ou abrir uma reclamação.",
-)
+    N_("Não é uma medição oficial: a oficial é feita por entidade credenciada pela Anatel."),
+    N_("As metas de 40% e 80% são da Resolução 574/2011, que a Anatel marca como revogada pela "
+       "717/2019. Elas ficam aqui como referência conhecida, e não como regra em vigor."),
+    N_("Serve como registro para conversar com a operadora ou abrir uma reclamação."),
+)  # fmt: skip
 
 
 @dataclass(frozen=True, slots=True)

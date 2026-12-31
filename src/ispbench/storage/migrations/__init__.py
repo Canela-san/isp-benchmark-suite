@@ -13,6 +13,8 @@ from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 
+from ispbench.i18n import tr
+
 _NAME = re.compile(r"^(\d{4})_([a-z0-9_]+)\.sql$")
 
 
@@ -21,8 +23,10 @@ class SchemaTooNewError(RuntimeError):
 
     def __init__(self, found: int, supported: int) -> None:
         super().__init__(
-            f"o banco de dados é da versão {found} do esquema, e esta versão do ISP Bench só "
-            f"conhece até a {supported}: atualize o aplicativo"
+            tr(
+                "o banco de dados é da versão {found} do esquema, e esta versão do ISP Bench "
+                "só conhece até a {supported}: atualize o aplicativo"
+            ).format(found=found, supported=supported)
         )
         self.found = found
         self.supported = supported

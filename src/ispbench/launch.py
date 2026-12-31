@@ -17,6 +17,13 @@ def cli_command() -> list[str]:
     return [sys.executable, "-m", "ispbench"]
 
 
+def app_command() -> list[str]:
+    """The window itself, once more."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable]
+    return [sys.executable, "-m", "ispbench.gui.app"]
+
+
 def scheduled_command() -> list[str]:
     """What a timer of the system runs."""
     return background_command("run")

@@ -25,6 +25,7 @@ from xml.sax.saxutils import escape
 
 from ispbench.campaigns.plan import RANDOM_DELAY
 from ispbench.domain import Campaign
+from ispbench.i18n import tr
 from ispbench.launch import scheduled_command
 
 UNIT_PREFIX = "ispbench-campaign-"
@@ -76,7 +77,13 @@ def checked(run: Run, argv: Sequence[str]) -> str:
     done = run(argv)
     if done.returncode != 0:
         reason = (done.stderr or done.stdout).strip().splitlines()
-        raise SchedulerError(reason[-1] if reason else f"{argv[0]}: código {done.returncode}")
+        raise SchedulerError(
+            reason[-1]
+            if reason
+            else tr("{program}: código {returncode}").format(
+                program=argv[0], returncode=done.returncode
+            )
+        )
     return done.stdout
 
 
@@ -285,11 +292,13 @@ class MemoryScheduler:
 
 def _systemd() -> Scheduler:
     if not shutil.which("systemctl"):
-        raise SchedulerError("este sistema não tem um agendador que o app saiba usar (systemd)")
+        raise SchedulerError(tr("este sistema não tem um agendador que o app saiba usar (systemd)"))
     if run_tool(["systemctl", "--user", "show-environment"]).returncode != 0:
         raise SchedulerError(
-            "o agendador do sistema (systemd do usuário) não respondeu; ele precisa de uma sessão "
-            "de usuário normal"
+            tr(
+                "o agendador do sistema (systemd do usuário) não respondeu; ele precisa de uma "
+                "sessão de usuário normal"
+            )
         )
     return SystemdScheduler()
 

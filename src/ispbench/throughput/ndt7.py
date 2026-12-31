@@ -21,6 +21,7 @@ from websockets.asyncio.client import ClientConnection
 
 from ispbench import __version__
 from ispbench.domain import Direction, ThroughputKind
+from ispbench.i18n import tr
 from ispbench.throughput import ByteCounter, ProviderUnavailableError, ServerInfo
 
 LOCATE_URL = "https://locate.measurementlab.net/v2/nearest/ndt/ndt7"
@@ -66,14 +67,14 @@ class Ndt7Speed:
                 if response.status_code == httpx.codes.NO_CONTENT:
                     # "Enough for today": https://www.measurementlab.net/develop/
                     raise ProviderUnavailableError(
-                        "o M-Lab chegou ao limite de testes de hoje para esta conexão"
+                        tr("o M-Lab chegou ao limite de testes de hoje para esta conexão")
                     )
                 data: Any = response.json()
         except (httpx.HTTPError, ValueError) as exc:
-            raise ProviderUnavailableError(f"M-Lab indisponível: {exc}") from exc
+            raise ProviderUnavailableError(tr("M-Lab indisponível: {exc}").format(exc=exc)) from exc
         results = data.get("results") if isinstance(data, dict) else None
         if not results:
-            raise ProviderUnavailableError("o M-Lab não indicou nenhum servidor")
+            raise ProviderUnavailableError(tr("o M-Lab não indicou nenhum servidor"))
         best = results[0]
         urls = best.get("urls", {})
         self._urls = {
@@ -81,7 +82,7 @@ class Ndt7Speed:
             "upload": urls.get("wss:///ndt/v7/upload", ""),
         }
         if not all(self._urls.values()):
-            raise ProviderUnavailableError("o M-Lab não deu os endereços do teste")
+            raise ProviderUnavailableError(tr("o M-Lab não deu os endereços do teste"))
         machine = str(best.get("machine", "")) or None
         location = best.get("location") or {}
         city = location.get("city")
@@ -100,7 +101,7 @@ class Ndt7Speed:
         """NDT7 is one connection by design; ``streams`` is ignored."""
         url = self._urls.get(str(direction))
         if not url:
-            raise ProviderUnavailableError("prepare() não foi chamado")
+            raise ProviderUnavailableError(tr("prepare() não foi chamado"))
         async with websockets.connect(
             url,
             subprotocols=[websockets.Subprotocol(SUBPROTOCOL)],

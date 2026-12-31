@@ -176,6 +176,7 @@ mede = "mede"        # Portuguese in multi-line strings ("mede": measures)
 instale = "instale"  # "instale": install (imperative)
 programa = "programa"    # Portuguese: program
 programas = "programas"  # Portuguese: programs
+momentos = "momentos"    # Portuguese: moments
 wdth = "wdth"        # OpenType variation axis tag (width)
 
 [tool.pyright]

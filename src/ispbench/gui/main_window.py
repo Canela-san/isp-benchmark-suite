@@ -3,7 +3,10 @@
 
 from __future__ import annotations
 
+import threading
 from collections import Counter
+from collections.abc import Callable
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 
@@ -13,6 +16,7 @@ from PySide6.QtGui import (
     QDragEnterEvent,
     QDropEvent,
     QKeySequence,
+    QResizeEvent,
     QShortcut,
     QShowEvent,
 )
@@ -30,15 +34,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ispbench import __version__, textfmt
+from ispbench import __version__, textfmt, updates
 from ispbench.analysis.compare import lowered
 from ispbench.analysis.sitting import Kind
+from ispbench.config import Config
 from ispbench.domain import Profile
 from ispbench.domain.models import Arranged
 from ispbench.environment import connection_of
 from ispbench.explore import metrics
 from ispbench.explore.panels import READY
-from ispbench.gui import dialogs, icons, motion
+from ispbench.gui import dialogs, icons, motion, news
 from ispbench.gui.context import AppContext
 from ispbench.gui.events import note as note_event
 from ispbench.gui.finder import Finder, Place
@@ -53,7 +58,7 @@ from ispbench.gui.pages.measuring import MeasuringPage
 from ispbench.gui.pages.outages import OutagesPage
 from ispbench.gui.pages.run import RunPage
 from ispbench.gui.pages.scenarios import ScenariosPage, edit_scenario
-from ispbench.gui.pages.settings import THEMES, SettingsPage
+from ispbench.gui.pages.settings import SECTIONS, THEMES, SettingsPage
 from ispbench.gui.pages.sitting import SittingPage
 from ispbench.gui.pages.tools import ToolsPage
 from ispbench.gui.pages.wizard import Wizard
@@ -75,6 +80,10 @@ NAV = (
     ("tools", "wrench", N_("Ferramentas")),
 )
 SIDE_WIDTH, NARROW_WIDTH = 248, 68
+LEAST_WIDTH = 980
+"""Of the window with the whole menu; narrower than this, it is only pictures."""
+TIGHT_WIDTH = 908
+"""With them, what the tools of the plan need."""
 THINK_MS = 1500
 """How long after the last change the window looks for the next step of the comparison."""
 FINDER_RUNS = 400
@@ -83,8 +92,12 @@ FINDER_RUNS = 400
 
 class MainWindow(QMainWindow):
     rebuild_requested = Signal(str)
-    """``language`` or ``theme``: the app rebuilds the window with the new choice. ``example`` or
-    ``mine``: with the made-up data, or back with the person's own."""
+    """``language`` or ``theme``: the app rebuilds the window with the new choice. ``size``: the
+    app opens again. ``example`` or ``mine``: with the made-up data, or back with the person's
+    own."""
+    _looked = Signal(object)
+    left = Signal()
+    """The window closed for good, and not only to the icon near the clock."""
     measurement_over = Signal()
     """The run ended and its result is on screen or one click away."""
 
@@ -93,12 +106,18 @@ class MainWindow(QMainWindow):
         self.ctx = ctx
         self.setWindowTitle("ISP Bench")
         self.setWindowIcon(icons.app_icon())
-        self.setMinimumSize(980, 640)
+        # On a small screen, or with everything bigger, less has to do: the menu gives its words.
+        screen = self.screen().availableSize()
+        self.setMinimumSize(max(TIGHT_WIDTH, min(LEAST_WIDTH, screen.width() - 8)),
+                            min(640, screen.height() - 60))  # fmt: skip
         self.setAcceptDrops(True)
         self.top = QStackedWidget()
         self.top.setObjectName("pages")
         self.setCentralWidget(self.top)
         self.wizard: Wizard | None = None
+        self.stays: Callable[[], bool] = lambda: False
+        """Whether closing the window leaves the app near the clock."""
+        self._leaving = False
         self.measuring = MeasuringPage(ctx)
         self.measuring.done.connect(self._measured)
         self.measuring.failed.connect(self._measure_failed)
@@ -146,6 +165,7 @@ class MainWindow(QMainWindow):
         find.clicked.connect(self.open_finder)
         for keys, act in ((QKeySequence("Ctrl+K"), self.open_finder),
                           (QKeySequence("F11"), self.toggle_full),
+                          (QKeySequence("Ctrl+B"), self.toggle_menu),
                           (QKeySequence(QKeySequence.StandardKey.Undo), self.undo)):  # fmt: skip
             QShortcut(keys, self).activated.connect(act)
         side.addLayout(row(logo, brand, None, find, spacing=10))
@@ -210,7 +230,9 @@ class MainWindow(QMainWindow):
         self.sitting = SittingPage(self.ctx)
         self.sitting.over.connect(self.measurement_over.emit)
         self.sitting.over.connect(lambda: self._show_live(""))
-        self.home.follow.connect(self._follow)
+        self.home.follow.connect(self.follow)
+        self.home.go.connect(self._go)
+        self._looked.connect(self._updates_known)
         self.lan = LanPage(self.ctx)
         self.lan.compare_requested.connect(self._compare_pair)
         self.lan.over.connect(self.measurement_over.emit)
@@ -218,6 +240,7 @@ class MainWindow(QMainWindow):
         self.settings = SettingsPage(self.ctx)
         self.settings.language_changed.connect(lambda: self.rebuild_requested.emit("language"))
         self.settings.theme_changed.connect(lambda: self.rebuild_requested.emit("theme"))
+        self.settings.size_changed.connect(lambda: self.rebuild_requested.emit("size"))
         self.settings.see_example.connect(lambda: self.rebuild_requested.emit("example"))
         self.run_page = RunPage(self.ctx)
         self.run_page.test_again.connect(self._test_again)
@@ -268,8 +291,14 @@ class MainWindow(QMainWindow):
         side.addWidget(self.live)
         side.addWidget(self._nav_button("settings", "settings", tr("Configurações"), ","))
         side.addSpacing(8)
-        version = label(tr("Versão {v}").format(v=__version__), "small")
-        side.addWidget(version)
+        version = label(tr("Versão {v}").format(v=__version__), "small", wrap=False)
+        self.fold_menu = QToolButton()
+        self.fold_menu.setProperty("role", "onDark")
+        self.fold_menu.setIconSize(icons.size(18))
+        self.fold_menu.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.fold_menu.clicked.connect(self.toggle_menu)
+        side.addLayout(row(version, None, self.fold_menu))
+        self._name_fold()
         self._words_of_side: tuple[QWidget, ...] = (brand, find, switch_name, self.switch, version)
         self.narrow = False
         layout.addWidget(sidebar)
@@ -286,8 +315,11 @@ class MainWindow(QMainWindow):
     def _make_room(self) -> None:
         """The drawing of the home takes the window: the menu keeps only its pictures."""
         current = self.pages.currentWidget()
-        narrow = current is self.map and self.map.stack.currentWidget() is self.map.board
-        self.sidebar.setVisible(not (narrow and self.isFullScreen()))
+        drawing = current is self.map and self.map.stack.currentWidget() is self.map.board
+        self.sidebar.setVisible(not (drawing and self.isFullScreen()))
+        tight = self.width() < LEAST_WIDTH
+        narrow = drawing or tight or self.ctx.config.menu == "narrow"
+        self.fold_menu.setVisible(not (drawing or tight))
         if narrow == self.narrow:
             return
         self.narrow = narrow
@@ -303,6 +335,25 @@ class MainWindow(QMainWindow):
             each.setToolButtonStyle(
                 style.ToolButtonIconOnly if narrow else style.ToolButtonTextBesideIcon
             )
+
+    def _name_fold(self) -> None:
+        wide = self.ctx.config.menu != "narrow"
+        text = tr("Recolher o menu") if wide else tr("Abrir o menu")
+        name = "panel-left-close" if wide else "panel-left-open"
+        self.fold_menu.setIcon(icons.icon(name, self.ctx.tokens.sidebar_muted, 18))
+        self.fold_menu.setAccessibleName(text)
+        self.fold_menu.setToolTip(f"{text} (Ctrl+B)")
+
+    def toggle_menu(self) -> None:
+        wide = self.ctx.config.menu != "narrow"
+        self.ctx.save_config(self.ctx.config.with_(menu="narrow" if wide else "wide"))
+        self._name_fold()
+        self._make_room()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 - Qt
+        super().resizeEvent(event)
+        if self.wizard is None and hasattr(self, "fold_menu"):
+            self._make_room()
 
     def toggle_full(self) -> None:
         self.setWindowState(self.windowState() ^ Qt.WindowState.WindowFullScreen)
@@ -384,6 +435,10 @@ class MainWindow(QMainWindow):
         for code, name in THEMES:
             places.append(Place(tr("Tema: {name}").format(name=lowered(tr(name))), does,
                                 partial(self._use_theme, code)))  # fmt: skip
+        for key, name, words in SECTIONS:
+            title = tr("Configurações: {name}").format(name=lowered(tr(name)))
+            places.append(Place(title, tr("Configurações"), partial(self._open_settings, key),
+                                words=tr(words)))  # fmt: skip
         entries = [*NAV, ("settings", "settings", N_("Configurações"))]
         places += [
             Place(tr(name), screens, partial(self.show_screen, key),
@@ -426,6 +481,44 @@ class MainWindow(QMainWindow):
             places.append(Place(name, tr("Medições"), partial(self.open_run, m.run.id),
                                 textfmt.mbps(m.metrics.download_mbps), words))  # fmt: skip
         return places
+
+    def tell_trouble(self, details: str) -> None:
+        """Something broke, and the rest goes on."""
+        damaged = "malformed" in details or "not a database" in details
+        if damaged:
+            self.ctx.damaged = True
+        self.ctx.say(
+            tr("O arquivo dos seus dados tem um defeito. Feche e abra o app para consertar.")
+            if damaged else tr("Algo deu errado aqui. O resto do app continua."),
+            tr("Copiar os detalhes"), lambda: QApplication.clipboard().setText(details),
+        )  # fmt: skip
+
+    def _go(self, where: str) -> None:
+        screen, _, part = where.partition(":")
+        if part:
+            self._open_settings(part)
+        else:
+            self.show_screen(screen)
+
+    def look_for_updates(self) -> None:
+        """Once a day, for who said yes."""
+        ctx = self.ctx
+        if not updates.is_due(ctx.config, datetime.now(UTC)) or ctx.simulate:
+            return
+        threading.Thread(target=lambda: self._looked.emit(news.look(ctx)), name="ispbench-updates",
+                         daemon=True).start()  # fmt: skip
+
+    def _updates_known(self, found: object) -> None:
+        if isinstance(found, Config):
+            now = self.ctx.config  # it may have changed meanwhile
+            self.ctx.save_config(now.with_(updates_at=found.updates_at,
+                                           updates_found=found.updates_found))  # fmt: skip
+            if updates.newer(self.ctx.config):
+                self.home.refresh()
+
+    def _open_settings(self, section: str) -> None:
+        self.show_screen("settings")
+        self.settings.show_section(section)
 
     def _use_theme(self, code: str) -> None:
         self.ctx.save_config(self.ctx.config.with_(theme=code))
@@ -519,8 +612,7 @@ class MainWindow(QMainWindow):
         widget.setFocus()
 
     def _show_rules(self) -> None:
-        self.show_screen("settings")
-        self.settings.show_campaigns()
+        self._open_settings("campaigns")
 
     def _show_live(self, key: str) -> None:
         """The sidebar's way back to a run that is going, or to a result that just came out."""
@@ -616,7 +708,7 @@ class MainWindow(QMainWindow):
                 self._dirty.add(key)
         self._think.start()
 
-    def _follow(self, kind: str) -> None:
+    def follow(self, kind: str) -> None:
         self.show_screen("sitting")
         if kind:
             self.sitting.begin(Kind(kind))
@@ -755,7 +847,22 @@ class MainWindow(QMainWindow):
         for path in self._dragged(event):
             self.settings.bring(path)
 
+    def leave(self) -> bool:
+        """Close for good, whatever there is near the clock."""
+        self._leaving = True
+        self.show()  # there may be something to ask
+        closed = self.close()
+        self._leaving = False
+        return closed
+
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt
+        app = QApplication.instance()
+        ending = isinstance(app, QApplication) and app.isSavingSession()  # the computer turns off
+        if self.stays() and not self._leaving and not ending:
+            event.ignore()
+            self._remember_size()
+            self.hide()
+            return
         if self.measuring.running:
             choice = dialogs.ask(
                 self,
@@ -779,6 +886,15 @@ class MainWindow(QMainWindow):
             else:
                 event.ignore()
                 return
+        self._remember_size()
         self.shut_down()
         self.ctx.close()
         event.accept()
+        self.left.emit()
+
+    def _remember_size(self) -> None:
+        if self.isFullScreen():
+            return
+        now = "max" if self.isMaximized() else f"{self.width()}x{self.height()}"
+        if now != self.ctx.config.window and not self.ctx.example:
+            self.ctx.save_config(self.ctx.config.with_(window=now))

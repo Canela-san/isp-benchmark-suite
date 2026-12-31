@@ -17,7 +17,7 @@ from ispbench.cli.base import CliError, DbOption, app, console, write_json
 from ispbench.cli.scenarios import resolve_scenario
 from ispbench.domain import Scenario
 from ispbench.environment import connection_of, medium_named
-from ispbench.i18n import tr
+from ispbench.i18n import N_, tr
 from ispbench.labels import MEDIUM_LABELS
 from ispbench.services import Side, connections, nat_type, same_room, sides
 from ispbench.storage import Database
@@ -31,12 +31,12 @@ _OUTCOME_STYLE = {
     Outcome.NO_DATA: "dim",
 }
 _SHORT = {
-    Outcome.A_BETTER: "A",
-    Outcome.B_BETTER: "B",
-    Outcome.SAME: "igual",
-    Outcome.INCONCLUSIVE: "?",
-    Outcome.FEW_DATA: "poucos dados",
-    Outcome.NO_DATA: "—",
+    Outcome.A_BETTER: N_("A"),
+    Outcome.B_BETTER: N_("B"),
+    Outcome.SAME: N_("igual"),
+    Outcome.INCONCLUSIVE: N_("?"),
+    Outcome.FEW_DATA: N_("poucos dados"),
+    Outcome.NO_DATA: N_("—"),
 }
 
 
@@ -62,8 +62,12 @@ def _sides(
     wanted_room = same_room(db, scenario.id, room)
     found = sides(db, scenario, lan=True, room=wanted_room)
     if wanted_room is not None and not any(s.items for s in found):
-        rooms = ", ".join(db.runs.rooms(scenario.id)) or "nenhum"
-        raise CliError(f"“{scenario.title}” não foi medido em “{wanted_room}”. Cômodos: {rooms}")
+        rooms = ", ".join(db.runs.rooms(scenario.id)) or tr("nenhum")
+        raise CliError(
+            tr("“{title}” não foi medido em “{room}”. Cômodos: {rooms}").format(
+                title=scenario.title, room=wanted_room, rooms=rooms
+            )
+        )
     if connection is None:
         return found
     medium = medium_named(connection)
@@ -73,7 +77,7 @@ def _sides(
         if items:
             name = tr(MEDIUM_LABELS[medium]) if len(one) > 1 else connections(items)[0].name
             items = tuple(sorted(items, key=lambda m: m.run.started_at, reverse=True))
-            title = scenario.title if wanted_room is None else f"{scenario.title} · {wanted_room}"
+            title = scenario.title if wanted_room is None else f"{scenario.title} · {room}"
             key = f"{scenario.id}|{medium}"
             return [Side(key, f"{title} · {name}", scenario, name, items)]
     wanted = connection.casefold()
@@ -81,8 +85,12 @@ def _sides(
         name = side.connection or (connections(side.items)[0].name if side.items else "")
         if name.casefold().startswith(wanted):
             return [side]
-    names = ", ".join(s.connection for s in found if s.connection) or "uma só"
-    raise CliError(f"“{scenario.title}” não tem medições por “{connection}”. Tem: {names}")
+    names = ", ".join(s.connection for s in found if s.connection) or tr("uma só")
+    raise CliError(
+        tr("“{title}” não tem medições por “{connection}”. Tem: {names}").format(
+            title=scenario.title, connection=connection, names=names
+        )
+    )
 
 
 @app.command("compare")
@@ -109,7 +117,9 @@ def compare_command(
         one = resolve_scenario(db, first)
         other = resolve_scenario(db, second) if second is not None else one
         if second is not None and one.id == other.id:
-            raise CliError("escolha dois cenários diferentes, ou um só para comparar as conexões")
+            raise CliError(
+                tr("escolha dois cenários diferentes, ou um só para comparar as conexões")
+            )
         if second is None:
             a, b = _two_connections(db, one, connection, against, room)
         else:
@@ -158,21 +168,23 @@ def compare_command(
         )
     console.print(f"\n[bold]{result.summary(a.name, b.name)}[/]\n", highlight=False)
     table = Table()
-    table.add_column("Métrica")
+    table.add_column(tr("Métrica"))
     table.add_column("A", justify="right")
     table.add_column("B", justify="right")
     table.add_column("B \N{MINUS SIGN} A", justify="right")
-    table.add_column("Intervalo de 95%", justify="right")
-    table.add_column("Conclusão")
+    table.add_column(tr("Intervalo de 95%"), justify="right")
+    table.add_column(tr("Conclusão"))
     for m in result.measured:
         diff = "—" if m.diff is None else _signed(m.diff, m.unit)
         interval = (
             "—"
             if m.ci_low is None or m.ci_high is None
-            else f"{_signed(m.ci_low, m.unit)} a {_signed(m.ci_high, m.unit)}"
+            else tr("{start} a {end}").format(
+                start=_signed(m.ci_low, m.unit), end=_signed(m.ci_high, m.unit)
+            )
         )
         style = _OUTCOME_STYLE[m.outcome]
-        label = OUTCOME_LABELS[m.outcome]
+        label = tr(OUTCOME_LABELS[m.outcome])
         table.add_row(
             m.label,
             textfmt.unit(m.value_a, m.unit),
@@ -184,14 +196,18 @@ def compare_command(
     console.print(table)
     if result.not_measured:
         names = ", ".join(m.label for m in result.not_measured)
-        console.print(f"Não medidos em um dos dois: {names}.", style="dim", highlight=False)
+        console.print(
+            tr("Não medidos em um dos dois: {names}.").format(names=names),
+            style="dim",
+            highlight=False,
+        )
     for warning in (result.period_warning, result.method_warning):
         if warning:
             console.print(f"[yellow]![/] {warning}", highlight=False)
     if result.by_period:
         periods = list(result.by_period)
-        by_period = Table(title="Por período (quem é melhor)", title_justify="left")
-        by_period.add_column("Métrica")
+        by_period = Table(title=tr("Por período (quem é melhor)"), title_justify="left")
+        by_period.add_column(tr("Métrica"))
         for period in periods:
             by_period.add_column(f"{PERIOD_LABELS[period].capitalize()} ({HOURS[period]})")
         for index, m in enumerate(result.measured):
@@ -199,7 +215,7 @@ def compare_command(
             for period in periods:
                 item = next(x for x in result.by_period[period] if x.metric == m.metric)
                 style = _OUTCOME_STYLE[item.outcome]
-                text = _SHORT[item.outcome]
+                text = tr(_SHORT[item.outcome])
                 cells.append(f"[{style}]{text}[/]" if style else text)
             by_period.add_row(m.label, *cells, end_section=index == len(result.measured) - 1)
         console.print(by_period)
@@ -215,8 +231,10 @@ def _two_connections(
     found = _sides(db, scenario, None, room)
     if len(found) < 2:
         raise CliError(
-            f"“{scenario.title}” só foi medido por uma conexão; meça também por outra, ou informe "
-            "um segundo cenário"
+            tr(
+                "“{title}” só foi medido por uma conexão; meça também por outra, ou informe um "
+                "segundo cenário"
+            ).format(title=scenario.title)
         )
     a = _sides(db, scenario, first, room)[0] if first else None
     b = _sides(db, scenario, second, room)[0] if second else None
@@ -224,7 +242,7 @@ def _two_connections(
     a = a or left.pop(0)
     b = b or left.pop(0)
     if a.key == b.key:
-        raise CliError("escolha duas conexões diferentes")
+        raise CliError(tr("escolha duas conexões diferentes"))
     return a, b
 
 
@@ -240,8 +258,10 @@ def _only_side(
     if len(found) > 1:
         names = ", ".join(s.connection for s in found if s.connection)
         raise CliError(
-            f"“{scenario.title}” foi medido por mais de uma conexão ({names}): escolha uma com "
-            "--connection"
+            tr(
+                "“{title}” foi medido por mais de uma conexão ({names}): escolha uma com "
+                "--connection"
+            ).format(title=scenario.title, names=names)
         )
     return found[0]
 
@@ -282,11 +302,14 @@ def _print_verdicts(side: Side) -> None:
     runs = [m.metrics for m in side.items]
     nat = nat_type(side.items)
     thresholds = builtin_thresholds()
-    console.print(f"[bold]{side.name}[/] · {len(runs)} medições", highlight=False)
+    console.print(
+        tr("[bold]{name}[/] · {n} medições").format(name=side.name, n=len(runs)),
+        highlight=False,
+    )
     for group, rules in (
-        ("Por uso", thresholds.uses),
-        ("Jogos", thresholds.games),
-        ("Chamadas", thresholds.calls),
+        (tr("Por uso"), thresholds.uses),
+        (tr("Jogos"), thresholds.games),
+        (tr("Chamadas"), thresholds.calls),
     ):
         console.print(f"\n[bold]{group}[/]")
         for v in verdicts(runs, rules, nat_type=nat):
@@ -319,8 +342,8 @@ def report(
     with Database.open(db_path) as db:
         chosen = [resolve_scenario(db, q) for q in scenario] if scenario else db.scenarios.list()
         if not chosen:
-            raise CliError("não há cenários para o relatório")
+            raise CliError(tr("não há cenários para o relatório"))
         html = build(db, chosen, title=title)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(html, encoding="utf-8")
-    console.print(f"Relatório com {len(chosen)} cenários em {output}")
+    console.print(tr("Relatório com {n} cenários em {output}").format(n=len(chosen), output=output))

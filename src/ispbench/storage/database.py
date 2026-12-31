@@ -8,6 +8,7 @@ from types import TracebackType
 from typing import Any, Self
 
 from ispbench import paths
+from ispbench.i18n import tr
 from ispbench.storage import migrations
 from ispbench.storage.arranged import ArrangedRepository
 from ispbench.storage.observations import (
@@ -41,8 +42,10 @@ def check_sqlite_version() -> None:
     if sqlite3.sqlite_version_info < MIN_SQLITE:
         wanted = ".".join(map(str, MIN_SQLITE))
         raise SQLiteTooOldError(
-            f"o ISP Bench precisa do SQLite {wanted} ou mais novo; este sistema tem o "
-            f"{sqlite3.sqlite_version}"
+            tr(
+                "o ISP Bench precisa do SQLite {wanted} ou mais novo; este sistema tem o "
+                "{sqlite_version}"
+            ).format(wanted=wanted, sqlite_version=sqlite3.sqlite_version)
         )
 
 
@@ -57,12 +60,16 @@ def connect(path: Path | str) -> sqlite3.Connection:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, autocommit=True, timeout=5.0)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA busy_timeout = 5000")
-    if not in_memory:
-        # WAL: the app reads while the measuring process writes (docs/plano/05-arquitetura.md).
-        conn.execute("PRAGMA journal_mode = WAL")
-        conn.execute("PRAGMA synchronous = NORMAL")
+    try:
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA busy_timeout = 5000")
+        if not in_memory:
+            # WAL: the app reads while the measuring process writes (docs/plano/05-arquitetura.md).
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("PRAGMA synchronous = NORMAL")
+    except BaseException:
+        conn.close()  # not a database, or no room for it: nobody else would close it
+        raise
     return conn
 
 

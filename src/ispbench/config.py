@@ -17,7 +17,11 @@ from typing import Any
 from ispbench import paths
 
 PROVIDERS = ("cloudflare", "ndt7", "none")
-THEMES = ("system", "light", "dark")
+THEMES = ("system", "light", "dark", "black", "contrast_light", "contrast_dark")
+SIZES = (90, 100, 115, 130, 150)
+"""Of everything on the screen, in percent."""
+MENUS = ("wide", "narrow")
+NTFY = "https://ntfy.sh"
 PROFILES = ("quick", "standard")
 MEDIA = ("ethernet", "wifi")
 NOTIFY = ("problems", "all", "none")
@@ -34,6 +38,30 @@ _CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 class Config:
     language: str = "pt_BR"
     theme: str = "system"
+    size: int = 100
+    """How big everything is, on top of what the system already asks for."""
+    menu: str = "wide"
+    """The menu with words, or ``narrow``, only with its pictures."""
+    window: str = ""
+    """How the window was when it was closed: ``1240x820``, or ``max``."""
+    home_hidden: tuple[str, ...] = ()
+    """The parts of the home screen the person does not want there."""
+    tray: bool = False
+    """An icon near the clock, where the app stays when its window is closed."""
+    phone: bool = False
+    """The notices also go to the phone (``ispbench.phone``), under ``phone_topic``."""
+    phone_topic: str = ""
+    phone_server: str = NTFY
+    updates: str = ""
+    """Whether to look for a newer version: ``yes``, ``no``, or nothing while it was not asked."""
+    updates_at: str = ""
+    updates_found: str = ""
+    updates_off: str = ""
+    """The version the person does not want to hear about again."""
+    news_seen: str = ""
+    """The version whose news the person already saw."""
+    cleanup_since: str = ""
+    """Measurements up to here were looked at, and stay as they are."""
     provider: str = "cloudflare"
     ndt7_consent: bool = False
     """M-Lab publishes each NDT7 result with the IP address of whoever ran it."""
@@ -160,6 +188,8 @@ def _from_dict(data: dict[str, Any]) -> Config:
     wheel, step = str(plan.get("wheel", "auto")), plan.get("step", -1)
     choosing = data.get("choosing", {})
     likes, pair = choosing.get("likes", {}), choosing.get("pair", ())
+    phone, updates = data.get("phone", {}), data.get("updates", {})
+    size, hidden = general.get("size", 100), app.get("home_hidden", ())
     columns, home_days = app.get("history_columns", ()), app.get("home_days", 7)
     try:
         hops = max(0, int(export.get("trim_route_hops", 2)))
@@ -177,6 +207,20 @@ def _from_dict(data: dict[str, Any]) -> Config:
     return Config(
         language=str(general.get("language", "pt_BR")),
         theme=theme if theme in THEMES else "system",
+        size=size if size in SIZES else 100,
+        menu="narrow" if general.get("menu") == "narrow" else "wide",
+        window=str(general.get("window", "")),
+        tray=bool(general.get("tray", False)),
+        news_seen=str(general.get("news_seen", "")),
+        updates=str(updates.get("look", "")),
+        updates_at=str(updates.get("looked_at", "")),
+        updates_found=str(updates.get("found", "")),
+        updates_off=str(updates.get("not_this", "")),
+        cleanup_since=str(app.get("cleanup_since", "")),
+        phone=bool(phone.get("on", False)),
+        phone_topic=str(phone.get("topic", "")),
+        phone_server=str(phone.get("server", NTFY)) or NTFY,
+        home_hidden=tuple(str(x) for x in hidden) if isinstance(hidden, list) else (),
         provider=provider if provider in PROVIDERS else "cloudflare",
         ndt7_consent=bool(throughput.get("ndt7_consent", False)),
         trim_route_hops=hops,
@@ -235,7 +279,21 @@ def save(config: Config, path: Path | None = None) -> Path:
     except OSError, tomllib.TOMLDecodeError, UnicodeDecodeError:
         data = {}
     sections: dict[str, dict[str, Any]] = {
-        "general": {"language": config.language, "theme": config.theme},
+        "general": {
+            "language": config.language,
+            "theme": config.theme,
+            "size": config.size,
+            "menu": config.menu,
+            "window": config.window or None,
+            "tray": config.tray,
+            "news_seen": config.news_seen or None,
+        },
+        "updates": {
+            "look": config.updates or None,
+            "looked_at": config.updates_at or None,
+            "found": config.updates_found or None,
+            "not_this": config.updates_off or None,
+        },
         "throughput": {"provider": config.provider, "ndt7_consent": config.ndt7_consent},
         "export": {"trim_route_hops": config.trim_route_hops},
         "plan": {
@@ -257,7 +315,9 @@ def save(config: Config, path: Path | None = None) -> Path:
             "cable_notice_off": config.cable_notice_off or None,
             "home_metric": config.home_metric,
             "home_days": config.home_days,
+            "home_hidden": list(config.home_hidden) or None,
             "history_columns": list(config.history_columns) or None,
+            "cleanup_since": config.cleanup_since or None,
             "panel": config.panel or None,
         },
         "only": {key: medium or None for key, medium in config.only.items()},
@@ -270,6 +330,11 @@ def save(config: Config, path: Path | None = None) -> Path:
         "services": {
             "enabled": config.services_on,
             "list": list(config.services) or None,
+        },
+        "phone": {
+            "on": config.phone,
+            "topic": config.phone_topic or None,
+            "server": config.phone_server if config.phone_server != NTFY else None,
         },
         "backup": {"copies_to": config.copies_to or None},
         "watch": {"scenario": config.watch_scenario, "notify": config.watch_notify},

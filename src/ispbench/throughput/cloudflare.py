@@ -17,6 +17,7 @@ import httpx
 
 from ispbench import __version__
 from ispbench.domain import Direction, ThroughputKind
+from ispbench.i18n import tr
 from ispbench.throughput import ByteCounter, ProviderUnavailableError, ServerInfo
 
 BASE_URL = "https://speed.cloudflare.com"
@@ -66,9 +67,11 @@ class CloudflareSpeed:
                 response.raise_for_status()
                 meta = response.json()
             except (httpx.HTTPError, ValueError) as exc:
-                raise ProviderUnavailableError(f"Cloudflare indisponível: {exc}") from exc
+                raise ProviderUnavailableError(
+                    tr("Cloudflare indisponível: {exc}").format(exc=exc)
+                ) from exc
         if not isinstance(meta, dict):
-            raise ProviderUnavailableError("resposta inesperada da Cloudflare")
+            raise ProviderUnavailableError(tr("resposta inesperada da Cloudflare"))
         colo = _colo(meta.get("colo"))
         kept: dict[str, object] = {key: meta[key] for key in _KEPT_META if key in meta}
         kept["colo"] = colo

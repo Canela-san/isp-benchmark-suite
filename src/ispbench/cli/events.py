@@ -11,6 +11,7 @@ from rich.table import Table
 from ispbench import events, textfmt
 from ispbench.cli.base import CliError, DbOption, console, event_app, write_json
 from ispbench.cli.scenarios import resolve_scenario
+from ispbench.i18n import tr
 from ispbench.storage import Database
 
 FORMATS = ("%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M", "%Y-%m-%d", "%d/%m/%Y %H:%M", "%d/%m/%Y")
@@ -24,7 +25,11 @@ def _moment(text: str | None) -> datetime:
             return datetime.strptime(text.strip(), pattern).astimezone()
         except ValueError:
             continue
-    raise CliError(f"não entendi a data {text!r}; use 24/12/2026 14:30 ou 2026-12-24 14:30")
+    raise CliError(
+        tr("não entendi a data {text!r}; use 24/12/2026 14:30 ou 2026-12-24 14:30").format(
+            text=text
+        )
+    )
 
 
 @event_app.command("add")
@@ -47,7 +52,12 @@ def event_add(
             made = events.write(db, title, _moment(at), scenario_id=where, notes=notes)
         except ValueError as exc:
             raise CliError(str(exc)) from exc
-    console.print(f"Anotado: {made.title}, em {events.when_text(made)}.", highlight=False)
+    console.print(
+        tr("Anotado: {title}, em {when_text}.").format(
+            title=made.title, when_text=events.when_text(made)
+        ),
+        highlight=False,
+    )
 
 
 @event_app.command("list")
@@ -74,13 +84,13 @@ def event_list(
         )
         return
     if not found:
-        console.print("Nenhum evento. Para anotar um: ispbench event add “Troquei o roteador”")
+        console.print(tr("Nenhum evento. Para anotar um: ispbench event add “Troquei o roteador”"))
         return
     table = Table()
-    for name in ("ID", "Quando", "O que aconteceu", "Cenário"):
+    for name in ("ID", tr("Quando"), tr("O que aconteceu"), tr("Cenário")):
         table.add_column(name)
     for e in found:
-        where = titles.get(e.scenario_id or "", "todos")
+        where = titles.get(e.scenario_id or "", tr("todos"))
         table.add_row(textfmt.short_id(e.id), events.when_text(e), e.title, where)
     console.print(table)
 
@@ -99,6 +109,10 @@ def event_delete(
             if (plain := e.id.replace("-", "")).startswith(wanted) or plain.endswith(wanted)
         ]
         if len(mine) != 1:
-            raise CliError(f"nenhum evento com o ID {event}" if not mine else "ID ambíguo")
+            raise CliError(
+                tr("nenhum evento com o ID {event}").format(event=event)
+                if not mine
+                else tr("ID ambíguo")
+            )
         db.milestones.delete(mine[0].id)
-    console.print(f"Apagado: {mine[0].title}.", highlight=False)
+    console.print(tr("Apagado: {title}.").format(title=mine[0].title), highlight=False)

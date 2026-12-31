@@ -23,6 +23,7 @@ import sys
 import time
 
 from ispbench.egress import tie
+from ispbench.i18n import tr
 from ispbench.probes.base import (
     TIMED_OUT,
     TIMEOUT_S,
@@ -54,10 +55,10 @@ def _check_permission() -> None:
         probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP)
     except PermissionError as exc:
         raise IcmpUnavailableError(
-            "o sistema não deixa programas comuns enviarem ping (net.ipv4.ping_group_range)"
+            tr("o sistema não deixa programas comuns enviarem ping (net.ipv4.ping_group_range)")
         ) from exc
     except OSError as exc:
-        raise IcmpUnavailableError(f"socket ICMP indisponível: {exc}") from exc
+        raise IcmpUnavailableError(tr("socket ICMP indisponível: {exc}").format(exc=exc)) from exc
     probe.close()
 
 

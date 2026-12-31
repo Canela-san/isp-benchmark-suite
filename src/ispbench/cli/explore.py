@@ -54,7 +54,7 @@ def _panel(db: Database, table: Table, name: str) -> Board:
         if wanted in (panel.key, plain(panel.title)):
             return ready(panel.key, table)
     names = ", ".join([*(p.title for p in READY), *(b.name for b in db.boards.list())])
-    raise CliError(f"não conheço o painel “{name}”. Há: {names}")
+    raise CliError(tr("não conheço o painel “{name}”. Há: {names}").format(name=name, names=names))
 
 
 def _filters(table: Table, texts: Sequence[str]) -> list[Filter]:
@@ -68,7 +68,11 @@ def _side(table: Table, text: str) -> Side:
     """``Noite: hora=20,21; meio=cabo``."""
     name, colon, rest = text.partition(":")
     if not colon or not name.strip():
-        raise CliError(f"“{text}” não é um lado. Exemplo: --side 'Noite: hora=20,21,22; meio=cabo'")
+        raise CliError(
+            tr("“{text}” não é um lado. Exemplo: --side 'Noite: hora=20,21,22; meio=cabo'").format(
+                text=text
+            )
+        )
     return Side(name.strip(), tuple(_filters(table, [p for p in rest.split(";") if p.strip()])))
 
 
@@ -80,14 +84,16 @@ def _chart(text: str) -> Chart:
     if len(close) == 1:
         return close[0]
     names = ", ".join(f"{c.value} ({tr(name)})" for c, (name, _) in CHARTS.items())
-    raise CliError(f"não conheço o gráfico “{text}”. Há: {names}")
+    raise CliError(tr("não conheço o gráfico “{text}”. Há: {names}").format(text=text, names=names))
 
 
 def _metric(text: str) -> str:
     found = metrics.find(text)
     if found is None:
         names = ", ".join(m.title for m in metrics.CATALOG.values())
-        raise CliError(f"não conheço a métrica “{text}”. Há: {names}")
+        raise CliError(
+            tr("não conheço a métrica “{text}”. Há: {names}").format(text=text, names=names)
+        )
     return found.key
 
 
@@ -99,7 +105,9 @@ def _split(text: str) -> str:
     found = fields.find(text)
     if found is None:
         names = ", ".join(f.title for f in fields.FIELDS if f.split and f.key not in fields.HIDDEN)
-        raise CliError(f"não dá para separar por “{text}”. Há: {names}")
+        raise CliError(
+            tr("não dá para separar por “{text}”. Há: {names}").format(text=text, names=names)
+        )
     return found.key
 
 
@@ -178,7 +186,11 @@ def analyze(
     """Analisa as medições de qualquer ângulo: filtros, lados e gráficos, com a conclusão em
     palavras. Dá os mesmos números que a tela Análise do app."""
     if out is not None and out.suffix.lower() not in (*DRAWN, *DATA):
-        raise CliError(f"não sei gravar “{out.suffix}”: use .html, .pdf, .png, .json ou .csv")
+        raise CliError(
+            tr("não sei gravar “{suffix}”: use .html, .pdf, .png, .json ou .csv").format(
+                suffix=out.suffix
+            )
+        )
     with Database.open(db_path) as db:
         if show_list:
             _list(db)
@@ -188,8 +200,12 @@ def analyze(
         if saved is not None:
             item = next((f for f in db.filters.list() if plain(f.name) == plain(saved)), None)
             if item is None:
-                names = ", ".join(f.name for f in db.filters.list()) or "nenhum"
-                raise CliError(f"não há filtros guardados com o nome “{saved}”. Há: {names}")
+                names = ", ".join(f.name for f in db.filters.list()) or tr("nenhum")
+                raise CliError(
+                    tr("não há filtros guardados com o nome “{saved}”. Há: {names}").format(
+                        saved=saved, names=names
+                    )
+                )
             for data in item.data.get("filters", ()):
                 board = board.with_filter(Filter.from_dict(data))
         for found in _filters(table, wanted or []):
@@ -199,7 +215,11 @@ def analyze(
         if connection is not None:
             medium = medium_named(connection)
             if medium is None:
-                raise CliError(f"“{connection}” não é um meio de conexão: use cabo ou wifi")
+                raise CliError(
+                    tr("“{connection}” não é um meio de conexão: use cabo ou wifi").format(
+                        connection=connection
+                    )
+                )
             board = board.only(str(medium))
         if split is not None:
             board = board.with_(split=_split(split), picked=(), sides=(), reference="")
@@ -213,7 +233,7 @@ def analyze(
         if out is not None:
             _write(result, out, dark=dark)
     if out is not None:
-        console.print(f"Guardado em {out}", highlight=False)
+        console.print(tr("Guardado em {out}").format(out=out), highlight=False)
     elif as_json:
         write_json(export.document(result))
     else:
@@ -222,20 +242,20 @@ def analyze(
 
 def _list(db: Database) -> None:
     lines = Lines()
-    lines.add_column("Painel")
-    lines.add_column("Responde")
+    lines.add_column(tr("Painel"))
+    lines.add_column(tr("Responde"))
     for item in db.boards.list():
-        lines.add_row(item.name, str(item.data.get("note", "")) or "Painel seu")
+        lines.add_row(item.name, str(item.data.get("note", "")) or tr("Painel seu"))
     for panel in READY:
-        lines.add_row(f"{panel.key} ({panel.title})", tr(panel.question))
+        lines.add_row(f"{panel.key} ({tr(panel.title)})", tr(panel.question))
     console.print(lines)
 
 
 def _print(found: Answer, *, tables: bool) -> None:
-    console.print(f"[bold]{found.board.name or 'Análise'}[/]", highlight=False)
+    console.print(f"[bold]{found.board.name or tr('Análise')}[/]", highlight=False)
     console.print(found.trail, style="dim", highlight=False, markup=False)
     if not found.shown:
-        console.print("\nNenhuma medição passa por estes filtros.")
+        console.print(tr("\nNenhuma medição passa por estes filtros."))
         return
     for each in found.sides:
         text = textfmt.runs_and_days(len(each.rows), each.days)
@@ -247,8 +267,12 @@ def _print(found: Answer, *, tables: bool) -> None:
         console.print("[yellow]![/]", end=" ")
         console.print(notice.text, highlight=False, markup=False)
     if found.left_out:
-        console.print(f"Ficaram fora da comparação: {'; '.join(found.left_out)}.", style="dim",
-                      highlight=False, markup=False)  # fmt: skip
+        console.print(
+            tr("Ficaram fora da comparação: {names}.").format(names="; ".join(found.left_out)),
+            style="dim",
+            highlight=False,
+            markup=False,
+        )
     differences = any(c.view.chart is Chart.DIFFERENCE for c in found.charts)
     for other, result in zip(found.sides[1:], found.comparisons, strict=False):
         if differences:
@@ -268,15 +292,22 @@ def _print(found: Answer, *, tables: bool) -> None:
             console.print(lines)
             if len(body) > MOST_LINES:
                 rest = len(body) - MOST_LINES
-                console.print(f"… e mais {rest} linhas: use --out para ter todas.", style="dim")
+                console.print(
+                    tr("… e mais {rest} linhas: use --out para ter todas.").format(rest=rest),
+                    style="dim",
+                )
 
 
 def _differences(reference: str, other: str, result: Comparison) -> Lines:
-    lines = Lines("Métrica", reference, other, "Diferença", "Margem de erro", "Conclusão")
+    lines = Lines(
+        tr("Métrica"), reference, other, tr("Diferença"), tr("Margem de erro"), tr("Conclusão")
+    )
     for item in result.measured:
         margin = "—"
         if item.ci_low is not None and item.ci_high is not None:
-            margin = f"{signed(item.ci_low, item.unit)} a {signed(item.ci_high, item.unit)}"
+            margin = tr("{start} a {end}").format(
+                start=signed(item.ci_low, item.unit), end=signed(item.ci_high, item.unit)
+            )
         lines.add_row(
             item.label,
             textfmt.unit(item.value_a, item.unit),
@@ -305,7 +336,9 @@ def _write(found: Answer, path: Path, *, dark: bool) -> None:
         try:
             from PySide6.QtWidgets import QApplication
         except ImportError as exc:
-            raise CliError("para gravar desenhos é preciso ter o app instalado (PySide6)") from exc
+            raise CliError(
+                tr("para gravar desenhos é preciso ter o app instalado (PySide6)")
+            ) from exc
         from ispbench.gui import fonts, theme
         from ispbench.gui.plots import paper
 
@@ -319,7 +352,7 @@ def _write(found: Answer, path: Path, *, dark: bool) -> None:
         elif kind == ".html":
             path.write_text(paper.page([found]), encoding="utf-8")
         elif not paper.board_picture(found, tokens).save(str(path)):
-            raise OSError("não deu para gravar a imagem")
+            raise OSError(tr("não deu para gravar a imagem"))
     except OSError as exc:
         raise CliError(f"{path}: {exc}") from exc
 

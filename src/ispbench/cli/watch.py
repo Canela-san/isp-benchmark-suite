@@ -42,9 +42,9 @@ def watch_status(ctx: typer.Context) -> None:
         with contextlib.suppress(CliError):
             installed = _autostart().installed()
         console.print(
-            "O vigia está ligado, mas ainda não começou a olhar."
+            tr("O vigia está ligado, mas ainda não começou a olhar.")
             if installed
-            else "O vigia está desligado. Para ligar: ispbench watch on"
+            else tr("O vigia está desligado. Para ligar: ispbench watch on")
         )
         return
     title, text = service.state_text(state)
@@ -63,16 +63,20 @@ def watch_on(
     try:
         _autostart().install(run_arguments(db_path))
     except SchedulerError as exc:
-        raise CliError(f"o sistema não aceitou: {exc}", code=4) from exc
-    console.print(f"Vigiando “{target.title}”: uma sonda por segundo, cerca de 20 MB por dia.")
-    console.print("Para ver as quedas: ispbench watch list")
+        raise CliError(tr("o sistema não aceitou: {exc}").format(exc=exc), code=4) from exc
+    console.print(
+        tr("Vigiando “{title}”: uma sonda por segundo, cerca de 20 MB por dia.").format(
+            title=target.title
+        )
+    )
+    console.print(tr("Para ver as quedas: ispbench watch list"))
 
 
 @watch_app.command("off")
 def watch_off() -> None:
     """Desliga o vigia. O que ele já viu fica guardado."""
     _autostart().remove()
-    console.print("Vigia desligado.")
+    console.print(tr("Vigia desligado."))
 
 
 @watch_app.command("list")
@@ -133,25 +137,26 @@ def watch_list(
         title, text = cable_says(wire)
         console.print(f"[yellow]![/] {title}. {text}", highlight=False)
     if total is None:
-        console.print("O vigia ainda não viu nada aqui. Para ligar: ispbench watch on")
+        console.print(tr("O vigia ainda não viu nada aqui. Para ligar: ispbench watch on"))
         return
     watched = textfmt.span(total.watched_s)
     console.print(
-        f"{target.title}: {service.percent_text(total.isp_pct)} do tempo com a operadora no ar, "
-        f"em {watched} de vigia."
+        tr("{title}: {share} do tempo com a operadora no ar, em {watched} de vigia.").format(
+            title=target.title, share=service.percent_text(total.isp_pct), watched=watched
+        )
     )
     if not total.falls:
-        console.print("Nenhuma queda.")
+        console.print(tr("Nenhuma queda."))
         return
     console.print(f"{service.falls_text(len(total.falls))}: {service.split_text(total)}.")
     table = Table()
-    for name in ("Quando", "Duração", "Onde"):
+    for name in (tr("Quando"), tr("Duração"), tr("Onde")):
         table.add_column(name)
     for fall in total.falls:
         going = fall.outage.ended_at is None
         table.add_row(
             textfmt.when(fall.start.astimezone()),
-            textfmt.seconds(fall.seconds) + (" (ainda fora)" if going else ""),
+            textfmt.seconds(fall.seconds) + (tr(" (ainda fora)") if going else ""),
             tr(service.PLACE_NAME[fall.outage.place]),
         )
     console.print(table)
@@ -175,7 +180,7 @@ def watch_run(db_path: DbOption = None) -> None:
         with RunLock(folder / "watch.lock"):
             asyncio.run(work())
     except RunInProgressError:
-        console.print("O vigia já está rodando.")
+        console.print(tr("O vigia já está rodando."))
     except ProgramReplacedError, SchemaTooNewError:
         raise typer.Exit(EXIT_REPLACED) from None
     except KeyboardInterrupt:

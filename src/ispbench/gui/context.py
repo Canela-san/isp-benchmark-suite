@@ -29,6 +29,7 @@ from ispbench.measured import tidy, untidy
 from ispbench.netinfo import Adapter, NetContext
 from ispbench.services import empty_old_trash
 from ispbench.storage import Database, copies
+from ispbench.storage.salvage import open_mark
 from ispbench.watch.autostart import Autostart, MemoryAutostart, system_autostart
 
 if TYPE_CHECKING:
@@ -61,7 +62,12 @@ class AppContext(QObject):
         self.config = settings
         self._config_at = self._config_time()
         self.db_path = db_path
+        self.damaged = False
+        """The file gave an error that only a damaged one gives: the next time the app opens, it
+        looks at the whole of it first."""
         self.db = Database.open(db_path)
+        with contextlib.suppress(OSError):
+            open_mark(db_path).touch()
         # A demo or a test measures a simulated network instead of the real one.
         self.simulate = example or os.environ.get("ISPBENCH_SIMULATE", "") not in ("", "0")
         self.sim_preset = os.environ.get("ISPBENCH_SIM_PRESET") or None
@@ -285,6 +291,9 @@ class AppContext(QObject):
         if self._tidying is not None:
             self._tidying.join(timeout=5)
         self.db.close()
+        if not self.damaged:
+            with contextlib.suppress(OSError):
+                open_mark(self.db_path).unlink(missing_ok=True)
         if self.example:
             with contextlib.suppress(OSError):
                 for left in self.db_path.parent.glob(f"{self.db_path.name}*"):

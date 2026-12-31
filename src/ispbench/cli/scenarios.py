@@ -16,6 +16,7 @@ from ispbench.campaigns.schedule import SchedulerError, system_scheduler
 from ispbench.cli.base import CliError, DbOption, console, scenario_app, write_json
 from ispbench.domain import AccessTech, Medium, Scenario, WifiStandard, new_id
 from ispbench.domain.clock import utc_now
+from ispbench.i18n import tr
 from ispbench.labels import MEDIUM_LABELS, STANDARD_LABELS, describe
 from ispbench.storage import Database
 
@@ -32,30 +33,42 @@ def resolve_scenario(db: Database, query: str | None, *, create_default: bool = 
     if query:
         found = db.scenarios.find(query)
         if not found:
-            raise CliError(f"nenhum cenário corresponde a “{query}”. Veja: ispbench scenario list")
+            raise CliError(
+                tr("nenhum cenário corresponde a “{query}”. Veja: ispbench scenario list").format(
+                    query=query
+                )
+            )
         if len(found) > 1:
             names = "; ".join(f"{s.title} ({textfmt.short_id(s.id)})" for s in found[:5])
-            raise CliError(f"mais de um cenário corresponde a “{query}”: {names}")
+            raise CliError(
+                tr("mais de um cenário corresponde a “{query}”: {names}").format(
+                    query=query, names=names
+                )
+            )
         return found[0]
     active = db.scenarios.list()
     if len(active) == 1:
         return active[0]
     if not active:
         if not create_default:
-            raise CliError('ainda não há cenários. Crie um com: ispbench scenario add "Título"')
+            raise CliError(tr('ainda não há cenários. Crie um com: ispbench scenario add "Título"'))
         now = utc_now()
         scenario = Scenario(
             id=new_id(),
-            title="Minha conexão",
-            description="Criado na primeira medição. Edite com: ispbench scenario edit",
+            title=tr("Minha conexão"),
+            description=tr("Criado na primeira medição. Edite com: ispbench scenario edit"),
             medium=Medium.ANY,
             created_at=now,
             updated_at=now,
         )
         db.scenarios.add(scenario)
-        console.print(f"Criei o cenário “{scenario.title}” para guardar esta medição.")
+        console.print(
+            tr("Criei o cenário “{title}” para guardar esta medição.").format(title=scenario.title)
+        )
         return scenario
-    raise CliError("há mais de um cenário; diga qual com --scenario. Veja: ispbench scenario list")
+    raise CliError(
+        tr("há mais de um cenário; diga qual com --scenario. Veja: ispbench scenario list")
+    )
 
 
 TitleArg = Annotated[str, typer.Argument(help='Título, ex.: "Claro · Casa".')]
@@ -120,17 +133,19 @@ def scenario_list(
         )
         return
     if not scenarios:
-        console.print('Nenhum cenário ainda. Crie um com: ispbench scenario add "Título"')
+        console.print(tr('Nenhum cenário ainda. Crie um com: ispbench scenario add "Título"'))
         return
     table = Table()
-    table.add_column("Cenário")
-    table.add_column("Operadora")
-    table.add_column("Meio")
-    table.add_column("Medições", justify="right")
+    table.add_column(tr("Cenário"))
+    table.add_column(tr("Operadora"))
+    table.add_column(tr("Meio"))
+    table.add_column(tr("Medições"), justify="right")
     table.add_column("ID", style="dim")
     for s in scenarios:
-        title = s.title + (" [dim](arquivado)[/]" if s.archived else "")
-        medium = STANDARD_LABELS[s.wifi_standard] if s.wifi_standard else MEDIUM_LABELS[s.medium]
+        title = s.title + (tr(" [dim](arquivado)[/]") if s.archived else "")
+        medium = tr(
+            STANDARD_LABELS[s.wifi_standard] if s.wifi_standard else MEDIUM_LABELS[s.medium]
+        )
         table.add_row(title, s.isp_name or "—", medium, str(counts[s.id]), s.id)
     console.print(table)
 
@@ -182,7 +197,9 @@ def scenario_add(
         raise CliError(str(exc)) from exc
     with Database.open(db_path) as db:
         db.scenarios.add(scenario)
-    console.print(f"Cenário criado: [bold]{scenario.title}[/] ({scenario.id})")
+    console.print(
+        tr("Cenário criado: [bold]{title}[/] ({id})").format(title=scenario.title, id=scenario.id)
+    )
 
 
 @scenario_app.command("show")
@@ -204,7 +221,12 @@ def scenario_show(
     if found.description:
         console.print(found.description)
     console.print(describe(found), highlight=False)
-    console.print(f"{runs} medições · origem: {found.origin} · ID {found.id}", style="dim")
+    console.print(
+        tr("{runs} medições · origem: {origin} · ID {id}").format(
+            runs=runs, origin=found.origin, id=found.id
+        ),
+        style="dim",
+    )
 
 
 def _plain(value: Any) -> Any:
@@ -250,7 +272,7 @@ def scenario_edit(
         tags=tag,
     )
     if not changes:
-        raise CliError("nada para mudar: informe pelo menos uma opção (veja --help)")
+        raise CliError(tr("nada para mudar: informe pelo menos uma opção (veja --help)"))
     with Database.open(db_path) as db:
         found = resolve_scenario(db, scenario)
         try:
@@ -258,7 +280,7 @@ def scenario_edit(
         except ValueError as exc:
             raise CliError(str(exc)) from exc
         db.scenarios.update(updated)
-    console.print(f"Cenário atualizado: [bold]{updated.title}[/]")
+    console.print(tr("Cenário atualizado: [bold]{title}[/]").format(title=updated.title))
 
 
 @scenario_app.command("archive")
@@ -271,8 +293,12 @@ def scenario_archive(
     with Database.open(db_path) as db:
         found = resolve_scenario(db, scenario)
         db.scenarios.update(dataclasses.replace(found, archived=not undo, updated_at=utc_now()))
-    verb = "desarquivado" if undo else "arquivado"
-    console.print(f"Cenário {verb}: [bold]{found.title}[/]")
+    text = (
+        tr("Cenário desarquivado: [bold]{title}[/]")
+        if undo
+        else tr("Cenário arquivado: [bold]{title}[/]")
+    )
+    console.print(text.format(title=found.title))
 
 
 @scenario_app.command("remove")
@@ -286,11 +312,15 @@ def scenario_remove(
         found = resolve_scenario(db, scenario)
         runs = db.runs.count(found.id)
         if not yes and not typer.confirm(
-            f"Apagar “{found.title}” e as {runs} medições dele? Não dá para desfazer."
+            tr("Apagar “{title}” e as {runs} medições dele? Não dá para desfazer.").format(
+                title=found.title, runs=runs
+            )
         ):
             raise typer.Exit(1)
         if db.campaigns.list(scenario_id=found.id):
             with contextlib.suppress(SchedulerError):
                 service.unschedule_all(db, system_scheduler(), found.id)
         db.scenarios.delete(found.id)
-    console.print(f"Cenário apagado: {found.title} ({runs} medições).")
+    console.print(
+        tr("Cenário apagado: {title} ({runs} medições).").format(title=found.title, runs=runs)
+    )

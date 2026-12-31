@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="{{ lang }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -124,27 +124,27 @@ footer dd { margin: 0; }
 <div class="sheet">
 <header class="band">
   <div class="lockup" role="img" aria-label="ispbench">{{ icon }}<span class="wordmark">ispbench</span></div>
-  <div class="meta">Relatório gerado em {{ generated_at }}<br>ISP Bench {{ app_version }}</div>
+  <div class="meta">{{ _("Relatório gerado em {when}").format(when=generated_at) }}<br>ISP Bench {{ app_version }}</div>
 </header>
 <main>
   <h1>{{ title }}</h1>
   {% if sections %}
   {% set total = namespace(n=0) %}{% for s in sections %}{% set total.n = total.n + s.runs|length %}{% endfor %}
-  <p class="lede">{{ sections|length }} {{ "cenário" if sections|length == 1 else "cenários" }}, {{ total.n }} medições. Cada número abaixo vem das medições feitas neste computador; nada foi enviado a lugar nenhum para gerar este relatório.</p>
+  <p class="lede">{{ _n("{n} cenário", "{n} cenários", sections|length).format(n=sections|length) }}, {{ runs_text(total.n) }}. {{ _("Cada número abaixo vem das medições feitas neste computador; nada foi enviado a lugar nenhum para gerar este relatório.") }}</p>
   {% else %}
-  <p class="lede">Nenhuma medição para mostrar ainda.</p>
+  <p class="lede">{{ _("Nenhuma medição para mostrar ainda.") }}</p>
   {% endif %}
 
   {% if complaint %}
   <section class="complaint">
-    <h2>Reclamação</h2>
+    <h2>{{ _("Reclamação") }}</h2>
     {% for line in complaint.letter.split("\n") %}
     <p class="{{ 'item' if line.startswith('- ') else '' }}">{{ line[2:] if line.startswith("- ") else line }}</p>
     {% endfor %}
     {% if complaint.contacts %}
-    <h3>Contatos</h3>
+    <h3>{{ _("Contatos") }}</h3>
     <table>
-      <thead><tr><th>Quando</th><th>Com quem</th><th>Por onde</th><th>Protocolo</th><th>O que disseram</th></tr></thead>
+      <thead><tr><th>{{ _("Quando") }}</th><th>{{ _("Com quem") }}</th><th>{{ _("Por onde") }}</th><th>{{ _("Protocolo") }}</th><th>{{ _("O que disseram") }}</th></tr></thead>
       <tbody>
       {% for when, who, channel, protocol, notes in complaint.contacts %}
       <tr><td>{{ when }}</td><td>{{ who }}</td><td>{{ channel }}</td><td>{{ protocol or "—" }}</td><td>{{ notes }}</td></tr>
@@ -153,7 +153,7 @@ footer dd { margin: 0; }
     </table>
     {% endif %}
     {% if complaint.weak %}
-    <div class="note"><p>Limites destes números:</p>{% for line in complaint.weak %}<p>{{ line }}</p>{% endfor %}</div>
+    <div class="note"><p>{{ _("Limites destes números:") }}</p>{% for line in complaint.weak %}<p>{{ line }}</p>{% endfor %}</div>
     {% endif %}
   </section>
   {% endif %}
@@ -162,7 +162,7 @@ footer dd { margin: 0; }
   <section class="scenario">
     <h2>{{ s.title }}</h2>
     <p class="describe">{{ s.summary }}</p>
-    <p class="count">{{ s.runs|length }} medições · {{ s.period }}</p>
+    <p class="count">{{ runs_text(s.runs|length) }} · {{ s.period }}</p>
     {% if s.scenario.description %}<p class="description">{{ s.scenario.description }}</p>{% endif %}
 
     {% if s.runs %}
@@ -172,84 +172,84 @@ footer dd { margin: 0; }
       {% endfor %}
     </div>
     {% if s.approximate %}
-    <div class="note"><p>Parte destas medições veio da ferramenta antiga, que guardava a média do ping em vez da mediana e não media jitter nem latência sob carga. Esses números são aproximados.</p></div>
+    <div class="note"><p>{{ _("Parte destas medições veio da ferramenta antiga, que guardava a média do ping em vez da mediana e não media jitter nem latência sob carga. Esses números são aproximados.") }}</p></div>
     {% endif %}
 
     {% if s.rooms %}
-    <h3>Cômodo por cômodo</h3>
+    <h3>{{ _("Cômodo por cômodo") }}</h3>
     <table>
-      <tr><th>Cômodo</th><th>Medições</th><th>Download</th><th>Upload</th><th>Ping</th><th>Sinal do Wi-Fi</th></tr>
+      <tr><th>{{ _("Cômodo") }}</th><th>{{ _("Medições") }}</th><th>{{ _("Download") }}</th><th>{{ _("Upload") }}</th><th>{{ _("Ping") }}</th><th>{{ _("Sinal do Wi-Fi") }}</th></tr>
       {% for r in s.rooms %}
-      <tr><td>{{ r.room or "Sem cômodo" }}</td><td>{{ r["items"]|length }}</td><td>{{ r.download_mbps|mbps }}</td><td>{{ r.upload_mbps|mbps }}</td><td>{{ r.latency_ms|ms }}</td><td>{{ (r.signal_dbm|number(0)|replace("-", "−") ~ " dBm") if r.signal_dbm is not none else "—" }}</td></tr>
+      <tr><td>{{ r.room or _("Sem cômodo") }}</td><td>{{ r["items"]|length }}</td><td>{{ r.download_mbps|mbps }}</td><td>{{ r.upload_mbps|mbps }}</td><td>{{ r.latency_ms|ms }}</td><td>{{ (r.signal_dbm|number(0)|replace("-", "−") ~ " dBm") if r.signal_dbm is not none else "—" }}</td></tr>
       {% endfor %}
     </table>
     {% endif %}
 
     {% if s.maps %}
-    <h3>Mapa da casa</h3>
+    <h3>{{ _("Mapa da casa") }}</h3>
     <div class="maps">
       {% for text, address in s.maps %}
       <figure><img src="{{ address }}" alt="{{ text }}"></figure>
       {% endfor %}
     </div>
-    <p class="fine">Os pontos foram medidos; a cor entre eles é uma estimativa. Onde faltou medir há só linhas finas.</p>
+    <p class="fine">{{ _("Os pontos foram medidos; a cor entre eles é uma estimativa. Onde faltou medir há só linhas finas.") }}</p>
     {% endif %}
 
-    <h3>Para cada uso</h3>
+    <h3>{{ _("Para cada uso") }}</h3>
     <ul class="verdicts">
       {% for v in s.uses %}
-      <li>{{ dots(v.level.value if v.level is not none else none) }}<span class="level">{{ v.level.label if v.level is not none else "—" }}</span><span><span class="use">{{ v.rule.label }}</span> · <span class="why">{{ v.reason }}{% if v.worst_period %}; à {{ {"dawn": "madrugada", "morning": "manhã", "afternoon": "tarde", "evening": "noite"}[v.worst_period] }}, {{ v.worst_period_level.label|lower }}: {{ v.worst_period_reason }}{% endif %}{% if not v.enough_data %} (poucos dados){% endif %}</span></span></li>
+      <li>{{ dots(v.level.value if v.level is not none else none) }}<span class="level">{{ v.level.label if v.level is not none else "—" }}</span><span><span class="use">{{ _(v.rule.label) }}</span> · <span class="why">{{ v.reason }}{% if v.worst_period %}; {{ period_phrases[v.worst_period] }}, {{ v.worst_period_level.label|lower }}: {{ v.worst_period_reason }}{% endif %}{% if not v.enough_data %} ({{ _("poucos dados") }}){% endif %}</span></span></li>
       {% endfor %}
     </ul>
 
     <div class="columns">
       <div>
-        <h3>Jogos{% if s.nat %} <span class="why" style="font-weight:400;color:var(--graphite)">· {{ s.nat }}</span>{% endif %}</h3>
+        <h3>{{ _("Jogos") }}{% if s.nat %} <span class="why" style="font-weight:400;color:var(--graphite)">· {{ s.nat }}</span>{% endif %}</h3>
         <ul class="verdicts">
           {% for v in s.games %}
-          <li>{{ dots(v.level.value if v.level is not none else none) }}<span class="level">{{ v.level.label if v.level is not none else "—" }}</span><span class="use">{{ v.rule.label }}</span></li>
+          <li>{{ dots(v.level.value if v.level is not none else none) }}<span class="level">{{ v.level.label if v.level is not none else "—" }}</span><span class="use">{{ _(v.rule.label) }}</span></li>
           {% endfor %}
         </ul>
       </div>
       <div>
-        <h3>Chamadas</h3>
+        <h3>{{ _("Chamadas") }}</h3>
         <ul class="verdicts">
           {% for v in s.calls %}
-          <li>{{ dots(v.level.value if v.level is not none else none) }}<span class="level">{{ v.level.label if v.level is not none else "—" }}</span><span class="use">{{ v.rule.label }}</span></li>
+          <li>{{ dots(v.level.value if v.level is not none else none) }}<span class="level">{{ v.level.label if v.level is not none else "—" }}</span><span class="use">{{ _(v.rule.label) }}</span></li>
           {% endfor %}
         </ul>
       </div>
     </div>
 
     {% if s.week %}
-    <h3>A semana, hora a hora</h3>
+    <h3>{{ _("A semana, hora a hora") }}</h3>
     <div class="week-card">{{ s.week }}<p class="caption">{{ s.week_caption }}</p></div>
     {% endif %}
 
     {% if s.speed_chart %}
-    <h3>Velocidade</h3>
-    <div class="legend"><span>Download</span><span class="alt">Upload</span></div>
+    <h3>{{ _("Velocidade") }}</h3>
+    <div class="legend"><span>{{ _("Download") }}</span><span class="alt">{{ _("Upload") }}</span></div>
     {{ s.speed_chart }}
     {% endif %}
     {% if s.latency_chart %}
-    <h3>Latência</h3>
-    <div class="legend"><span>Até a internet</span><span class="alt">Até o roteador</span></div>
+    <h3>{{ _("Latência") }}</h3>
+    <div class="legend"><span>{{ _("Até a internet") }}</span><span class="alt">{{ _("Até o roteador") }}</span></div>
     {{ s.latency_chart }}
     {% endif %}
 
     {% if s.months %}
-    <h3>Indicadores no estilo da Anatel</h3>
+    <h3>{{ _("Indicadores no estilo da Anatel") }}</h3>
     <table>
-      <thead><tr><th>Mês</th><th class="num">Medições (10h às 22h)</th><th class="num">Com 40% do plano</th><th>Meta de 95%</th><th class="num">Média</th><th>Meta de 80%</th></tr></thead>
+      <thead><tr><th>{{ _("Mês") }}</th><th class="num">{{ _("Medições (10h às 22h)") }}</th><th class="num">{{ _("Com 40% do plano") }}</th><th>{{ _("Meta de 95%") }}</th><th class="num">{{ _("Média") }}</th><th>{{ _("Meta de 80%") }}</th></tr></thead>
       <tbody>
       {% for m in s.months %}
       <tr>
         <td>{{ m.month[5:] }}/{{ m.month[:4] }}</td>
         <td class="num">{{ m.runs }}</td>
         <td class="num">{{ (100 * m.instant_ok_share)|pct(0) if m.instant_ok_share is not none else "—" }}</td>
-        <td>{% if m.instant_met is none %}poucos dados{% elif m.instant_met %}<span class="yes">cumprida</span>{% else %}<span class="no">não cumprida</span>{% endif %}</td>
+        <td>{% if m.instant_met is none %}{{ _("poucos dados") }}{% elif m.instant_met %}<span class="yes">{{ _("cumprida") }}</span>{% else %}<span class="no">{{ _("não cumprida") }}</span>{% endif %}</td>
         <td class="num">{{ m.average_mbps|mbps }} ({{ (100 * m.average_share)|pct(0) if m.average_share is not none else "—" }})</td>
-        <td>{% if m.average_met is none %}poucos dados{% elif m.average_met %}<span class="yes">cumprida</span>{% else %}<span class="no">não cumprida</span>{% endif %}</td>
+        <td>{% if m.average_met is none %}{{ _("poucos dados") }}{% elif m.average_met %}<span class="yes">{{ _("cumprida") }}</span>{% else %}<span class="no">{{ _("não cumprida") }}</span>{% endif %}</td>
       </tr>
       {% endfor %}
       </tbody>
@@ -258,53 +258,53 @@ footer dd { margin: 0; }
     {% endif %}
 
     {% if s.micro %}
-    <h3>Microcortes</h3>
+    <h3>{{ _("Microcortes") }}</h3>
     <p>{{ s.micro }}</p>
     {% endif %}
 
     {% if s.services %}
-    <h3>Serviços</h3>
+    <h3>{{ _("Serviços") }}</h3>
     <table>
-      <thead><tr><th>Serviço</th><th class="num">Tempo para atender</th></tr></thead>
+      <thead><tr><th>{{ _("Serviço") }}</th><th class="num">{{ _("Tempo para atender") }}</th></tr></thead>
       <tbody>{% for name, ms in s.services %}<tr><td>{{ name }}</td><td class="num">{{ ms|ms }}</td></tr>{% endfor %}</tbody>
     </table>
     {% endif %}
 
     {% if s.watch %}
-    <h3>Vigia de quedas</h3>
-    <p>A operadora esteve no ar {{ s.watch.isp_pct }} do tempo, em {{ s.watch.watched }} de vigia: {{ s.watch.falls }}{% if s.watch.split %} ({{ s.watch.split }}){% endif %}.</p>
+    <h3>{{ _("Vigia de quedas") }}</h3>
+    <p>{{ _("A operadora esteve no ar {share} do tempo, em {time} de vigia: {falls}").format(share=s.watch.isp_pct, time=s.watch.watched, falls=s.watch.falls) }}{% if s.watch.split %} ({{ s.watch.split }}){% endif %}.</p>
     {% if s.watch.longest %}
     <table>
-      <thead><tr><th>Quando</th><th class="num">Duração</th><th>Onde</th></tr></thead>
+      <thead><tr><th>{{ _("Quando") }}</th><th class="num">{{ _("Duração") }}</th><th>{{ _("Onde") }}</th></tr></thead>
       <tbody>{% for when, duration, where in s.watch.longest %}<tr><td>{{ when }}</td><td class="num">{{ duration }}</td><td>{{ where }}</td></tr>{% endfor %}</tbody>
     </table>
     {% endif %}
     {% endif %}
 
     {% if s.events %}
-    <h3>Eventos</h3>
+    <h3>{{ _("Eventos") }}</h3>
     <table>
-      <thead><tr><th>Quando</th><th>O que aconteceu</th></tr></thead>
+      <thead><tr><th>{{ _("Quando") }}</th><th>{{ _("O que aconteceu") }}</th></tr></thead>
       <tbody>{% for when, title, notes in s.events %}<tr><td>{{ when }}</td><td>{{ title }}{% if notes %}<br><span class="fine">{{ notes }}</span>{% endif %}</td></tr>{% endfor %}</tbody>
     </table>
     {% endif %}
 
     {% if s.outages %}
-    <h3>Quedas durante as medições</h3>
+    <h3>{{ _("Quedas durante as medições") }}</h3>
     <table>
-      <thead><tr><th>Medição</th><th class="num">Tempo sem resposta</th></tr></thead>
+      <thead><tr><th>{{ _("Medição") }}</th><th class="num">{{ _("Tempo sem resposta") }}</th></tr></thead>
       <tbody>{% for when, duration in s.outages %}<tr><td>{{ when }}</td><td class="num">{{ duration }}</td></tr>{% endfor %}</tbody>
     </table>
     {% endif %}
 
     {% if s.flags %}
-    <h3>Observações</h3>
+    <h3>{{ _("Observações") }}</h3>
     <ul class="flags">
-      {% for text, count in s.flags %}<li>{{ text }} ({{ count }} {{ "medição" if count == 1 else "medições" }}).</li>{% endfor %}
+      {% for text, count in s.flags %}<li>{{ text }} ({{ runs_text(count) }}).</li>{% endfor %}
     </ul>
     {% endif %}
     {% else %}
-    <p class="lede">Este cenário ainda não tem medições.</p>
+    <p class="lede">{{ _("Este cenário ainda não tem medições.") }}</p>
     {% endif %}
   </section>
   {% endfor %}
@@ -320,31 +320,31 @@ footer dd { margin: 0; }
       {% if c.result.method_warning %}<p>{{ c.result.method_warning }}</p>{% endif %}
     </div>
     {% endif %}
-    <h3>Métrica por métrica</h3>
+    <h3>{{ _("Métrica por métrica") }}</h3>
     <table>
-      <thead><tr><th>Métrica</th><th class="num">A</th><th class="num">B</th><th class="num">Diferença (B − A)</th><th class="num">Intervalo de 95%</th><th>Conclusão</th></tr></thead>
+      <thead><tr><th>{{ _("Métrica") }}</th><th class="num">A</th><th class="num">B</th><th class="num">{{ _("Diferença (B − A)") }}</th><th class="num">{{ _("Intervalo de 95%") }}</th><th>{{ _("Conclusão") }}</th></tr></thead>
       <tbody>
       {% for m in c.result.measured %}
       <tr>
-        <td>{{ m.label }}</td>
+        <td>{{ _(m.label) }}</td>
         <td class="num">{{ m.value_a|unit(m.unit) }}</td>
         <td class="num">{{ m.value_b|unit(m.unit) }}</td>
         <td class="num">{% if m.diff is not none %}{{ "+" if m.diff >= 0 else "−" }}{{ (m.diff|abs)|unit(m.unit) }}{% else %}—{% endif %}</td>
-        <td class="num">{% if m.ci_low is not none %}{{ "+" if m.ci_low >= 0 else "−" }}{{ (m.ci_low|abs)|unit(m.unit) }} a {{ "+" if m.ci_high >= 0 else "−" }}{{ (m.ci_high|abs)|unit(m.unit) }}{% else %}—{% endif %}</td>
+        <td class="num">{% if m.ci_low is not none %}{{ "+" if m.ci_low >= 0 else "−" }}{{ (m.ci_low|abs)|unit(m.unit) }} {{ _("a") }} {{ "+" if m.ci_high >= 0 else "−" }}{{ (m.ci_high|abs)|unit(m.unit) }}{% else %}—{% endif %}</td>
         <td><span class="outcome {{ m.outcome }}">{{ outcome_label(m.outcome) }}</span></td>
       </tr>
       {% endfor %}
       </tbody>
     </table>
-    {% if c.result.not_measured %}<p class="fine">Não medidos em um dos dois: {{ c.result.not_measured|map(attribute="label")|join(", ") }}.</p>{% endif %}
+    {% if c.result.not_measured %}<p class="fine">{{ _("Não medidos em um dos dois:") }} {% for m in c.result.not_measured %}{{ _(m.label) }}{{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
     {% if c.result.by_period %}
-    <h3>Período por período</h3>
+    <h3>{{ _("Período por período") }}</h3>
     <table class="periods">
-      <thead><tr><th>Métrica</th>{% for period in c.result.by_period %}<th>{{ period_labels[period]|capitalize }}<br><span class="fine">{{ period_hours[period] }}</span></th>{% endfor %}</tr></thead>
+      <thead><tr><th>{{ _("Métrica") }}</th>{% for period in c.result.by_period %}<th>{{ period_labels[period]|capitalize }}<br><span class="fine">{{ period_hours[period] }}</span></th>{% endfor %}</tr></thead>
       <tbody>
       {% for m in c.result.measured %}
       <tr>
-        <td>{{ m.label }}</td>
+        <td>{{ _(m.label) }}</td>
         {% for period, items in c.result.by_period.items() %}{% set item = items|selectattr("metric", "equalto", m.metric)|first %}
         <td><span class="outcome {{ item.outcome }}">{{ outcome_label(item.outcome) }}</span></td>
         {% endfor %}
@@ -353,22 +353,22 @@ footer dd { margin: 0; }
       </tbody>
     </table>
     {% endif %}
-    <p class="fine">Cada dia conta igual: o valor de um lado é a média das medianas de cada dia. O intervalo vem de quanto os dias variam entre si (teste t de Welch): quando ele não passa pelo zero e a diferença é grande o bastante para notar, um dos dois é melhor. Com medições em menos de 5 dias de cada lado, não dá para concluir.</p>
+    <p class="fine">{{ _("Cada dia conta igual: o valor de um lado é a média das medianas de cada dia. O intervalo vem de quanto os dias variam entre si (teste t de Welch): quando ele não passa pelo zero e a diferença é grande o bastante para notar, um dos dois é melhor. Com medições em menos de 5 dias de cada lado, não dá para concluir.") }}</p>
   </section>
   {% endfor %}
 </main>
 <footer>
-  <h3>Como ler estes números</h3>
+  <h3>{{ _("Como ler estes números") }}</h3>
   <dl>
-    <dt>Download e upload</dt><dd>Mediana da vazão a cada 250 ms do teste, depois de 2 s de aquecimento. Mbps = milhões de bits por segundo. "Piores momentos" é o percentil 10 entre as medições.</dd>
-    <dt>Latência</dt><dd>Tempo de ida e volta até Cloudflare, Google e Quad9 com a rede parada (mediana).</dd>
-    <dt>Jitter</dt><dd>Média da diferença entre respostas seguidas: o quanto a latência varia de um pacote para o outro.</dd>
-    <dt>Perda</dt><dd>Sondas sem resposta em 2 s. Uma sonda perdida nunca conta como 0 ms.</dd>
-    <dt>Bufferbloat</dt><dd>Quanto a latência sobe enquanto a conexão está ocupada baixando ou enviando. Nota A abaixo de 5 ms, B abaixo de 30, C abaixo de 60, D abaixo de 200, F acima.</dd>
-    <dt>Microcortes</dt><dd>Momentos de um décimo de segundo ou mais em que nada chega, procurados com 25 pacotes por segundo. Travam chamadas e jogos.</dd>
-    <dt>Veredictos</dt><dd>Quatro pontos: ótimo; três: bom; dois: regular; um: ruim. Cada veredicto diz qual critério decidiu.</dd>
+    <dt>{{ _("Download e upload") }}</dt><dd>{{ _('Mediana da vazão a cada 250 ms do teste, depois de 2 s de aquecimento. Mbps = milhões de bits por segundo. "Piores momentos" é o percentil 10 entre as medições.') }}</dd>
+    <dt>{{ _("Latência") }}</dt><dd>{{ _("Tempo de ida e volta até Cloudflare, Google e Quad9 com a rede parada (mediana).") }}</dd>
+    <dt>{{ _("Jitter") }}</dt><dd>{{ _("Média da diferença entre respostas seguidas: o quanto a latência varia de um pacote para o outro.") }}</dd>
+    <dt>{{ _("Perda") }}</dt><dd>{{ _("Sondas sem resposta em 2 s. Uma sonda perdida nunca conta como 0 ms.") }}</dd>
+    <dt>{{ _("Bufferbloat") }}</dt><dd>{{ _("Quanto a latência sobe enquanto a conexão está ocupada baixando ou enviando. Nota A abaixo de 5 ms, B abaixo de 30, C abaixo de 60, D abaixo de 200, F acima.") }}</dd>
+    <dt>{{ _("Microcortes") }}</dt><dd>{{ _("Momentos de um décimo de segundo ou mais em que nada chega, procurados com 25 pacotes por segundo. Travam chamadas e jogos.") }}</dd>
+    <dt>{{ _("Veredictos") }}</dt><dd>{{ _("Quatro pontos: ótimo; três: bom; dois: regular; um: ruim. Cada veredicto diz qual critério decidiu.") }}</dd>
   </dl>
-  <p>Metodologia versão {{ method_version }}. Descrição completa: canela-san.github.io/isp-benchmark-suite/metodologia/. ISP Bench é software livre (licença MIT).</p>
+  <p>{{ _("Metodologia versão {n}. Descrição completa: {page}. O ISP Bench é software livre (licença MIT).").format(n=method_version, page="canela-san.github.io/isp-benchmark-suite/metodologia/") }}</p>
 </footer>
 </div>
 </body>

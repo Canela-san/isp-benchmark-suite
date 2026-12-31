@@ -19,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 
 from ispbench.egress import Link, current
+from ispbench.i18n import tr
 from ispbench.probes.base import (
     TIMED_OUT,
     TIMEOUT_S,
@@ -89,7 +90,7 @@ class WindowsIcmp:
         try:
             lib = ctypes.WinDLL("iphlpapi", use_last_error=True)
         except OSError as exc:
-            raise IcmpUnavailableError(f"iphlpapi indisponível: {exc}") from exc
+            raise IcmpUnavailableError(tr("iphlpapi indisponível: {exc}").format(exc=exc)) from exc
         lib.IcmpCreateFile.restype = wintypes.HANDLE
         lib.IcmpCreateFile.argtypes = ()
         lib.Icmp6CreateFile.restype = wintypes.HANDLE

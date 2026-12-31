@@ -33,21 +33,24 @@ from ispbench.environment import (
     medium_named,
     scene,
 )
+from ispbench.i18n import N_, tr, trn
 from ispbench.labels import describe
 from ispbench.measured import with_numbers
 from ispbench.services import empty_old_trash, move_runs, scenes
 from ispbench.storage import Database
 
 STATUS_SHORT = {
-    "ok": "[green]ok[/]",
-    "partial": "[yellow]parcial[/]",
-    "failed": "[red]falhou[/]",
-    "cancelled": "[yellow]interrompida[/]",
+    "ok": N_("[green]ok[/]"),
+    "partial": N_("[yellow]parcial[/]"),
+    "failed": N_("[red]falhou[/]"),
+    "cancelled": N_("[yellow]interrompida[/]"),
 }
 
 
 def _profile_label(profile: Profile) -> str:
-    return PROFILE_LABELS.get(profile, "Antiga" if profile is Profile.LEGACY else str(profile))
+    return tr(
+        PROFILE_LABELS.get(profile) or (N_("Antiga") if profile is Profile.LEGACY else profile)
+    )
 
 
 @app.command()
@@ -98,7 +101,7 @@ def history(
         write_json([{**metrics_dict(m), "scenario": titles.get(m.scenario_id)} for m in metrics])
         return
     if not metrics:
-        console.print("Nenhuma medição ainda. Meça agora com: ispbench run")
+        console.print(tr("Nenhuma medição ainda. Meça agora com: ispbench run"))
         return
     by_id = {r.id: r for r in runs}
     rows = [_history_row(m, by_id[m.run_id], titles) for m in metrics]
@@ -118,7 +121,7 @@ NUMBERS = ("Download", "Upload", "Latência", "Jitter", "Perda")
 
 def _history_row(m: RunMetrics, run: Run, titles: Mapping[str, str]) -> dict[str, Text]:
     status = str(run.status)
-    state = "[dim]desconsiderada[/]" if run.ignored else STATUS_SHORT.get(status, status)
+    state = tr("[dim]desconsiderada[/]" if run.ignored else STATUS_SHORT.get(status, status))
     this_year = datetime.now().astimezone().year
     return {
         "Quando": Text(textfmt.when(m.local_time, year=m.local_time.year != this_year)),
@@ -131,7 +134,7 @@ def _history_row(m: RunMetrics, run: Run, titles: Mapping[str, str]) -> dict[str
         "Latência": Text(textfmt.ms(m.latency_ms)),
         "Jitter": Text(textfmt.ms(m.jitter_ms)),
         "Perda": Text(textfmt.pct(m.loss_pct)),
-        "Estado": Text.from_markup(state),
+        N_("Estado"): Text.from_markup(state),
         "ID": Text(textfmt.short_id(run.id), style="dim"),
     }
 
@@ -139,7 +142,7 @@ def _history_row(m: RunMetrics, run: Run, titles: Mapping[str, str]) -> dict[str
 def _history_table(rows: list[dict[str, Text]], hidden: set[str]) -> Table:
     """As many columns as fit, whole: a number cut in half is worse than one left out."""
     least, most = SCENARIO_WIDTH
-    widths = {name: max(len(name), *(r[name].cell_len for r in rows)) for name in rows[0]}
+    widths = {name: max(len(tr(name)), *(r[name].cell_len for r in rows)) for name in rows[0]}
     for name in ("", *LEAST_WANTED):
         hidden = {*hidden, name}
         shown = [n for n in widths if n not in hidden]
@@ -150,7 +153,7 @@ def _history_table(rows: list[dict[str, Text]], hidden: set[str]) -> Table:
     table = Table()
     for name in shown:
         table.add_column(
-            name,
+            tr(name),
             justify="right" if name in NUMBERS else "left",
             max_width=max(least, min(most, room)) if name == "Cenário" else None,
             overflow="ellipsis",
@@ -177,9 +180,13 @@ def _find_run(db: Database, query: str) -> RunBundle:
     if not candidates:
         candidates = [r for r in db.runs.select() if r.id.replace("-", "").endswith(compact)]
     if not candidates:
-        raise CliError(f"nenhuma medição com o ID “{query}”. Veja: ispbench history")
+        raise CliError(
+            tr("nenhuma medição com o ID “{query}”. Veja: ispbench history").format(query=query)
+        )
     if len(candidates) > 1:
-        raise CliError(f"mais de uma medição começa com “{query}”; use mais caracteres")
+        raise CliError(
+            tr("mais de uma medição começa com “{query}”; use mais caracteres").format(query=query)
+        )
     bundle = db.runs.bundle(candidates[0].id, samples=False)
     assert bundle is not None  # noqa: S101 - it was just found
     return bundle
@@ -217,15 +224,17 @@ def show(
         duration = (parse_utc(run.ended_at) - parse_utc(run.started_at)).total_seconds()
     print_summary(bundle, metrics, duration, scenario)
     if metrics.approximate:
-        console.print("[dim]Medição da ferramenta antiga: a latência é a média, não a mediana.[/]")
-    table = Table(title="Latência por destino", title_justify="left")
-    table.add_column("Destino")
-    table.add_column("Sonda")
-    table.add_column("Fase")
-    table.add_column("Mediana", justify="right")
+        console.print(
+            tr("[dim]Medição da ferramenta antiga: a latência é a média, não a mediana.[/]")
+        )
+    table = Table(title=tr("Latência por destino"), title_justify="left")
+    table.add_column(tr("Destino"))
+    table.add_column(tr("Sonda"))
+    table.add_column(tr("Fase"))
+    table.add_column(tr("Mediana"), justify="right")
     table.add_column("p95", justify="right")
     table.add_column("Jitter", justify="right")
-    table.add_column("Perda", justify="right")
+    table.add_column(tr("Perda"), justify="right")
     for s in bundle.latency:
         name = targets.label(s.target_id) + (" (IPv6)" if s.ip_version == 6 else "")
         loss = textfmt.pct(s.loss_pct)
@@ -248,8 +257,13 @@ def show(
         server = test.server_name or test.provider
         if str(test.status) == "ok":
             console.print(
-                f"{test.direction.capitalize()}: mediana {textfmt.mbps(test.mbps_p50)}, "
-                f"p90 {textfmt.mbps(test.mbps_p90)}, {test.streams or '?'} conexões, {server}",
+                tr("{way}: mediana {mbps}, p90 {mbps_p90}, {streams} conexões, {server}").format(
+                    way=test.direction.capitalize(),
+                    mbps=textfmt.mbps(test.mbps_p50),
+                    mbps_p90=textfmt.mbps(test.mbps_p90),
+                    streams=test.streams or "?",
+                    server=server,
+                ),
                 highlight=False,
             )
         else:
@@ -259,12 +273,12 @@ def show(
     if path.get("read"):
         notes = []
         if path.get("cgnat"):
-            notes.append("CGNAT: o IP público é compartilhado com outros clientes")
+            notes.append(tr("CGNAT: o IP público é compartilhado com outros clientes"))
         if path.get("double_nat") in ("likely", "possible"):
-            word = "provável" if path["double_nat"] == "likely" else "possível"
-            notes.append(f"NAT duplo {word}: dois roteadores em sequência")
+            word = tr("provável") if path["double_nat"] == "likely" else tr("possível")
+            notes.append(tr("NAT duplo {word}: dois roteadores em sequência").format(word=word))
         if notes:
-            console.print("Conexão por dentro: " + "; ".join(notes) + ".", highlight=False)
+            console.print(tr("Conexão por dentro: ") + "; ".join(notes) + ".", highlight=False)
     console.print(f"ID {run.id}", style="dim")
 
 
@@ -275,7 +289,7 @@ def _mid(name: str) -> str:
 
 def _print_scene(facts: list[Fact]) -> None:
     """The computer, the card and the network the run was measured with."""
-    for group, title in GROUP_TITLES.items():
+    for group, title in ((g, tr(t)) for g, t in GROUP_TITLES.items()):
         items = [f"{_mid(f.label)} {f.text}" for f in facts if f.group is group and f.listed]
         if items:
             console.print(f"[bold]{title}:[/] {escape('; '.join(items))}", highlight=False)
@@ -292,18 +306,16 @@ def find_runs(db: Database, queries: list[str]) -> list[str]:
     return list(dict.fromkeys(_find_run(db, q).run.id for q in queries))
 
 
-def count_text(n: int, one: str, many: str) -> str:
-    return f"{n} {one if n == 1 else many}"
-
-
 @app.command()
 def delete(run_ids: RunIds, db_path: DbOption = None) -> None:
     """Apaga medições. Elas ficam 30 dias na lixeira: ispbench trash."""
     with Database.open(db_path) as db:
         empty_old_trash(db)
         n = db.runs.discard(find_runs(db, run_ids))
-    console.print(f"{count_text(n, 'medição foi', 'medições foram')} para a lixeira.")
-    console.print("Para trazer de volta: ispbench trash restore", style="dim")
+    console.print(
+        trn("{n} medição foi para a lixeira.", "{n} medições foram para a lixeira.", n).format(n=n)
+    )
+    console.print(tr("Para trazer de volta: ispbench trash restore"), style="dim")
 
 
 @app.command()
@@ -315,9 +327,12 @@ def ignore(
     """Desconsidera medições: continuam no histórico, mas saem das médias e comparações."""
     with Database.open(db_path) as db:
         n = db.runs.set_ignored(find_runs(db, run_ids), not undo)
-    after = "voltou a contar|voltaram a contar" if undo else "não conta mais|não contam mais"
-    one, many = after.split("|")
-    console.print(f"{count_text(n, 'medição ' + one, 'medições ' + many)}.")
+    text = (
+        trn("{n} medição voltou a contar.", "{n} medições voltaram a contar.", n)
+        if undo
+        else trn("{n} medição não conta mais.", "{n} medições não contam mais.", n)
+    )
+    console.print(text.format(n=n))
 
 
 @app.command()
@@ -330,7 +345,11 @@ def move(
     with Database.open(db_path) as db:
         target = resolve_scenario(db, to)
         n = move_runs(db, find_runs(db, run_ids), target)
-    console.print(f"{count_text(n, 'medição passou', 'medições passaram')} para “{target.title}”.")
+    console.print(
+        trn(
+            "{n} medição passou para “{title}”.", "{n} medições passaram para “{title}”.", n
+        ).format(n=n, title=target.title)
+    )
 
 
 @trash_app.callback()
@@ -342,10 +361,10 @@ def trash_list(context: typer.Context, db_path: DbOption = None) -> None:
         items = db.runs.trash()
         titles = {s.id: s.title for s in db.scenarios.list(include_archived=True)}
     if not items:
-        console.print("A lixeira está vazia.")
+        console.print(tr("A lixeira está vazia."))
         return
     table = Table()
-    for name in ("Medida em", "Cenário", "Apagada em", "ID"):
+    for name in (tr("Medida em"), tr("Cenário"), tr("Apagada em"), "ID"):
         table.add_column(name)
     for run, since in items:
         table.add_row(
@@ -364,8 +383,12 @@ def _trashed(db: Database, queries: list[str]) -> list[str]:
         compact = query.replace("-", "").lower()
         matches = [i for i in ids if i.startswith(query) or i.replace("-", "").endswith(compact)]
         if len(matches) != 1:
-            what = "nenhuma medição" if not matches else "mais de uma medição"
-            raise CliError(f"{what} na lixeira com o ID “{query}”. Veja: ispbench trash")
+            what = tr("nenhuma medição") if not matches else tr("mais de uma medição")
+            raise CliError(
+                tr("{what} na lixeira com o ID “{query}”. Veja: ispbench trash").format(
+                    what=what, query=query
+                )
+            )
         found += matches
     return found
 
@@ -381,7 +404,11 @@ def trash_restore(
     with Database.open(db_path) as db:
         ids = _trashed(db, run_ids) if run_ids else [run.id for run, _ in db.runs.trash()]
         n = db.runs.restore(ids)
-    console.print(f"{count_text(n, 'medição voltou', 'medições voltaram')} ao histórico.")
+    console.print(
+        trn("{n} medição voltou ao histórico.", "{n} medições voltaram ao histórico.", n).format(
+            n=n
+        )
+    )
 
 
 @trash_app.command("empty")
@@ -393,12 +420,14 @@ def trash_empty(
     with Database.open(db_path) as db:
         n = db.runs.trash_count()
         if n and not yes:
-            question = (
-                f"Apagar de vez {count_text(n, 'medição', 'medições')}? Não dá para desfazer."
+            question = tr("Apagar de vez {runs}? Não dá para desfazer.").format(
+                runs=textfmt.runs(n)
             )
             typer.confirm(question, abort=True)
         db.runs.purge()
-    console.print(f"{count_text(n, 'medição apagada', 'medições apagadas')} de vez.")
+    console.print(
+        trn("{n} medição apagada de vez.", "{n} medições apagadas de vez.", n).format(n=n)
+    )
 
 
 @app.command()
@@ -421,17 +450,17 @@ def computer(
         known = db.computers.get(found.id) or found
     card = netinfo.collect().adapter
     parts = [
-        ("Nome", computer_name(known)),
-        ("Processador", found.cpu),
-        ("Memória", f"{found.memory_gb} GB"),
-        ("Sistema", found.system),
-        ("Placa de rede", card.name if card else None),
+        (tr("Nome"), computer_name(known)),
+        (tr("Processador"), found.cpu),
+        (tr("Memória"), f"{found.memory_gb} GB"),
+        (tr("Sistema"), found.system),
+        (tr("Placa de rede"), card.name if card else None),
         ("Driver", card.driver if card else None),
     ]
     for label, value in parts:
         if value:
             console.print(f"[bold]{label}:[/] {escape(str(value))}", highlight=False)
-    console.print("Número de série, MAC e nome na rede nunca são guardados.", style="dim")
+    console.print(tr("Número de série, MAC e nome na rede nunca são guardados."), style="dim")
 
 
 class ExportFormat(StrEnum):
@@ -494,7 +523,7 @@ def export(
         selected = _selected(db, scenario)
         if chosen_format is ExportFormat.ISPBENCH:
             if str(output) == "-":
-                raise CliError("o .ispbench precisa de um arquivo, não da saída padrão")
+                raise CliError(tr("o .ispbench precisa de um arquivo, não da saída padrão"))
             report = export_file(
                 db,
                 output,
@@ -504,7 +533,11 @@ def export(
                     include_notes=options.include_notes,
                 ),
             )
-            console.print(f"{report.runs} medições de {report.scenarios} cenários em {report.path}")
+            console.print(
+                tr("{runs} medições de {scenarios} cenários em {path}").format(
+                    runs=report.runs, scenarios=report.scenarios, path=report.path
+                )
+            )
             return
         rows = [
             (bundle, s)
@@ -524,21 +557,23 @@ def export(
         if chosen_format is ExportFormat.CSV:
             if samples:
                 count = write_samples_csv(handle, (b for b, _ in rows), style=style)
-                what = "sondas"
+                what = tr("sondas")
             else:
                 count = write_csv(handle, rows, style=style)
-                what = "medições"
+                what = tr("medições")
         else:
             count = 0
             for line in iter_json_lines(rows, samples=samples, options=options):
                 handle.write(line + "\n")
                 count += 1
-            what = "medições"
+            what = tr("medições")
     finally:
         if not to_stdout:
             handle.close()
     if not to_stdout:
-        console.print(f"{count} {what} em {output}")
+        console.print(
+            tr("{count} {what} em {output}").format(count=count, what=what, output=output)
+        )
 
 
 def _format_from_suffix(path: Path) -> ExportFormat:
@@ -549,7 +584,7 @@ def _format_from_suffix(path: Path) -> ExportFormat:
         return ExportFormat.JSON
     if suffix == ".ispbench":
         return ExportFormat.ISPBENCH
-    raise CliError("diga o formato com --format (ispbench, csv ou json)")
+    raise CliError(tr("diga o formato com --format (ispbench, csv ou json)"))
 
 
 @app.command("import")
@@ -573,18 +608,21 @@ def import_(
         try:
             report = import_file(db, file, dry_run=dry_run)
         except InvalidExportError as exc:
-            raise CliError(f"arquivo recusado: {exc}") from exc
-    prefix = "Simulação, nada foi gravado. " if dry_run else ""
-    verb = "seriam importadas" if dry_run else "importadas"
+            raise CliError(tr("arquivo recusado: {exc}").format(exc=exc)) from exc
+    text = (
+        tr("Simulação, nada foi gravado. {n} medições seriam importadas")
+        if dry_run
+        else tr("{n} medições importadas")
+    )
     console.print(
-        f"{prefix}{report.runs_added} medições {verb}"
-        + (f" ({report.runs_existing} já existiam)" if report.runs_existing else "")
+        text.format(n=report.runs_added)
+        + (tr(" ({n} já existiam)").format(n=report.runs_existing) if report.runs_existing else "")
         + "."
     )
     for title in report.scenarios_added:
         console.print(f"  [green]+[/] {title}")
     for title in report.scenarios_existing:
-        console.print(f"  [dim]= {title} (já existia)[/]")
+        console.print(tr("  [dim]= {title} (já existia)[/]").format(title=title))
 
 
 __all__ = ["STATUS_LABELS"]

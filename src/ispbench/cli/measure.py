@@ -28,6 +28,7 @@ from rich.text import Text
 
 from ispbench import config as config_module
 from ispbench import textfmt
+from ispbench.analysis.compare import lowered
 from ispbench.analysis.dns_advice import dns_advice
 from ispbench.analysis.metrics import RunMetrics, run_metrics
 from ispbench.cli.base import CliError, DbOption, app, console
@@ -37,7 +38,7 @@ from ispbench.domain import flags as run_flags
 from ispbench.egress import Link, through
 from ispbench.egress import run as run_through
 from ispbench.environment import connection_names
-from ispbench.i18n import tr
+from ispbench.i18n import N_, tr
 from ispbench.labels import MEDIUM_LABELS
 from ispbench.lan.protocol import LanError
 from ispbench.measured import summarize, tidy
@@ -57,30 +58,30 @@ from ispbench.services import (
 from ispbench.storage import Database
 
 PHASE_LABELS = {
-    "prepare": "Preparando",
-    "idle": "Latência em repouso",
-    "stability": "Estabilidade",
-    "speed": "Velocidade",
-    "download": "Download",
-    "upload": "Upload",
-    "dns": "DNS e páginas",
-    "route": "Rota",
-    "micro": "Microcortes",
-    "services": "Serviços",
-    "surroundings": "Redes em volta",
+    "prepare": N_("Preparando"),
+    "idle": N_("Latência em repouso"),
+    "stability": N_("Estabilidade"),
+    "speed": N_("Velocidade"),
+    "download": N_("Download"),
+    "upload": N_("Upload"),
+    "dns": N_("DNS e páginas"),
+    "route": N_("Rota"),
+    "micro": N_("Microcortes"),
+    "services": N_("Serviços"),
+    "surroundings": N_("Redes em volta"),
 }
 PROFILE_LABELS = {
-    Profile.QUICK: "Rápido",
-    Profile.STANDARD: "Padrão",
-    Profile.STABILITY: "Estabilidade",
-    Profile.LAN: "Rede local",
-    Profile.SWEEP: "Varredura",
+    Profile.QUICK: N_("Rápido"),
+    Profile.STANDARD: N_("Padrão"),
+    Profile.STABILITY: N_("Estabilidade"),
+    Profile.LAN: N_("Rede local"),
+    Profile.SWEEP: N_("Varredura"),
 }
 STATUS_LABELS = {
-    "ok": "[green]concluída[/]",
-    "partial": "[yellow]concluída em parte[/]",
-    "failed": "[red]falhou[/]",
-    "cancelled": "[yellow]interrompida[/]",
+    "ok": N_("[green]concluída[/]"),
+    "partial": N_("[yellow]concluída em parte[/]"),
+    "failed": N_("[red]falhou[/]"),
+    "cancelled": N_("[yellow]interrompida[/]"),
 }
 
 
@@ -117,7 +118,7 @@ class _LiveView:
             TimeElapsedColumn(),
             expand=True,
         )
-        self.task = self.progress.add_task("Preparando", total=max(1.0, planned_s))
+        self.task = self.progress.add_task(tr("Preparando"), total=max(1.0, planned_s))
         self.title = title
         self.start = time.monotonic()
         self.last: dict[str, float | None] = {}
@@ -128,11 +129,13 @@ class _LiveView:
     def handle(self, event: dict[str, Any]) -> None:
         kind = event["event"]
         if kind == "connection_started":
-            self.title = f"{self.heading} · {event['name']} ({event['index']} de {event['of']})"
+            self.title = tr("{heading} · {name} ({index} de {of})").format(
+                heading=self.heading, name=event["name"], index=event["index"], of=event["of"]
+            )
             self.start = time.monotonic()
             self.last, self.lost, self.mbps, self.direction = {}, 0, None, None
         elif kind == "phase_started":
-            label = PHASE_LABELS.get(event["phase"], event["phase"])
+            label = tr(PHASE_LABELS.get(event["phase"], event["phase"]))
             self.progress.update(self.task, description=label)
             if event["phase"] in ("download", "upload"):
                 self.direction, self.mbps = event["phase"], None
@@ -148,12 +151,12 @@ class _LiveView:
 
     def __rich__(self) -> Group:
         line = Text(style="dim")
-        line.append(f"Roteador {textfmt.ms(self.last.get('gateway'))}")
+        line.append(tr("Roteador {ms}").format(ms=textfmt.ms(self.last.get("gateway"))))
         line.append(f" · Internet {textfmt.ms(self.last.get('cloudflare'))}")
         if self.direction and self.mbps is not None:
             line.append(f" · {self.direction.capitalize()} {textfmt.mbps(self.mbps)}")
         if self.lost:
-            line.append(f" · {self.lost} sondas sem resposta")
+            line.append(tr(" · {lost} sondas sem resposta").format(lost=self.lost))
         return Group(Text(self.title, style="bold"), self.progress, line)
 
 
@@ -161,9 +164,11 @@ def print_summary(
     bundle: RunBundle, metrics: RunMetrics, elapsed_s: float, scenario: Scenario | None = None
 ) -> None:
     run = bundle.run
-    status = STATUS_LABELS.get(str(run.status), str(run.status))
+    status = tr(STATUS_LABELS.get(str(run.status), str(run.status)))
     console.print(
-        f"\nMedição {status} em {textfmt.seconds(elapsed_s)} · ID {textfmt.short_id(run.id)}"
+        tr("\nMedição {status} em {seconds} · ID {short_id}").format(
+            status=status, seconds=textfmt.seconds(elapsed_s), short_id=textfmt.short_id(run.id)
+        )
     )
     table = Table(show_header=False, box=None, pad_edge=False, padding=(0, 3, 0, 0))
     for _ in range(4):
@@ -173,27 +178,39 @@ def print_summary(
         return
     bloat = metrics.bufferbloat_grade or "—"
     if metrics.bufferbloat_ms is not None:
-        bloat += f" (+{textfmt.ms(metrics.bufferbloat_ms)} com a rede ocupada)"
+        bloat += tr(" (+{ms} com a rede ocupada)").format(ms=textfmt.ms(metrics.bufferbloat_ms))
     m = metrics
     rows = [
         ("Download", textfmt.mbps(m.download_mbps), "Upload", textfmt.mbps(m.upload_mbps)),
-        ("Latência", textfmt.ms(m.latency_ms), "Jitter", textfmt.ms(m.jitter_ms)),
-        ("Perda", textfmt.pct(m.loss_pct), "Bufferbloat", bloat),
-        ("Até o roteador", textfmt.ms(m.gateway_ms), "Até a operadora", textfmt.ms(m.isp_edge_ms)),
-        ("DNS do sistema", textfmt.ms(m.dns_system_ms), "Jogos em SP", textfmt.ms(m.games_ms)),
+        (tr("Latência"), textfmt.ms(m.latency_ms), "Jitter", textfmt.ms(m.jitter_ms)),
+        (tr("Perda"), textfmt.pct(m.loss_pct), "Bufferbloat", bloat),
+        (
+            tr("Até o roteador"),
+            textfmt.ms(m.gateway_ms),
+            tr("Até a operadora"),
+            textfmt.ms(m.isp_edge_ms),
+        ),
+        (
+            tr("DNS do sistema"),
+            textfmt.ms(m.dns_system_ms),
+            tr("Jogos em SP"),
+            textfmt.ms(m.games_ms),
+        ),
     ]
     if m.micro_cuts is not None:
-        rows.append(("Microcortes", micro_text(m), *_slowest(m)))
+        rows.append((tr("Microcortes"), micro_text(m), *_slowest(m)))
     for left, left_value, right, right_value in rows:
         table.add_row(f"[dim]{left}[/]", left_value, f"[dim]{right}[/]", right_value)
     console.print(table)
-    side = f"Microcortes: {micro_side(m)[0].lower()}{micro_side(m)[1:]}" if m.micro_cuts else ""
+    side = tr("Microcortes: {where}").format(where=lowered(micro_side(m))) if m.micro_cuts else ""
     for sentence in (plan_sentence(m, scenario), limit_sentence(m, scenario), side):
         if sentence:
             console.print(sentence, highlight=False)
     if metrics.outages:
         console.print(
-            f"[red]Quedas:[/] {metrics.outages} ({textfmt.seconds(metrics.outage_s)} sem resposta)"
+            tr("[red]Quedas:[/] {outages} ({seconds} sem resposta)").format(
+                outages=metrics.outages, seconds=textfmt.seconds(metrics.outage_s)
+            )
         )
     notes = [run_flags.describe(f) for f in run.flags if f != run_flags.OUTAGE]
     for note in notes:
@@ -201,7 +218,7 @@ def print_summary(
     advice = dns_advice([metrics])
     if advice is not None:
         console.print(f"[yellow]![/] {advice.title}. {advice.text}")
-        console.print("  Para comparar com outros: ispbench tool dns")
+        console.print(tr("  Para comparar com outros: ispbench tool dns"))
 
 
 def _slowest(m: RunMetrics) -> tuple[str, str]:
@@ -210,7 +227,7 @@ def _slowest(m: RunMetrics) -> tuple[str, str]:
     if not known:
         return ("", "")
     ms, name = max(known)
-    return ("Serviço mais lento", f"{name}, {textfmt.ms(ms)}")
+    return (tr("Serviço mais lento"), f"{name}, {textfmt.ms(ms)}")
 
 
 def print_side_by_side(bundles: Sequence[RunBundle]) -> None:
@@ -223,11 +240,11 @@ def print_side_by_side(bundles: Sequence[RunBundle]) -> None:
     rows: list[tuple[str, Callable[[RunMetrics], str]]] = [
         ("Download", lambda m: textfmt.mbps(m.download_mbps)),
         ("Upload", lambda m: textfmt.mbps(m.upload_mbps)),
-        ("Latência", lambda m: textfmt.ms(m.latency_ms)),
+        (tr("Latência"), lambda m: textfmt.ms(m.latency_ms)),
         ("Jitter", lambda m: textfmt.ms(m.jitter_ms)),
-        ("Perda", lambda m: textfmt.pct(m.loss_pct)),
+        (tr("Perda"), lambda m: textfmt.pct(m.loss_pct)),
         ("Bufferbloat", lambda m: m.bufferbloat_grade or "—"),
-        ("Até o roteador", lambda m: textfmt.ms(m.gateway_ms)),
+        (tr("Até o roteador"), lambda m: textfmt.ms(m.gateway_ms)),
         ("ID", lambda m: textfmt.short_id(m.run_id)),
     ]
     for name, text in rows:
@@ -239,11 +256,11 @@ def print_side_by_side(bundles: Sequence[RunBundle]) -> None:
 def _print_lan(m: RunMetrics) -> None:
     table = Table(show_header=False, box=None, pad_edge=False, padding=(0, 3, 0, 0))
     for name, value in (
-        ("Recebendo do parceiro", textfmt.mbps(m.lan_download_mbps)),
-        ("Enviando ao parceiro", textfmt.mbps(m.lan_upload_mbps)),
-        ("Latência até o parceiro", textfmt.ms(m.partner_ms)),
+        (tr("Recebendo do parceiro"), textfmt.mbps(m.lan_download_mbps)),
+        (tr("Enviando ao parceiro"), textfmt.mbps(m.lan_upload_mbps)),
+        (tr("Latência até o parceiro"), textfmt.ms(m.partner_ms)),
         ("Jitter", textfmt.ms(m.partner_jitter_ms)),
-        ("Até o roteador", textfmt.ms(m.gateway_ms)),
+        (tr("Até o roteador"), textfmt.ms(m.gateway_ms)),
     ):
         table.add_row(f"[dim]{name}[/]", value)
     console.print(table)
@@ -253,9 +270,9 @@ def _spec(profile: RunProfile, minutes: float | None, scale: float | None) -> Pr
     spec = PROFILES[Profile(profile.value)]
     if minutes is not None:
         if profile is not RunProfile.STABILITY:
-            raise CliError("--minutes vale só para o perfil stability")
+            raise CliError(tr("--minutes vale só para o perfil stability"))
         if not 1 <= minutes <= 24 * 60:
-            raise CliError("--minutes vai de 1 a 1440")
+            raise CliError(tr("--minutes vai de 1 a 1440"))
         spec = spec.with_duration(minutes)
     if scale is not None:
         spec = spec.scaled(scale)
@@ -359,11 +376,13 @@ def run(
     chosen = provider.value if provider else settings.provider
     if chosen == "ndt7" and not (accept_mlab or settings.ndt7_consent):
         raise CliError(
-            "o M-Lab publica cada resultado do NDT7 junto com o seu IP. Para usar mesmo assim, "
-            "rode de novo com --accept-mlab"
+            tr(
+                "o M-Lab publica cada resultado do NDT7 junto com o seu IP. Para usar mesmo "
+                "assim, rode de novo com --accept-mlab"
+            )
         )
     if simulate and db_path is None:
-        raise CliError("medições simuladas vão num banco à parte: informe --db ARQUIVO")
+        raise CliError(tr("medições simuladas vão num banco à parte: informe --db ARQUIVO"))
     if campaign is not None:
         from ispbench.cli.campaigns import run_scheduled
 
@@ -390,7 +409,11 @@ def run(
         with Database.open(db_path) as db:
             target = resolve_scenario(db, scenario, create_default=True)
             if db.migration.backup is not None:
-                console.print(f"Backup do banco antes de atualizá-lo: {db.migration.backup}")
+                console.print(
+                    tr("Backup do banco antes de atualizá-lo: {backup}").format(
+                        backup=db.migration.backup
+                    )
+                )
             links: list[Link | None] = [None]
             if against is None:
                 links = pick(toolkit.links(), target, via)
@@ -426,7 +449,7 @@ def _spot(text: str | None) -> tuple[float, float] | None:
     try:
         x, y = (float(part) for part in text.split(","))
     except ValueError:
-        raise CliError("--spot são dois números em metros, ex.: 3.5,2") from None
+        raise CliError(tr("--spot são dois números em metros, ex.: 3.5,2")) from None
     return x, y
 
 
@@ -442,7 +465,11 @@ def make_toolkit(provider: str, *, simulate: bool, sim_preset: str | None) -> To
     from ispbench.simnet import PRESETS, SimNetwork
 
     if sim_preset is not None and sim_preset not in PRESETS:
-        raise CliError(f"rede simulada desconhecida: {sim_preset} ({', '.join(PRESETS)})")
+        raise CliError(
+            tr("rede simulada desconhecida: {name} ({known})").format(
+                name=sim_preset, known=", ".join(PRESETS)
+            )
+        )
     make_preset = PRESETS.get(sim_preset or "")
     toolkit = SimNetwork(make_preset() if make_preset else None).toolkit()
     if provider == "none":
@@ -494,9 +521,11 @@ def measure(
                 reader_gone = True
 
     elif progress is ProgressMode.TEXT:
-        label = PROFILE_LABELS[spec.profile]
+        label = tr(PROFILE_LABELS[spec.profile])
         view = _LiveView(
-            f"Medindo “{scenario.title}” · perfil {label} (≈ {textfmt.seconds(spec.planned_s)})",
+            tr("Medindo “{title}” · perfil {label} (≈ {time})").format(
+                title=scenario.title, label=label, time=textfmt.seconds(spec.planned_s)
+            ),
             spec.planned_s,
         )
         sink = view.handle
@@ -580,8 +609,9 @@ def measure(
     except KeyboardInterrupt, asyncio.CancelledError:
         if saved and progress is not ProgressMode.JSON:
             console.print(
-                "\nMedição interrompida; o que foi medido ficou guardado "
-                f"(ID {textfmt.short_id(saved[0].run.id)})."
+                tr(
+                    "\nMedição interrompida; o que foi medido ficou guardado (ID {short_id})."
+                ).format(short_id=textfmt.short_id(saved[0].run.id))
             )
         raise typer.Exit(130) from None
     summarize(db, [bundle.run.id for bundle in saved])
