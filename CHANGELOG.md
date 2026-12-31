@@ -4,6 +4,10 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+## [0.9.1] - 2026-12-31
+
+O cabo sai do mapa do Wi-Fi.
+
 ### Corrigido
 
 - **Medições por cabo fora de tudo que é do Wi-Fi.** Uma medição por cabo com o cômodo anotado aparecia no mapa da casa e pintava o quarto onde o cabo está. Agora ela fica fora do mapa, do mapa no relatório e de toda comparação entre cômodos: no Início, na Análise, no relatório e em `ispbench room list`. O cômodo continua anotado nela, no Histórico.
@@ -324,7 +328,8 @@ A base do aplicativo: instala, abre, verifica o computador e importa as mediçõ
 
 - Os dados de medição (`datasets/` e `relatórios/`) saíram de todo o histórico do Git, porque tinham IP público, coordenadas e o nome da máquina.
 
-[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.9.0...HEAD
+[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.5.0...v0.7.0
