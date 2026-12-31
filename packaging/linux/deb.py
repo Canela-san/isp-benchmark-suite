@@ -240,10 +240,11 @@ def metainfo(version: str, date: dt.date) -> str:
             "  <categories><category>Network</category><category>Monitor</category></categories>",
             "  <screenshots>",
             *(
-                f"    <screenshot{' type="default"' if number == 0 else ''}>"
-                f"<caption>{escape(caption)}</caption>"
+                f"    <screenshot{kind}><caption>{escape(caption)}</caption>"
                 f"<image>{REPO_URL}/screens/{name}-light.webp</image></screenshot>"
-                for number, (name, caption) in enumerate(SCREENSHOTS)
+                for kind, (name, caption) in zip(
+                    (' type="default"', *[""] * len(SCREENSHOTS)), SCREENSHOTS, strict=False
+                )
             ),
             "  </screenshots>",
             '  <content_rating type="oars-1.1"/>',
@@ -393,7 +394,7 @@ def build(
 
 def _release_date() -> dt.date:
     """The day of the last commit (the package is reproducible), or today outside Git."""
-    utc = dt.timezone.utc  # noqa: UP017 (runs on the build host's python3, 3.10 on Ubuntu 22.04)
+    utc = dt.timezone.utc
     stamp = int(_commit_time()) or dt.datetime.now(utc).timestamp()
     return dt.datetime.fromtimestamp(stamp, utc).date()
 

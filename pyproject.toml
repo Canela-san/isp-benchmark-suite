@@ -94,6 +94,10 @@ line-length = 100
 target-version = "py315"
 src = ["src", "tests", "packaging"]
 
+[tool.ruff.per-file-target-version]
+# The .deb is put together by the Python of Ubuntu 22.04, the oldest system supported.
+"packaging/linux/*.py" = "py310"
+
 [tool.ruff.lint]
 select = [
     "E", "W", "F",  # pycodestyle, pyflakes
