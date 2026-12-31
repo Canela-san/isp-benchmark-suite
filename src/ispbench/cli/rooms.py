@@ -24,7 +24,7 @@ def room_list(
     as_json: Annotated[bool, typer.Option("--json", help="Saída em JSON.")] = False,
     db_path: DbOption = None,
 ) -> None:
-    """Os cômodos medidos, do download mais rápido ao mais lento."""
+    """Os cômodos medidos sem fio, do download mais rápido ao mais lento."""
     with Database.open(db_path) as db:
         chosen = resolve_scenario(db, scenario)
         found = room_sides(measured(db, scenario_id=chosen.id))
@@ -48,8 +48,8 @@ def room_list(
     if not any(side.room for side in found):
         console.print(
             tr(
-                "Nenhuma medição de “{title}” tem cômodo. Diga ao medir: ispbench run --room "
-                "Quarto. Ou depois: ispbench room set Quarto ID"
+                "Nenhuma medição sem fio de “{title}” tem cômodo. Diga ao medir: ispbench run "
+                "--room Quarto. Ou depois: ispbench room set Quarto ID"
             ).format(title=chosen.title)
         )
         return

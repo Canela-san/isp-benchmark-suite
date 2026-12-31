@@ -18,6 +18,7 @@ from ispbench.domain import (
     Computer,
     Direction,
     FloorPlan,
+    Medium,
     Milestone,
     Outage,
     RunPrivate,
@@ -33,6 +34,7 @@ from ispbench.storage import Database
 
 Keys = Sequence[str | None] | Sequence[tuple[str, ...]]
 
+ROOM = "room"
 LATER_S = 600
 """For how long "the last 7 days" are the same ones."""
 
@@ -68,6 +70,7 @@ class Table:
         self.hours = [t.hour for t in self.times]
         self.stamps = [t.timestamp() for t in self.times]
         self._columns: dict[str, Keys] = {}
+        self._rooms: list[str | None] | None = None
         self._names: dict[str, dict[str, str]] = {}
         self._numbers: dict[str, list[float | None]] = {}
         self._masks: dict[tuple[Filter, int], int] = {}
@@ -93,6 +96,18 @@ class Table:
         if name not in self._columns:
             self._fill(name)
         return self._columns[name]
+
+    def groups(self, name: str) -> Keys:
+        """The same, to gather the runs by it. One by the cable is of no room: it is the same in the
+        whole home, and would lift the room where the cable is. A filter still finds it there."""
+        if name != ROOM:
+            return self.column(name)
+        if self._rooms is None:
+            self._rooms = [
+                None if item.run.iface_kind is Medium.ETHERNET else item.run.room
+                for item in self.items
+            ]
+        return self._rooms
 
     def names(self, name: str) -> dict[str, str]:
         """Every value of a field and how people read it, in the order to show them."""
@@ -134,8 +149,8 @@ class Table:
         return tally(self, name, self.mask(others))
 
 
-def tally(table: Table, name: str, mask: bytes) -> Counter[str]:
-    column = compress(table.column(name), mask)
+def tally(table: Table, name: str, mask: bytes, *, groups: bool = False) -> Counter[str]:
+    column = compress(table.groups(name) if groups else table.column(name), mask)
     if fields.named(name).several:
         return Counter(key for keys in column for key in keys or ())
     return Counter(key for key in column if key is not None)  # type: ignore[misc]

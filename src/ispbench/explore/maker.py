@@ -201,7 +201,7 @@ class Maker:
             return self._homes(view, sides)
         make = self._make[view.chart]
         if view.each and view.chart in REPEATED:
-            column = self.table.column(view.each)
+            column = self.table.groups(view.each)
             several = fields.named(view.each).several
             parts = []
             for key, name in self.table.names(view.each).items():
@@ -571,7 +571,7 @@ class Maker:
         by = fields.named(view.by or "room")
         unit, factor = self._unit(view, view.metric)
         alone = by.key == self.board.split and not self.board.sides
-        column, names = self.table.column(by.key), self.table.names(by.key)
+        column, names = self.table.groups(by.key), self.table.names(by.key)
         bars: list[tuple[str, data.Bars.Bar]] = []
         for side in sides:
             groups: dict[str, list[tuple[int, float]]] = defaultdict(list)
@@ -860,9 +860,14 @@ class Maker:
         if view.chart is Chart.WITHIN:
             return tr("Nenhuma destas medições guardou a velocidade segundo a segundo.")
         rows = [i for side in sides for i in side.rows]
+        wifi = any(self.table.items[i].run.iface_kind is Medium.WIFI for i in rows)
+        if view.chart is Chart.HOME and not wifi:
+            return tr("O mapa da casa é só do Wi-Fi, e nenhuma destas medições foi feita por ele.")
         if view.chart is Chart.BARS and fields.known(view.by):
-            column = self.table.column(view.by)
+            column = self.table.groups(view.by)
             if not any(column[i] for i in rows):
+                if any(self.table.column(view.by)[i] for i in rows):
+                    return tr("O cabo é igual na casa toda: o cômodo só conta para o Wi-Fi.")
                 name = lowered(fields.named(view.by).title)
                 return tr("Nenhuma destas medições diz: {field}.").format(field=name)
         name = metrics.named(view.metric).title

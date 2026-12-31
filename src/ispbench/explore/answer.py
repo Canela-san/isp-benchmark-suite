@@ -293,7 +293,8 @@ def _notices(answer: Answer, before: Sequence[Sequence[int]]) -> list[Notice]:
             )
         )
     elif answer.board.split != "room" and "|" not in "".join(s.key for s in sides):
-        rooms = [{answer.table.items[i].run.room for i in s.rows} - {None} for s in sides]
+        where = answer.table.groups("room")
+        rooms = [{where[i] for i in s.rows} - {None} for s in sides]
         if all(rooms) and any(r != rooms[0] for r in rooms):
             found.append(
                 Notice(
@@ -309,7 +310,7 @@ def _notices(answer: Answer, before: Sequence[Sequence[int]]) -> list[Notice]:
 def _other_rooms(answer: Answer) -> list[Notice]:
     """One ISP by the Wi-Fi of the kitchen and the other by the one of the living room: what is
     compared is the walls."""
-    column = answer.table.column("room")
+    column = answer.table.groups("room")
     rooms = [{str(column[i]) for i in side.rows if column[i]} for side in answer.sides]
     known = [r for r in rooms if r]
     if len(known) < 2 or all(r == known[0] for r in known):

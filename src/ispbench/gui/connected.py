@@ -11,6 +11,8 @@ from PySide6.QtCore import QObject, Signal
 from ispbench.detect import Provider
 from ispbench.netinfo import NetContext
 
+LOOK_MS = 15_000
+"""A cable plugged in now is noticed now: how often the screens that depend on it look again."""
 Reader = Callable[[], list[NetContext]]
 Asker = Callable[[NetContext | None, bool], Provider]
 
@@ -85,4 +87,4 @@ class Connected(QObject):
             self.provider_found.emit(found)
 
 
-__all__ = ["Connected"]
+__all__ = ["LOOK_MS", "Connected"]

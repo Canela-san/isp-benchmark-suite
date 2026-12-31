@@ -94,6 +94,14 @@ def measure_at(
     ]
 
 
+def by_cable(bundle: RunBundle) -> RunBundle:
+    """The same run, as if the computer had been on the cable."""
+    run = replace(bundle.run, iface_kind=Medium.ETHERNET, link_mbps=1000.0, wifi_standard=None,
+                  wifi_freq_mhz=None, wifi_channel=None, wifi_width_mhz=None, wifi_rssi_dbm=None,
+                  wifi_tx_mbps=None, wifi_rx_mbps=None, context={})  # fmt: skip
+    return replace(bundle, run=run)
+
+
 SWEEP: list[tuple[Point | None, str | None]] = [
     ((1.2, 2.2), "Sala"),
     ((4.4, 1.2), "Sala"),

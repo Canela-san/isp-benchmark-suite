@@ -175,7 +175,9 @@ Testar o Wi-Fi pela internet tem um teto: o plano. Com um plano de 500 Mbps, um 
 
 ## Mapa da casa
 
-O mapa mostra onde o Wi-Fi é bom e onde não é. Você desenha a planta, leva o computador a um lugar, clica nele e mede. O mapa vale para o Wi-Fi: pelo cabo, ele sairia igual em toda parte.
+O mapa mostra onde o Wi-Fi é bom e onde não é. Você desenha a planta, leva o computador a um lugar, clica nele e mede. O mapa vale só para o Wi-Fi.
+
+**O cabo não entra em nada disso.** Ele dá o mesmo resultado na casa toda, e uma medição por cabo feita no quarto não diz nada do Wi-Fi do quarto. Ela pode ter o cômodo anotado, mas fica fora do mapa, da simulação e de toda comparação entre cômodos: no Início, na Análise, no relatório e no terminal. Com o cabo e o Wi-Fi ligados ao mesmo tempo, o mapa mede pelo Wi-Fi. Só com o cabo, o app pede para conectar ao Wi-Fi antes.
 
 - **Cada ponto é uma varredura** de cerca de 20 segundos, com o computador parado. O sinal é lido duas vezes por segundo e o mapa usa a mediana, porque uma leitura só varia vários dBm.
 - **O que o mapa mostra:** sinal, download, upload, latência até o roteador, estabilidade, microcortes ou a velocidade contra outro computador da casa. O sinal tem escala fixa, de −85 a −45 dBm, para mapas de dias diferentes terem as mesmas cores. As velocidades começam do zero e vão até a maior medida.

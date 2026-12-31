@@ -384,12 +384,9 @@ class AnalysisPage(QWidget):
         self._elsewhere(make)
 
     def choose_rooms(self, scenario_id: str, first: str, second: str) -> None:
-        medium = self.ctx.config.medium(scenario_id)
-
         def make(table: Table) -> Board:
-            board = ready("home", table, scenario_id).with_(picked=(first, second),
-                                                            reference=first)  # fmt: skip
-            return board if medium != "ethernet" else board.only(medium)
+            return ready("home", table, scenario_id).with_(picked=(first, second),
+                                                           reference=first)  # fmt: skip
 
         self._elsewhere(make)
 
@@ -1150,18 +1147,25 @@ class AnalysisPage(QWidget):
             )  # fmt: skip
         if found.shown:
             return None
+        cable = found.media.get("ethernet", 0)
+        if board.split == "room" and cable and cable == found.media.get(""):
+            return empty_state(
+                "wifi", tr("Nenhuma medição por Wi-Fi"),
+                tr("Você tem {n} por cabo, que é igual na casa toda. Desligue o cabo, ande com o "
+                   "computador e meça em cada cômodo.").format(n=textfmt.runs(cable)), t,
+            )  # fmt: skip
         if board.medium and found.media.get(""):
-            cable = board.medium == "ethernet"
-            other = found.media.get("wifi" if cable else "ethernet", 0)
+            by_cable = board.medium == "ethernet"
+            other = found.media.get("wifi" if by_cable else "ethernet", 0)
             text = (
                 tr("Você tem {n} por Wi-Fi e nenhuma por cabo. Ligue o cabo: as próximas da "
                    "campanha já contam.")
-                if cable
+                if by_cable
                 else tr("Você tem {n} por cabo e nenhuma por Wi-Fi.")
             )  # fmt: skip
             return empty_state(
-                "ethernet-port" if cable else "wifi",
-                tr("Nenhuma medição por cabo") if cable else tr("Nenhuma medição por Wi-Fi"),
+                "ethernet-port" if by_cable else "wifi",
+                tr("Nenhuma medição por cabo") if by_cable else tr("Nenhuma medição por Wi-Fi"),
                 text.format(n=textfmt.runs(other)), t,
                 button(tr("Mostrar tudo"), on_click=lambda: self._look_only_at("")),
             )  # fmt: skip

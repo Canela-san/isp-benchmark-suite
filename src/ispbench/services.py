@@ -76,6 +76,7 @@ class Connection:
     key: str
     name: str
     items: tuple[Measured, ...]
+    medium: Medium | None = None
 
 
 def _distinct(kinds: Iterable[ConnectionKind]) -> list[ConnectionKind]:
@@ -119,6 +120,7 @@ def connections(items: Sequence[Measured]) -> list[Connection]:
             kind.key if kind else "",
             kind.name if kind else tr("Conexão não registrada"),
             tuple(reversed(found)),
+            kind.medium if kind else None,
         )
         for kind, found in ordered
     ]
@@ -299,9 +301,12 @@ class RoomSide:
 
 def room_sides(items: Sequence[Measured]) -> list[RoomSide]:
     """The runs (newest first) of each room through each connection, the fastest download first:
-    the order answers "where is the internet good?". The ones without a room come last."""
+    the order answers "where is the internet good?". The ones without a room come last. The cable
+    is out: it is the same in the whole home, and would lift the room where it is plugged in."""
     found = []
     for connection in connections(items):
+        if connection.medium is Medium.ETHERNET:
+            continue
         by_room: dict[str | None, list[Measured]] = defaultdict(list)
         for item in connection.items:
             by_room[item.run.room].append(item)

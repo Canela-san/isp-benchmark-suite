@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 from pytestqt.qtbot import QtBot
 
 from ispbench.domain import Medium, Scenario
@@ -19,9 +19,10 @@ from ispbench.gui.pages.home import WHOLE_HOME
 from ispbench.gui.pages.scenario_editor import ScenarioEditor, duplicate
 from ispbench.gui.rooms import RoomCombo, RoomDialog
 from ispbench.gui.widgets import ChoiceTile
+from ispbench.services import connections, measured
 from tests.factories import make_scenario
 from tests.gui.conftest import settle
-from tests.homes import measure_at
+from tests.homes import by_cable, measure_at
 
 pytestmark = pytest.mark.gui
 
@@ -83,6 +84,20 @@ def test_each_room_on_the_home_screen(home: Scenario, window: MainWindow) -> Non
     assert tiles()["Quarto"] and not tiles()["Casa toda"]
 
 
+def test_the_cable_has_no_rooms_on_the_home_screen(
+    window: MainWindow, ctx: AppContext, home: Scenario
+) -> None:
+    for bundle in measure_at(home, [(None, "Quarto"), (None, "Sala")], hours=0.5):
+        ctx.db.runs.add(by_cable(bundle))
+    page = window.home
+    page.refresh()
+    words = {w.text() for w in page.widget().findChildren(QLabel)}
+    assert "Por conexão" in words and "Por cômodo" not in words
+    wifi = next(c.key for c in connections(measured(ctx.db)) if c.key.startswith("wifi"))
+    page._choose(home.id, wifi)
+    assert "Por cômodo" in {w.text() for w in page.widget().findChildren(QLabel)}
+
+
 def test_the_room_of_several_at_once(
     home: Scenario, window: MainWindow, ctx: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -123,6 +138,22 @@ def test_two_rooms_side_by_side(home: Scenario, window: MainWindow) -> None:
     assert found is not None and [s.name for s in found.sides] == ["Sala", "Quarto"]
     wanted = found.board.filter("scenario")
     assert wanted is not None and wanted.values == (home.id,)
+
+
+def test_only_the_cable_has_no_rooms_to_compare(window: MainWindow, ctx: AppContext) -> None:
+    scenario = make_scenario(title="Claro · Casa", medium=Medium.ANY)
+    ctx.db.scenarios.add(scenario)
+    for bundle in measure_at(scenario, [(None, "Quarto"), (None, "Sala")]):
+        ctx.db.runs.add(by_cable(bundle))
+    window.show_screen("compare")
+    page = settle(window)
+    for board in ("home", "free"):
+        page.open_ready(board)
+        settle(window)
+        page.change(split="room")
+        settle(window)
+        said = " ".join(w.text() for w in page.findChildren(QLabel) if w.isVisible())
+        assert "2 medições por cabo, que é igual na casa toda" in said, board
 
 
 def test_a_campaign_stays_in_a_room(

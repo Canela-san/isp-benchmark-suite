@@ -265,6 +265,7 @@ class MapPanel(QScrollArea):
 
         self.metric_combo = Combo()
         self.metric_combo.setAccessibleName(tr("O que o mapa mostra"))
+        self.connection_name = label(tr("De qual conexão"), "small")
         self.connection_combo = Combo()
         self.connection_combo.setAccessibleName(tr("De qual conexão"))
         self.period_combo = Combo()
@@ -279,7 +280,7 @@ class MapPanel(QScrollArea):
         self.choices = QWidget()
         inside = column(
             label(tr("O que o mapa mostra"), "small"), self.metric_combo, self.legend,
-            label(tr("De qual conexão"), "small"), self.connection_combo, self.period_combo,
+            self.connection_name, self.connection_combo, self.period_combo,
             spacing=6,
         )  # fmt: skip
         inside.insertSpacing(3, 6)

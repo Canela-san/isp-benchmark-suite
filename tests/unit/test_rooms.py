@@ -30,7 +30,7 @@ from ispbench.services import (
 from ispbench.simnet import SimConfig, SimNetwork
 from ispbench.storage import Database
 from tests.factories import NOW, make_run, make_scenario
-from tests.homes import measure_at
+from tests.homes import by_cable, measure_at
 
 SWEEP = PROFILES[Profile.SWEEP].scaled(0.02)
 
@@ -112,6 +112,26 @@ def test_each_room_with_its_numbers(home: Scenario) -> None:
         assert {where.of(r, Trait.ROOM) for r in runs} == {
             ("Quarto", "Quarto"), ("Sala", "Sala"), None,
         }  # fmt: skip
+
+
+def test_the_cable_is_of_no_room(home: Scenario, tmp_path: Path) -> None:
+    """The fastest room of a home is not the one where the cable happens to be."""
+    from ispbench.reports.html import build
+
+    cable, wifi = measure_at(home, [(None, "Quarto"), (None, "Sala")])
+    path = tmp_path / "a.db"
+    with Database.open(path) as db:
+        db.scenarios.add(home)
+        db.runs.add(by_cable(cable))
+        assert room_sides(measured(db, scenario_id=home.id)) == []
+        assert "Cômodo por cômodo" not in build(db, [home])
+    said = CliRunner().invoke(app, ["room", "list", "--db", str(path)])
+    assert said.exit_code == 0 and "sem fio" in said.output
+    with Database.open(path) as db:
+        db.runs.add(wifi)
+        assert [s.room for s in room_sides(measured(db, scenario_id=home.id))] == ["Sala"]
+        page = build(db, [home])
+        assert "<td>Sala</td>" in page and "<td>Quarto</td>" not in page
 
 
 def test_saying_the_room_afterwards(home: Scenario) -> None:

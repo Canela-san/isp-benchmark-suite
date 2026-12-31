@@ -8,7 +8,7 @@ from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QMimeData, QPoint, QPointF, QStandardPaths, Qt, Signal
+from PySide6.QtCore import QMimeData, QPoint, QPointF, QStandardPaths, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QAction,
     QDragEnterEvent,
@@ -16,6 +16,7 @@ from PySide6.QtGui import (
     QGuiApplication,
     QImage,
     QPainterPath,
+    QShowEvent,
 )
 from PySide6.QtWidgets import (
     QBoxLayout,
@@ -35,6 +36,7 @@ from ispbench.domain.clock import parse_utc, utc_now
 from ispbench.domain.floorplan import MAX_NAME, Point
 from ispbench.environment import signal_word
 from ispbench.gui import desktop, dialogs, library
+from ispbench.gui.connected import LOOK_MS
 from ispbench.gui.context import AppContext
 from ispbench.gui.measure import run_arguments
 from ispbench.gui.plan import colors, names, output, picture
@@ -64,6 +66,7 @@ from ispbench.i18n import tr, trn
 from ispbench.services import (
     Connection,
     Measured,
+    by_medium,
     connections,
     known_rooms,
     measured,
@@ -73,6 +76,8 @@ from ispbench.simulation import band_name, moves_of
 
 SIDE_BY_SIDE = 1000
 MOST_IN_MENU = 6
+OFF_WIFI_MS = 3_000
+"""How often to look again while there is no Wi-Fi to measure: the person is connecting to it."""
 
 
 class MapPage(QWidget):
@@ -126,8 +131,13 @@ class MapPage(QWidget):
         """Runs of before the router went to another place, that are not in the colors."""
         self.desk = SimDesk(self)
         self.desk.changed.connect(self._tried)
+        self._by_cable = 0
+        """Runs of the rooms that are not on the map, for having been made by the cable."""
         ctx.connected.changed.connect(self._say)
         self._build()
+        self._look_again = QTimer(self, interval=LOOK_MS)
+        self._look_again.timeout.connect(self._look_at_connections)
+        self._look_again.start()
 
     @property
     def running(self) -> bool:
@@ -867,8 +877,10 @@ class MapPage(QWidget):
             return
         plan = draft.plan
         days = None if self.against == "time" else self.side.period_combo.currentData()
-        items = measured(ctx.db, scenario_id=scenario.id, days=days)
-        groups = connections([m for m in items if m.run.room is not None or m.run.spot is not None])
+        items = [m for m in measured(ctx.db, scenario_id=scenario.id, days=days)
+                 if m.run.room is not None or m.run.spot is not None]  # fmt: skip
+        self._by_cable = len(by_medium(items, Medium.ETHERNET))
+        groups = connections(by_medium(items, Medium.WIFI))
         mine = self._of_connection(groups)
         before = self._split(groups, mine)
         if before is not None and self.against == "time":
@@ -979,20 +991,18 @@ class MapPage(QWidget):
         self.canvas.update()
 
     def _of_connection(self, groups: Sequence[Connection]) -> list[Measured]:
-        """The runs of one connection: the cable in the living room says nothing about the Wi-Fi
-        in the bedroom."""
+        """The runs of one kind of Wi-Fi: 2.4 GHz and 5 GHz do not reach the same places."""
         keys = [c.key for c in groups]
         if self._connection not in keys:
-            # The map is about the Wi-Fi: the cable is the same in the whole home.
-            wireless = [c for c in groups if c.items[0].run.iface_kind is Medium.WIFI]
-            newest = max(wireless or groups, key=lambda c: c.items[0].run.started_at, default=None)
+            newest = max(groups, key=lambda c: c.items[0].run.started_at, default=None)
             self._connection = newest.key if newest is not None else None
         combo = self.side.connection_combo
         combo.clear()
         for group in groups:
             combo.addItem(group.name, group.key)
         combo.setCurrentIndex(max(0, combo.findData(self._connection)))
-        combo.setVisible(len(groups) > 0)
+        for part in (self.side.connection_name, combo):
+            part.setVisible(len(groups) > 0)
         combo.setEnabled(len(groups) > 1)
         chosen = next((c for c in groups if c.key == self._connection), None)
         return list(chosen.items) if chosen is not None else []
@@ -1068,8 +1078,14 @@ class MapPage(QWidget):
         return read_painted(painted, self._node_names, self._sides)
 
     def _nothing_yet(self) -> str:
-        words = [tr("Nada medido ainda com estas escolhas. Clique na planta, no lugar em que o "
-                    "computador está, e meça.")]  # fmt: skip
+        words = [tr("Nada medido por Wi-Fi ainda com estas escolhas. Clique na planta, no lugar em "
+                    "que o computador está, e meça.")]  # fmt: skip
+        if self._by_cable:
+            words.append(trn(
+                "{n} medição por cabo ficou de fora: o cabo é igual na casa toda.",
+                "{n} medições por cabo ficaram de fora: o cabo é igual na casa toda.",
+                self._by_cable,
+            ).format(n=self._by_cable))  # fmt: skip
         return " ".join([*words, *self._out_of_plan()])
 
     def _out_of_plan(self) -> list[str]:
@@ -1198,8 +1214,11 @@ class MapPage(QWidget):
         if self.mode != "map" or self.draft is None or self.closed:
             return
         busy, here, place = self.running, self.canvas.here, self._here()
-        elsewhere = not busy and self.ctx.measuring()
-        now = Standing(busy=busy, can=here is not None and not elsewhere,
+        elsewhere, off = not busy and self.ctx.measuring(), self._off_wifi()
+        wait = OFF_WIFI_MS if off else LOOK_MS
+        if self._look_again.interval() != wait:
+            self._look_again.setInterval(wait)
+        now = Standing(busy=busy, can=here is not None and not elsewhere and not off,
                        measured=place is not None, again=place is not None)  # fmt: skip
         room = self._room_here() or tr("Ponto sem cômodo")
         if self.walk:
@@ -1213,9 +1232,16 @@ class MapPage(QWidget):
             now.text = tr("Clique nesse lugar da planta. Medir leva cerca de 20 segundos.")
         else:
             now.name = room
-            now.text = self._numbers(place) if place is not None else self._about_to_measure()
+            now.text = self._numbers(place) if place is not None else tr(
+                "Deixe o computador parado neste lugar por cerca de 20 segundos. As setas do "
+                "teclado acertam o ponto, e Shift anda de 5 em 5 cm."
+            )  # fmt: skip
             if self.walk and place is None:
                 now.text = tr("Leve o computador até o ponto marcado, deixe parado e meça.")
+        if off and not busy:
+            why = tr("O computador não está no Wi-Fi, e este mapa é só dele. Conecte ao Wi-Fi para "
+                     "medir.")  # fmt: skip
+            now.text = why if place is None else f"{now.text}. {why}"
         if elsewhere:
             now.text = tr("Outra medição está em andamento. Espere ela terminar.")
         if not busy:
@@ -1237,23 +1263,23 @@ class MapPage(QWidget):
         count = trn("{n} medição", "{n} medições", len(place.items)).format(n=len(place.items))
         return " · ".join([*parts, count])
 
-    def _about_to_measure(self) -> str:
+    def _off_wifi(self) -> bool:
+        """The computer is on, and by something else. When the system does not say by what, the
+        run itself finds out."""
         now = self.ctx.connected.now
-        if now is not None and not any(c.iface_kind is Medium.WIFI for c in now):
-            return tr("O computador não está no Wi-Fi. No cabo, o mapa sai igual em toda parte.")
-        return tr("Deixe o computador parado neste lugar por cerca de 20 segundos. As setas do "
-                  "teclado acertam o ponto, e Shift anda de 5 em 5 cm.")  # fmt: skip
+        return bool(now) and not any(c.iface_kind is Medium.WIFI for c in now or ())
 
-    def _via(self) -> str:
-        """With the cable plugged in too, the map is still of the Wi-Fi."""
-        now = self.ctx.connected.now or []
-        wifi = any(c.iface_kind is Medium.WIFI for c in now)
-        one = self.scenario is not None and self.scenario.only_one_medium
-        return "wifi" if wifi and len(now) > 1 and not one else "auto"
+    def _look_at_connections(self) -> None:
+        if self.isVisible() and self.mode == "map" and not self.running:
+            self.ctx.connected.look()
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 - Qt
+        super().showEvent(event)
+        self._look_at_connections()
 
     def measure(self) -> None:
         ctx, scenario, here, draft = self.ctx, self.scenario, self.canvas.here, self.draft
-        if scenario is None or here is None or draft is None or ctx.measuring():
+        if scenario is None or here is None or draft is None or ctx.measuring() or self._off_wifi():
             return
         room = self._room_here()
         self._note = ""
@@ -1261,7 +1287,7 @@ class MapPage(QWidget):
             scenario_id=scenario.id,
             profile=Profile.SWEEP,
             db_path=ctx.db_path,
-            via=self._via(),
+            via="wifi",  # with the cable plugged in too, the map is still of the Wi-Fi
             room=room,
             spot=here,
             floor=draft.floor.id,
@@ -1569,6 +1595,7 @@ class MapPage(QWidget):
     def shut_down(self) -> None:
         """The window goes away. What was measured until now is kept."""
         self.closed = True
+        self._look_again.stop()
         self.measuring.close()
         self.colorist.close()
 

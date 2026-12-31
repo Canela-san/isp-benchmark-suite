@@ -1,7 +1,7 @@
 """What the map of a home shows: the places measured, the number of each one, the scale of the
 colors, and what comes out of them: where there is enough for a call, how much of the home is known
-and where measuring once more would help (docs/metodologia.md, "Mapa da casa"). No Qt: the screen
-only draws it."""
+and where measuring once more would help (docs/metodologia.md, "Mapa da casa"). All of it is about
+the Wi-Fi: a run by the cable is nowhere here. No Qt: the screen only draws it."""
 
 from __future__ import annotations
 
@@ -155,7 +155,8 @@ class Place:
 
 def places(plan: FloorPlan, items: Sequence[Measured]) -> tuple[list[Place], dict[str, int]]:
     """Where on the plan each run (newest first) was made, and how many are of rooms the plan does
-    not have. A room with a spot measured does not need the ones that only say its name."""
+    not have. A room with a spot measured does not need the ones that only say its name. Only the
+    ones by Wi-Fi: the cable is the same in the whole home, wherever the computer was."""
     floors = {f.id for f in plan.floors}
     first = plan.floors[0].id
     groups: list[tuple[str, Point, list[Measured]]] = []
@@ -164,6 +165,8 @@ def places(plan: FloorPlan, items: Sequence[Measured]) -> tuple[list[Place], dic
     by_room: dict[str, list[Measured]] = defaultdict(list)
     for item in items:
         run = item.run
+        if run.iface_kind is not Medium.WIFI:
+            continue
         if run.status in (RunStatus.CANCELLED, RunStatus.FAILED):
             continue
         floor = run.floor or first
@@ -434,9 +437,7 @@ def read(
     alike = len(here) > 1 and abs(ordered[0][1] - ordered[-1][1]) < apart
     worst = ordered[0][0] if len(here) > 1 and not alike else None
     floor = grounds.plan.floor(grounds.floor)
-    # A wall is in the way of the Wi-Fi, not of a cable.
-    cabled = worst is not None and worst.items[0].run.iface_kind is Medium.ETHERNET
-    router = None if worst is None or cabled else nearest_router(floor, worst.at)
+    router = None if worst is None else nearest_router(floor, worst.at)
     return Reading(
         covered(grounds, painted),
         shares(grounds, painted) if zones and painted is not None else None,

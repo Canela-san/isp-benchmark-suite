@@ -40,7 +40,7 @@ class Cause:
 
 
 def _mix(side: Chosen, key: str) -> Counter[str]:
-    column = side.table.column(key)
+    column = side.table.groups(key)
     return Counter(str(k) for i in side.rows if (k := column[i]) is not None)
 
 

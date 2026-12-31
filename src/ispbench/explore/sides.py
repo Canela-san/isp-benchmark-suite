@@ -27,7 +27,7 @@ from ispbench.explore.board import (
     Board,
 )
 from ispbench.explore.even import hour_effect
-from ispbench.explore.table import Table, tally
+from ispbench.explore.table import ROOM, Table, tally
 from ispbench.i18n import tr
 
 COLORS = ("#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00")
@@ -155,8 +155,11 @@ def choose(table: Table, board: Board) -> tuple[list[Chosen], list[Choice]]:
     everything = [i for i in range(table.size) if mask[i]]
     if not board.split:
         return [Chosen("all", tr("Todas"), COLORS[0], 0, table, everything)], []
-    counts = tally(table, board.split, mask)
-    names = table.names(board.split)
+    counts = tally(table, board.split, mask, groups=True)
+    column, names = table.groups(board.split), table.names(board.split)
+    if board.split == ROOM:
+        there = set(column)
+        names = {k: n for k, n in names.items() if k in there}
     picked = [k for k in board.picked if k in names]
     if not picked:
         most = sorted(counts, key=lambda k: (-counts[k], k))[:MOST_SIDES]
@@ -166,7 +169,6 @@ def choose(table: Table, board: Board) -> tuple[list[Chosen], list[Choice]]:
         picked.insert(0, board.reference)
     choices = [Choice(k, n, counts.get(k, 0), k in picked) for k, n in names.items()]
     colors = {**_colors(table, board, picked), **board.colors}
-    column = table.column(board.split)
     several = fields.named(board.split).several
     rows: dict[str, list[int]] = {k: [] for k in picked}
     for i in everything:

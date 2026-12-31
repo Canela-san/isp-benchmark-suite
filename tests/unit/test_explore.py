@@ -343,6 +343,47 @@ def test_sides_made_by_hand_and_a_chosen_reference(home: Table) -> None:
     assert by_room.sides[0].name == "Aqui"
 
 
+def test_the_cable_is_of_no_room() -> None:
+    """Gathered by room, a run by the cable would lift the room where the cable is."""
+    cable, wifi = {"iface_kind": Medium.ETHERNET}, {"iface_kind": Medium.WIFI}
+    items = [
+        item("a", START + timedelta(days=day, hours=hour), run={**link, "room": room},
+             download_mbps=speed)
+        for day in range(4)
+        for hour, (link, room, speed) in enumerate((
+            (cable, "Quarto", 900.0), (wifi, "Quarto", 100.0), (wifi, "Sala", 300.0),
+            (cable, "Garagem", 900.0),
+        ))
+    ]  # fmt: skip
+    table = table_of(items)
+    by_room = View(Chart.BARS, "download_mbps", by="room")
+    apart = answer(table, Board(split="room", views=(by_room,)))
+    assert {s.key: {table.items[i].run.iface_kind for i in s.rows} for s in apart.sides} == {
+        "Quarto": {Medium.WIFI}, "Sala": {Medium.WIFI}
+    }  # fmt: skip
+    assert {c.key for c in apart.choices} == {"Quarto", "Sala"}
+    whole = answer(table, Board(split="", views=(by_room,)))
+    (part,) = whole.charts[0].parts
+    assert isinstance(part.data, data.Bars)
+    assert {b.key: b.value for b in part.data.bars} == {"Quarto": 100.0, "Sala": 300.0}
+    # What was written about a run stays there to be looked for.
+    assert len(table.rows((Filter("room", ("Quarto",)),))) == 8
+    only = answer(table, Board(split="", views=(by_room,)).only("ethernet"))
+    assert "cabo" in only.charts[0].empty
+
+
+def test_two_isps_by_the_cable_do_not_depend_on_the_room() -> None:
+    items = [
+        item(name, START + timedelta(days=day), run={"iface_kind": Medium.ETHERNET, "room": room},
+             download_mbps=speed)
+        for day in range(4)
+        for name, room, speed in (("a", "Quarto", 500.0), ("b", "Sala", 510.0))
+    ]  # fmt: skip
+    found = answer(table_of(items), Board(split="scenario"))
+    assert not any("cômodo" in n.text for n in found.notices)
+    assert "Cômodo" not in {c.name for c in explain(*found.sides, "scenario")}
+
+
 def test_names_say_only_what_tells_the_sides_apart(home: Table) -> None:
     names = [s.name for s in answer(home, Board()).sides]
     assert "Operadora A · Cabo" in names and not any("Casa" in n for n in names)

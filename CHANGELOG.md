@@ -4,6 +4,12 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Medições por cabo fora de tudo que é do Wi-Fi.** Uma medição por cabo com o cômodo anotado aparecia no mapa da casa e pintava o quarto onde o cabo está. Agora ela fica fora do mapa, do mapa no relatório e de toda comparação entre cômodos: no Início, na Análise, no relatório e em `ispbench room list`. O cômodo continua anotado nela, no Histórico.
+- **O mapa só mede pelo Wi-Fi.** Com o cabo ligado junto, a medição vai pelo Wi-Fi. Só com o cabo, o app pede para conectar ao Wi-Fi, e libera o botão sozinho quando você conecta.
+- A Análise não avisa mais que duas operadoras medidas por cabo estavam em cômodos diferentes: para o cabo, isso não muda nada.
+
 ## [0.9.0] - 2026-12-31
 
 Escolher a operadora com números, simular o Wi-Fi da casa e saber por que o jogo travou. E tudo fluido, mesmo com milhares de medições.

@@ -38,7 +38,7 @@ from ispbench.gui.theme import LIGHT
 from ispbench.homemap import USES
 from tests.factories import make_scenario
 from tests.gui.hand import CTRL, SHIFT, Hand
-from tests.homes import SWEEP, draw_home, measure_at
+from tests.homes import SWEEP, by_cable, draw_home, measure_at
 from tests.plans import make_plan
 
 pytestmark = pytest.mark.gui
@@ -576,16 +576,54 @@ def test_the_keyboard_walks_and_measures(
     assert asked == [(first[0], first[1] + 0.25)]
 
 
-def test_the_cable_does_not_make_a_map(window: MainWindow, ctx: AppContext, home: Scenario) -> None:
+def test_the_map_is_only_measured_by_wifi(
+    qtbot: QtBot, window: MainWindow, ctx: AppContext, home: Scenario,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
     from ispbench.netinfo import NetContext
 
-    page = shown(window)
-    ctx.connected.now = [NetContext(os="x", interface="eth0", iface_kind=Medium.ETHERNET)]
-    Hand(page.canvas).click((2, 2))
-    assert "não está no Wi-Fi" in page.side.place_text.text()
+    cable = NetContext(os="x", interface="eth0", iface_kind=Medium.ETHERNET)
     wifi = NetContext(os="x", interface="wlan0", iface_kind=Medium.WIFI)
-    ctx.connected.now = [*ctx.connected.now, wifi]
-    assert page._via() == "wifi"  # with both on, the one that walks around
+
+    def plugged(*now: NetContext) -> None:
+        ctx.connected._reader = lambda: list(now)
+        with qtbot.waitSignal(ctx.connected.looked):
+            page._look_at_connections()
+
+    page = shown(window)
+    asked: list[list[str]] = []
+    monkeypatch.setattr(page.measuring, "start", asked.append)
+    qtbot.waitUntil(lambda: not ctx.connected._busy)
+    plugged(cable)
+    assert "não está no Wi-Fi" in page.side.place_text.text()  # before walking to the place
+    Hand(page.canvas).click((2, 2))
+    assert "não está no Wi-Fi" in page.side.place_text.text() and not page.side.go.isEnabled()
+    page.measure()
+    assert not asked
+    plugged(cable, wifi)  # with both on, by the one that walks around
+    assert page.side.go.isEnabled() and "não está" not in page.side.place_text.text()
+    page.measure()
+    assert asked[0][asked[0].index("--via") + 1] == "wifi"
+
+
+def test_what_was_measured_by_the_cable_is_not_on_the_map(
+    window: MainWindow, ctx: AppContext, home: Scenario
+) -> None:
+    """The cable is plugged in the bedroom, and that says nothing of the Wi-Fi of the bedroom."""
+    first, second, other = measure_at(home, [(None, "Quarto"), ((8.4, 2.9), "Quarto"), SWEEP[0]])
+    for bundle in (first, second):
+        ctx.db.runs.add(by_cable(bundle))
+    page = shown(window)
+    assert not page.canvas.map.pins and page.canvas.map.picture is None
+    assert page.side.connection_combo.count() == 0
+    assert "2 medições por cabo ficaram de fora" in words(page)
+    ctx.db.runs.add(other)
+    page._load_map()
+    settle(page)
+    assert len(page.canvas.map.pins) == 1 and page.side.connection_combo.count() == 1
+    page.show_mode("sim")
+    settle(page)
+    assert [i.run.id for p in page.desk.found for i in p.items] == [other.run.id]
 
 
 # --- what the person prefers ----------------------------------------------------------------------

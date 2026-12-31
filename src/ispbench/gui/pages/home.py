@@ -32,6 +32,7 @@ from ispbench.domain import Medium, Profile, Scenario
 from ispbench.environment import signal_word
 from ispbench.gui import charts, dialogs, icons, library, news
 from ispbench.gui.cable_card import cable_notice
+from ispbench.gui.connected import LOOK_MS
 from ispbench.gui.context import AppContext
 from ispbench.gui.dns_help import notice_card
 from ispbench.gui.home_chart import HomeChart
@@ -81,8 +82,6 @@ from ispbench.watch.state import Status
 VERDICT_DAYS = 30
 CABLE_DAYS = 7
 """For how long a drop of the cable that is over is still news."""
-LOOK_MS = 15_000
-"""How often the connections are looked at while the screen is open."""
 HERO_SIDE_BY_SIDE = 860
 """Room for the last result beside the buttons."""
 PARTS = (

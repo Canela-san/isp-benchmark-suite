@@ -26,7 +26,7 @@ from ispbench.domain.floorplan import Point
 from ispbench.homemap import METRICS, Grounds, Place
 from ispbench.measured import Measured, Seen
 from tests.factories import NOW, make_scenario
-from tests.homes import ROOMS, draw_home, measure_at
+from tests.homes import ROOMS, by_cable, draw_home, measure_at
 
 SIGNAL, DOWNLOAD, _, PING = METRICS[:4]
 
@@ -59,6 +59,16 @@ def test_a_failed_run_and_another_plan_are_not_on_it(swept: list[RunBundle]) -> 
     found, _ = homemap.places(draw_home(), newest_first([failed, elsewhere]))
     # A spot of another drawing means nothing here, but the room still does.
     assert [(p.room, p.exact) for p in found] == [("Escritório", False)]
+
+
+def test_the_cable_is_nowhere_on_the_map(swept: list[RunBundle]) -> None:
+    """The wall it is plugged in says nothing of the Wi-Fi there, with a spot or only a room."""
+    room = by_cable(replace(swept[2], run=replace(swept[2].run, spot=None, plan_id=None)))
+    outside = replace(room, run=replace(room.run, room="Garagem"))
+    runs = newest_first([by_cable(swept[0]), room, outside])
+    assert homemap.places(draw_home(), runs) == ([], {})
+    found, _ = homemap.places(draw_home(), newest_first([swept[0], by_cable(swept[1])]))
+    assert [len(p.items) for p in found] == [1]  # nor in the middle of a spot of the Wi-Fi
 
 
 def test_near_the_router_is_better_in_every_number(swept: list[RunBundle]) -> None:
@@ -110,7 +120,7 @@ def at_places(values: dict[Point, dict[str, float | None]]) -> list[Place]:
     base = RunMetrics("r", "s", NOW, datetime(2026, 12, 1, tzinfo=UTC), 1)
     run = Run(id="r", scenario_id="s", profile=Profile.SWEEP, trigger=Trigger.MANUAL,
               status=RunStatus.OK, started_at=NOW, local_tz="UTC", app_version="0",
-              method_version=1)  # fmt: skip
+              method_version=1, iface_kind=Medium.WIFI)  # fmt: skip
     floor = draw_home().floors[0]
     return [
         Place(at, homemap.room_at(floor, at), True,
