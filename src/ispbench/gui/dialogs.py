@@ -247,8 +247,11 @@ def confirm(
     return ask(parent, title, text, choices, icon_name=icon_name, tone=tone) == 0
 
 
-def confirm_typed(parent: QWidget, title: str, text: str, word: str, action: str) -> bool:
-    """For what cannot be undone: the person types a word to confirm."""
+def confirm_typed(
+    parent: QWidget, title: str, text: str, word: str, action: str, choice: QWidget | None = None
+) -> bool:
+    """For what cannot be undone: the person types a word to confirm. ``choice`` is something else
+    to decide before that."""
     dialog = QDialog(parent)
     dialog.setWindowTitle(title)
     layout = QVBoxLayout(dialog)
@@ -256,6 +259,8 @@ def confirm_typed(parent: QWidget, title: str, text: str, word: str, action: str
     layout.setSpacing(10)
     layout.addWidget(label(title, "h3"))
     layout.addWidget(label(text))
+    if choice is not None:
+        layout.addWidget(choice)
     layout.addWidget(label(tr("Para confirmar, digite {word}:").format(word=word), "muted"))
     field = QLineEdit()
     field.setAccessibleName(tr("Palavra de confirmação"))
@@ -269,7 +274,9 @@ def confirm_typed(parent: QWidget, title: str, text: str, word: str, action: str
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     layout.addWidget(buttons)
-    dialog.resize(440, 220)
+    dialog.ensurePolished()
+    dialog.setMinimumWidth(460)
+    dialog.setMinimumHeight(layout.totalHeightForWidth(460))  # what is lost is never cut off
     return dialog.exec() == QDialog.DialogCode.Accepted
 
 

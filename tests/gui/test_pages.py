@@ -12,8 +12,17 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QDialog, QRadioButton
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QRadioButton,
+    QWidget,
+)
 from pytestqt.qtbot import QtBot
 
 from ispbench.domain import Scenario
@@ -23,6 +32,7 @@ from ispbench.gui.main_window import MainWindow
 from ispbench.gui.pages import settings as settings_page
 from ispbench.gui.pages.scenario_editor import ScenarioEditor
 from tests.conftest import LEGACY
+from tests.homes import draw_home
 
 pytestmark = pytest.mark.gui
 
@@ -230,10 +240,26 @@ def test_check_and_copy_the_diagnostics(
     assert "checks" in data
 
 
-def test_typed_confirmation_needs_the_exact_word(qtbot: QtBot) -> None:
-    from PySide6.QtCore import QTimer
-    from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QWidget
+def test_the_warning_is_never_cut_off(
+    window: MainWindow, ctx: AppContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx.db.plans.save(draw_home())
+    cut: list[str] = []
 
+    def look() -> None:
+        dialog = next(w for w in QApplication.topLevelWidgets() if isinstance(w, QDialog))
+        words = dialog.findChildren(QLabel)
+        assert len(words) == 3
+        cut.extend(w.text() for w in words if w.height() < w.heightForWidth(w.width()))
+        dialog.reject()
+
+    QTimer.singleShot(0, look)
+    window.settings._erase()
+    assert cut == []
+    assert len(ctx.db.plans.list()) == 1  # it was called off
+
+
+def test_typed_confirmation_needs_the_exact_word(qtbot: QtBot) -> None:
     parent = QWidget()
     qtbot.addWidget(parent)
     seen: list[bool] = []

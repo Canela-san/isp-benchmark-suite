@@ -738,24 +738,39 @@ class SettingsPage(Page):
     def _erase(self) -> None:
         if self._busy():
             return
+        plans = [p for p in self.ctx.db.plans.list() if not p.empty]
+        keep = QCheckBox(
+            tr("Manter a planta “{title}”").format(title=plans[0].title)
+            if len(plans) == 1
+            else tr("Manter as {n} plantas da casa").format(n=len(plans))
+        )
+        keep.setChecked(True)  # hours of drawing: they only go when the person says so
         if not dialogs.confirm_typed(
             self,
             tr("Apagar todos os seus dados?"),
             tr(
-                "Todos os cenários e medições saem deste computador. Faça um backup antes se "
-                "quiser guardar alguma coisa. Não dá para desfazer."
+                "Saem deste computador todos os cenários, medições, campanhas, quedas e eventos, "
+                "e também as cópias de segurança do app. Faça um backup antes se quiser guardar "
+                "alguma coisa. Não dá para desfazer."
             ),
             tr("apagar"),
             tr("Apagar tudo"),
+            keep if plans else None,
         ):
             return
+        kept = bool(plans) and keep.isChecked()
         self.ctx.unschedule()
-        self.ctx.db.erase_all()
+        self.ctx.db.erase_all(keep_plans=kept)
+        self.ctx.plan_drafts.clear()
         # Copies made before each database upgrade hold the same measurements.
         shutil.rmtree(self.ctx.db_path.parent / "backups", ignore_errors=True)
         self.ctx.set_active(None)
         self.ctx.data_changed.emit()
-        self.ctx.say(tr("Todos os cenários e medições foram apagados."))
+        self.ctx.say(
+            tr("Tudo foi apagado, menos o desenho da casa. O Mapa o oferece ao próximo cenário.")
+            if kept
+            else tr("Todos os seus dados foram apagados.")
+        )
 
 
 __all__ = ["QWidget", "Qt", "SettingsPage"]

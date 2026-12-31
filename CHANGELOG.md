@@ -4,6 +4,11 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+### Mudado
+
+- **"Apagar todos os meus dados" pergunta sobre a planta.** Antes, o desenho da casa saía junto sem aviso. Agora a tela diz tudo o que vai sair, e a planta fica, a menos que você desmarque. O Mapa a oferece ao próximo cenário.
+- **Apagar uma planta pode ser desfeito** com Ctrl+Z até fechar o app, com a imagem de fundo e os pontos medidos.
+
 ## [0.8.0] - 2026-12-30
 
 A planta da casa virou um editor de planta baixa, com medidas ao milímetro, e o mapa passou a dizer o que fazer.

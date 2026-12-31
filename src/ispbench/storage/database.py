@@ -116,16 +116,18 @@ class Database:
     def schema_version(self) -> int:
         return migrations.user_version(self.conn)
 
-    def erase_all(self) -> None:
+    def erase_all(self, *, keep_plans: bool = False) -> None:
         """Delete every scenario, campaign and run (with what hangs from them), then rewrite the
-        file so the deleted rows do not linger in free pages or in the write-ahead log."""
+        file so the deleted rows do not linger in free pages or in the write-ahead log. The plans
+        of the home may stay: they are drawn by hand, and no measurement brings them back."""
         self.forget()
         with transaction(self.conn):
             self.conn.execute("DELETE FROM run")
             self.conn.execute("DELETE FROM campaign")
             self.conn.execute("DELETE FROM scenario")
             self.conn.execute("DELETE FROM computer")
-            self.conn.execute("DELETE FROM floor_plan")
+            if not keep_plans:
+                self.conn.execute("DELETE FROM floor_plan")
             self.conn.execute("DELETE FROM milestone")
             self.conn.execute("DELETE FROM board")
             self.conn.execute("DELETE FROM saved_filter")

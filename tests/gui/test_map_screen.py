@@ -13,7 +13,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter
-from PySide6.QtWidgets import QApplication, QLabel, QMenu
+from PySide6.QtWidgets import QAbstractButton, QApplication, QCheckBox, QLabel, QMenu
 from pytestqt.qtbot import QtBot
 
 from ispbench import config as config_module
@@ -267,6 +267,56 @@ def test_deleting_the_plan_keeps_the_runs(
     assert page.welcome.isVisible() and not ctx.db.plans.list()
     runs = ctx.db.runs.select()
     assert len(runs) == len(SWEEP) and all(r.room for r in runs)
+
+
+def test_a_deleted_plan_comes_back_with_its_picture_and_points(
+    window: MainWindow, ctx: AppContext, swept: Scenario, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:  # fmt: skip
+    page = shown(window)
+    page.edit(True)
+    image = page._read_picture(photo(tmp_path / "planta.png"))
+    assert image is not None
+    page._put_backdrop(image)
+    page.edit(False)
+    before, pictures = ctx.db.plans.get("casa"), ctx.db.plans.backdrops("casa")
+    monkeypatch.setattr(dialogs, "confirm", lambda *_, **__: True)
+    page._delete_plan()
+    assert window.toast.isVisible() and not ctx.db.plans.list()
+    window.undo()
+    settle(page)
+    assert ctx.db.plans.get("casa") == before and ctx.db.plans.backdrops("casa") == pictures != {}
+    assert page.board.isVisible() and len(page.canvas.map.pins) == len(SWEEP)
+
+
+@pytest.mark.parametrize("keep", [True, False])
+def test_erasing_everything_asks_about_the_plan(
+    window: MainWindow, ctx: AppContext, swept: Scenario, monkeypatch: pytest.MonkeyPatch,
+    keep: bool,
+) -> None:  # fmt: skip
+    """The person once lost hours of drawing here: the question did not even name the plan."""
+    page = shown(window)
+    before = ctx.db.plans.get("casa")
+
+    def answer(*asked: object) -> bool:
+        box = asked[-1]
+        assert isinstance(box, QCheckBox) and box.isChecked() and "Casa" in box.text()
+        box.setChecked(keep)
+        return True
+
+    monkeypatch.setattr(dialogs, "confirm_typed", answer)
+    window.settings._erase()
+    assert ctx.db.runs.select() == [] and ctx.db.scenarios.count() == 0 and not ctx.plan_drafts
+    assert ctx.db.plans.list() == ([before] if keep else [])
+    ctx.db.scenarios.add(new := make_scenario(title="Claro · Casa", medium=Medium.ANY))
+    ctx.set_active(new.id)
+    settle(page)
+    offers = [b for b in page.welcome.findChildren(QAbstractButton) if "Usar a planta" in b.text()]
+    assert len(offers) == keep
+    if keep:
+        offers[0].click()
+        settle(page)
+        assert page.board.isVisible() and page.plan is not None and page.plan.id == "casa"
 
 
 # --- the picture under the drawing ----------------------------------------------------------------

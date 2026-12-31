@@ -1415,20 +1415,35 @@ class MapPage(QWidget):
             self,
             tr("Apagar a planta “{title}”?").format(title=plan.title),
             tr(
-                "O desenho não volta. As medições ficam no histórico, cada uma com o seu cômodo, "
-                "mas sem o ponto no mapa."
+                "As medições ficam no histórico, cada uma com o seu cômodo, mas sem o ponto no "
+                "mapa. Dá para desfazer com Ctrl+Z até fechar o app."
             ),
             tr("Apagar a planta"),
             destructive=True,
         ):
             return
+        db = self.ctx.db
+        pictures = db.plans.backdrops(plan.id)
+        homes = [s.id for s in db.scenarios.list(include_archived=True) if s.plan_id == plan.id]
+
+        def back() -> None:
+            db.plans.save(plan)
+            for image in pictures.values():
+                db.plans.set_backdrop(image)
+            for scenario in db.scenarios.list(include_archived=True):
+                if scenario.id in homes and scenario.plan_id is None:
+                    db.scenarios.update(replace(scenario, plan_id=plan.id, updated_at=utc_now()))
+            self._backdrops_of = None
+            self.ctx.data_changed.emit()
+
         self.canvas.set_here(None)
         self.editing = False
-        self.ctx.db.plans.delete(plan.id)
+        db.plans.delete(plan.id)
         self.ctx.plan_drafts.pop(plan.id, None)
         self._backdrops_of = None
         self.ctx.data_changed.emit()
         self.refresh()
+        self.ctx.did(tr("Planta “{title}” apagada").format(title=plan.title), back)
 
     def shut_down(self) -> None:
         """The window goes away. What was measured until now is kept."""

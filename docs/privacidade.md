@@ -49,7 +49,7 @@ Um arquivo `.ispbench`, CSV ou JSON leva os cenários e as medições. O `.ispbe
 
 Uma medição: no **Histórico**, marque a caixa e clique em **Apagar**. Ela fica 30 dias na lixeira, de onde dá para restaurar ou apagar de vez, e depois some sozinha.
 
-Tudo: em **Configurações > Privacidade**, "Apagar todos os meus dados" remove cenários, medições, quedas, eventos, plantas, campanhas e as cópias de segurança do banco, desliga o vigia e tira os agendamentos do sistema. Desinstalar o app não apaga as medições.
+Tudo: em **Configurações > Privacidade**, "Apagar todos os meus dados" remove cenários, medições, quedas, eventos, campanhas e as cópias de segurança do banco, desliga o vigia e tira os agendamentos do sistema. As plantas da casa só saem se você desmarcar "Manter a planta". Desinstalar o app não apaga as medições.
 
 ## Dúvidas
 
