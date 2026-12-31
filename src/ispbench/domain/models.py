@@ -481,6 +481,32 @@ class Contact:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class Session:
+    """A game or a meeting that was followed (``ispbench.follow``)."""
+
+    id: str
+    scenario_id: str
+    kind: str
+    """``game`` or ``meeting``."""
+    title: str = ""
+    started_at: str
+    ended_at: str | None = None
+    data: Mapping[str, Any] = field(default_factory=dict)
+    """What ``analysis.sitting.packed`` made of it."""
+    created_at: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class NetworkCheck:
+    """Whether the ISP gets in the way (``tools/interference.py`` says what is in ``data``)."""
+
+    id: str
+    scenario_id: str
+    at: str
+    data: Mapping[str, Any]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Arranged:
     """A panel or a filter the person gave a name (``ispbench.explore`` reads ``data``)."""
 

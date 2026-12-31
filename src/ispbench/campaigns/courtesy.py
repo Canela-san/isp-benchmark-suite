@@ -31,6 +31,7 @@ class NoSpeed(StrEnum):
     METERED = "metered"
     BATTERY = "battery"
     PROVIDER_LIMIT = "provider_limit"
+    FOLLOWING = "following"
 
 
 NO_SPEED_TEXT = {
@@ -44,6 +45,7 @@ NO_SPEED_TEXT = {
     NoSpeed.PROVIDER_LIMIT: N_(
         "Sem teste de velocidade: o M-Lab já tinha feito os testes automáticos do dia."
     ),
+    NoSpeed.FOLLOWING: N_("Sem teste de velocidade: você estava jogando ou numa reunião."),
 }
 
 
@@ -131,8 +133,12 @@ def why_no_speed(
     test_mb: float | None,
     metered: bool | None,
     on_battery: bool | None,
+    following: bool = False,
 ) -> NoSpeed | None:
-    """Why this moment is measured without the speed. ``test_mb``: what one test should spend."""
+    """Why this moment is measured without the speed. ``test_mb``: what one test should spend;
+    ``following``: a game or a meeting is going on (``ispbench.follow``)."""
+    if following:
+        return NoSpeed.FOLLOWING
     if metered and not config.speed_on_metered:
         return NoSpeed.METERED
     if config.battery == "latency" and on_battery:

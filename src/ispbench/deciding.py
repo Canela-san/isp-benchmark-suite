@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 
-from ispbench.analysis import anatel
+from ispbench.analysis import anatel, paths
 from ispbench.analysis import changes as moved
 from ispbench.analysis import price as money
 from ispbench.analysis.compare import MOST_DAYS, Comparison, Outcome, compare
@@ -49,6 +49,8 @@ class Side:
     facts: Facts
     price: money.Price | None
     watched: tuple[Day, ...] = ()
+    vpn: tuple[RunMetrics, ...] = ()
+    """The runs through a VPN, which count for nothing else."""
 
     @property
     def name(self) -> str:
@@ -102,6 +104,9 @@ class Found:
     versus: Versus | None = None
     fit: Fit | None = None
     news: News | None = None
+    ways: tuple[paths.Way, ...] = ()
+    vpn: Comparison | None = None
+    """The active one without a VPN against the same one through it."""
 
     def side(self, scenario_id: str | None) -> Side | None:
         return next((s for s in self.sides if s.scenario.id == scenario_id), None)
@@ -157,6 +162,8 @@ def side_of(db: Database, scenario: Scenario, only: str = "", *, days: int = DAY
         since = max(m.metrics.local_time for m in items) - timedelta(days=days)
         items = [m for m in items if m.metrics.local_time > since]
     used, medium, left_out = counted(items, only)
+    through = [m.metrics for m in items if VPN in m.run.flags
+               and (medium is None or m.run.iface_kind is medium)]  # fmt: skip
     seen = service.seen(db, scenario.id)
     isp = replace(seen, outages=[o for o in seen.outages if o.place is Place.ISP])
     watched = tuple(isp.days(days))
@@ -168,6 +175,7 @@ def side_of(db: Database, scenario: Scenario, only: str = "", *, days: int = DAY
         _facts(scenario.title, used),
         money.price(scenario.price_month, scenario.price_setup, runs),
         watched,
+        tuple(sorted(through, key=lambda m: m.started_at)),
     )  # fmt: skip
 
 
@@ -223,6 +231,31 @@ def news(side: Side, month: str = "", *, today: date | None = None) -> News:
     )
 
 
+# --- the way --------------------------------------------------------------------------------------
+
+A_DAY = 4
+"""Runs whose way is read in each day: it does not change by the hour."""
+VPN_METRICS = ("latency_ms", "download_mbps", "upload_mbps", "jitter_ms", "loss_pct")
+
+
+def ways_of(db: Database, side: Side) -> tuple[paths.Way, ...]:
+    by_day: dict[date, list[RunMetrics]] = {}
+    for m in side.runs:
+        by_day.setdefault(m.local_time.date(), []).append(m)
+    chosen = {}
+    for day, runs in by_day.items():
+        step = max(1, len(runs) // A_DAY)
+        chosen.update({m.run_id: day for m in runs[::step][:A_DAY]})
+    trips = []
+    for run_id, traces in db.runs.routes(list(chosen)).items():
+        for trace in traces:
+            answered = [h for h in trace.hops if h.address]
+            routers = frozenset(b for h in answered if (b := paths.block(str(h.address))))
+            best = answered[-1].rtt_best_ms if answered else None
+            trips.append(paths.Trip(chosen[run_id], trace.target_id, routers, best))
+    return tuple(paths.ways(trips))
+
+
 # --- all of it ------------------------------------------------------------------------------------
 
 
@@ -232,11 +265,12 @@ class Decider:
     def __init__(self) -> None:
         self._version = -1
         self._sides: dict[tuple[str, str], Side] = {}
+        self._ways: dict[int, tuple[paths.Way, ...]] = {}
 
     def answer(self, db: Database, question: Question) -> Found:
         version = int(db.conn.execute("PRAGMA data_version").fetchone()[0])
         if version != self._version:
-            self._version, self._sides = version, {}
+            self._version, self._sides, self._ways = version, {}, {}
         sides = []
         for scenario in db.scenarios.list():
             key = scenario.id, question.only.get(scenario.id, "")
@@ -260,7 +294,15 @@ class Decider:
             versus=between,
             fit=fit(needs, active.runs, plan_down=active.scenario.plan_down_mbps),
             news=news(active, question.month),
+            ways=self._ways_of(db, active),
+            vpn=compare(active.runs, active.vpn, VPN_METRICS) if active.vpn else None,
         )
+
+    def _ways_of(self, db: Database, side: Side) -> tuple[paths.Way, ...]:
+        if id(side) not in self._ways:
+            breathe()
+            self._ways[id(side)] = ways_of(db, side)
+        return self._ways[id(side)]
 
 
 def find(db: Database, question: Question) -> Found:

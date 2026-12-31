@@ -13,8 +13,10 @@ from ispbench.storage.arranged import ArrangedRepository
 from ispbench.storage.observations import (
     ContactRepository,
     MilestoneRepository,
+    NetworkCheckRepository,
     OutageRepository,
     PortRepository,
+    SessionRepository,
 )
 from ispbench.storage.repositories import (
     CampaignRepository,
@@ -86,6 +88,8 @@ class Database:
         self.ports = PortRepository(conn)
         self.milestones = MilestoneRepository(conn)
         self.contacts = ContactRepository(conn)
+        self.sessions = SessionRepository(conn)
+        self.checks = NetworkCheckRepository(conn)
         self.boards = ArrangedRepository(conn, "board")
         self.filters = ArrangedRepository(conn, "saved_filter")
         self.summaries: dict[str, Any] = {}

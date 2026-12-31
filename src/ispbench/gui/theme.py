@@ -336,7 +336,7 @@ def stylesheet(t: Tokens) -> str:
     QPushButton[kind="ghost"]:focus {{ border: 2px solid {t.text}; }}
     QToolButton[role="onDark"] {{
         background: transparent; border: 1px solid transparent; border-radius: 9px; padding: 6px;
-    }}
+    color: {t.sidebar_text}; }}
     QToolButton[role="onDark"]:hover {{ background: {t.sidebar_hover}; }}
     QToolButton[role="onDark"]:focus {{ border-color: {t.accent}; }}
     QFrame[role="exampleBar"] {{ background: {t.accent_soft}; border: none; }}

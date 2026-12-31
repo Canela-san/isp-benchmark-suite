@@ -1000,6 +1000,13 @@ class RunRepository:
             )
         return found
 
+    def routes(self, run_ids: Sequence[str]) -> dict[str, list[RouteTrace]]:
+        """The ways measured in these runs, without the rest of them."""
+        found: dict[str, list[RouteTrace]] = {}
+        for start in range(0, len(run_ids), BATCH):
+            found |= self._routes(run_ids[start : start + BATCH])
+        return found
+
     def _routes(self, run_ids: Sequence[str]) -> dict[str, list[RouteTrace]]:
         traces = self._in("route_trace", "run_id", run_ids, order="id").fetchall()
         hops: dict[int, list[RouteHop]] = defaultdict(list)

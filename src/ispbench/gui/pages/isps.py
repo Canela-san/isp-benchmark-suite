@@ -20,8 +20,9 @@ from ispbench.domain.clock import parse_utc
 from ispbench.gui import dialogs, takeaway
 from ispbench.gui.away import Away
 from ispbench.gui.context import AppContext
-from ispbench.gui.isps import complain, fits, lately, marks, versus
+from ispbench.gui.isps import complain, fits, lately, marks, versus, way
 from ispbench.gui.lines_bar import Segments
+from ispbench.gui.measure import MeasureProcess
 from ispbench.gui.reports import save_complaint, save_report
 from ispbench.gui.widgets import (
     Card,
@@ -40,6 +41,7 @@ TABS = (
     ("versus", N_("Comparar"), "scale"),
     ("fit", N_("O plano serve?"), "house-wifi"),
     ("news", N_("O que mudou"), "activity"),
+    ("way", N_("Caminho"), "route"),
     ("complain", N_("Reclamar"), "megaphone"),
 )
 
@@ -63,6 +65,8 @@ class IspsPage(Page):
                                                 name="ispbench-isps")  # fmt: skip
         self.away.answered.connect(self._answered)
         self.away.failed.connect(self._failed)
+        self.process = MeasureProcess()
+        self.process.ended.connect(self._checked)
         t = ctx.tokens
         self.add(header(tr("Operadoras"), tr(
             "O que cada uma entrega, o que custa, e o que fazer quando não entrega."
@@ -70,13 +74,17 @@ class IspsPage(Page):
         self.tabs = Segments(t, tr("O que ver"), [(k, tr(n), i) for k, n, i in TABS], self.tab)
         self.tabs.chosen.connect(self.show_tab)
         self.add(self.tabs)
-        self.fit(self.tabs, lambda room: self.tabs.set_short(room < 720))
+        self.fit(self.tabs, self._arrange_tabs)
         self.place = QWidget()
         self.inside = column(spacing=16)
         self.place.setLayout(self.inside)
         self.add(self.place)
         self.body.addStretch(1)
         self._shell_fits = len(self._fits)
+
+    def _arrange_tabs(self, room: int) -> None:
+        self.tabs.set_short(False)
+        self.tabs.set_short(self.tabs.sizeHint().width() > room)
 
     # --- asking ---------------------------------------------------------------------------------
 
@@ -101,6 +109,8 @@ class IspsPage(Page):
         self.inside.addWidget(label(text, "muted"))
 
     def shut_down(self) -> None:
+        self.process.blockSignals(True)
+        self.process.stop()
         self.away.close()
 
     # --- drawing --------------------------------------------------------------------------------
@@ -131,7 +141,7 @@ class IspsPage(Page):
             return
         draw: Callable[[Found], None] = {
             "board": self._board, "versus": self._versus, "fit": self._fit, "news": self._news,
-            "complain": self._complain,
+            "complain": self._complain, "way": self._way,
         }[self.tab]  # fmt: skip
         draw(found)
         self._settled.start()
@@ -280,6 +290,38 @@ class IspsPage(Page):
     def _month(self, month: str) -> None:
         self.month = month
         self.ask()
+
+    # --- the way --------------------------------------------------------------------------------
+
+    def _way(self, found: Found) -> None:
+        side = found.active
+        if side is None:
+            self.inside.addWidget(self._nothing_measured())
+            return
+        checks = self.ctx.db.checks.list(side.scenario.id)
+        last = checks[0] if checks else None
+        self.inside.addWidget(label(side.name, "label"))
+        self.inside.addWidget(way.check_card(self.ctx, last, self.process, self.check_network))
+        ways = way.ways_card(side, last, found.ways)
+        if ways is not None:
+            self.inside.addWidget(ways)
+        self.inside.addWidget(way.vpn_card(self.ctx, side, found.vpn))
+
+    def check_network(self) -> None:
+        """Only when the person asks: it knocks on a few doors of the internet."""
+        active = self.ctx.active_scenario()
+        if active is None or self.process.running:
+            return
+        arguments = ["tool", "network", "--scenario", active.id, "--db", str(self.ctx.db_path),
+                     "--json"]  # fmt: skip
+        self.process.start(arguments + (["--simulate"] if self.ctx.simulate else []))
+        self._draw()
+
+    def _checked(self, code: int, errors: str) -> None:
+        if code != 0 and errors:
+            self.ctx.say(errors.splitlines()[-1].removeprefix("Erro: "))
+        if self.tab == "way":
+            self._draw()
 
     # --- complaining ----------------------------------------------------------------------------
 

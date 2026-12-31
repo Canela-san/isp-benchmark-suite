@@ -204,6 +204,38 @@ def test_what_changed_and_the_month(two: MainWindow) -> None:
     assert page.found.news.month.month == page.found.news.months[-1]
 
 
+def test_the_way_and_the_checks(two: MainWindow, qtbot: QtBot) -> None:
+    ctx = two.ctx
+    active = ctx.active_scenario()
+    assert active is not None
+    page = shown(two, "way")
+    assert "Com e sem VPN" in said(page) and "Ligue a VPN" in said(page)
+    ctx.simulate = True
+    written(page, "Conferir agora")[0].click()
+    assert written(page, "Conferindo… leva até meio minuto")
+    qtbot.waitUntil(lambda: bool(ctx.db.checks.list(active.id)), timeout=20_000)
+    qtbot.waitUntil(lambda: not page.process.running, timeout=5_000)
+    qtbot.waitUntil(lambda: bool(written(page, "Conferir de novo")), timeout=5_000)
+    text = said(page)
+    assert "O DNS inventa endereços" in text and "Rede de trânsito" in text
+    page.grab()
+
+
+def test_with_and_without_a_vpn(two: MainWindow) -> None:
+    ctx = two.ctx
+    active = ctx.active_scenario()
+    assert active is not None
+    runs = [r for r in ctx.db.runs.select(scenario_id=active.id)
+            if r.iface_kind is Medium.ETHERNET][:6]  # fmt: skip
+    ctx.db.conn.executemany("UPDATE run SET flags = ? WHERE id = ?",
+                            [('["vpn"]', r.id) for r in runs])  # fmt: skip
+    ctx.db.forget()
+    page = shown(two, "way")
+    page.ask()
+    settle(page)
+    assert "Sem VPN" in said(page) and "6 medições com ela" in said(page)
+
+
 def test_complaining(two: MainWindow, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     ctx = two.ctx
     slow = ctx.db.scenarios.list()[0]

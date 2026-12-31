@@ -62,6 +62,10 @@ def used_this_month(db: Database, now: datetime | None = None) -> float:
     return db.runs.speed_bytes_since(format_utc(courtesy.month_start(now or _now()))) / 1e6
 
 
+FOLLOWED_S = 120
+"""A game or a meeting writes itself down every minute: silent for longer, it is over."""
+
+
 def usage_text(used_mb: float, limit_gb: float = 0.0) -> str:
     """What the tests took from the internet this month, and how much of the limit it is."""
     used = textfmt.megabytes(used_mb)
@@ -98,6 +102,7 @@ def why_no_speed(
         test_mb=one.per_day_mb * links if one is not None else None,
         metered=metered,
         on_battery=on_battery,
+        following=db.sessions.going_on(format_utc(now - timedelta(seconds=FOLLOWED_S))),
     )
 
 

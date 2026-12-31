@@ -388,6 +388,36 @@ O app põe os dias em fila e testa todos os lugares onde ela poderia ser cortada
 
 "Hoje saiu do normal" compara o dia com os 28 anteriores, com pelo menos 5 deles medidos.
 
+## Caminho e interferência
+
+Em Operadoras, a aba Caminho responde se a operadora atrapalha. A conferência só roda quando você pede.
+
+- **DNS que inventa:** o app pergunta por um nome sorteado que ninguém registrou. A resposta certa é "não existe". Um endereço no lugar quer dizer que o DNS inventa, em geral para mostrar propaganda.
+- **Consultas desviadas:** a mesma pergunta vai a um endereço reservado para documentação (RFC 5737), onde não há servidor nenhum. Se vier resposta, alguém no caminho respondeu no lugar, e trocar de DNS não adianta.
+- **IPv6:** só é "quebrado" quando o computador tem um endereço público de IPv6 e nenhuma conexão passa por ele, em duas tentativas. Não ter IPv6 é uma nota, e não um defeito.
+- **Portas:** o app abre e fecha uma conexão com servidores conhecidos, na porta que cada um usa de verdade. A 25 fechada é o esperado numa casa brasileira, contra spam.
+- **Redes do caminho:** os equipamentos que respondem são agrupados pela empresa dona do endereço, segundo o Team Cymru. Muitos não respondem, então a lista pode ter buracos.
+
+**O caminho ao longo dos dias** vem das rotas que cada medição já guarda. Uma rede divide o tráfego entre vários equipamentos, então o app só diz que o caminho mudou quando menos de 40% deles são os mesmos e a mudança dura pelo menos dois dias medidos. A volta por fora do país é uma suspeita: aparece quando o melhor tempo até São Paulo passa de 90 ms. Nenhum ponto do Brasil fica a mais de uns 3.600 km de lá, o que dá 36 ms de ida e volta numa fibra em linha reta. Por satélite, o tempo é da distância.
+
+**Com e sem VPN:** as medições feitas com uma VPN ligada não contam para a nota da operadora. Com três ou mais, o app as compara com as outras do mesmo cenário e do mesmo meio (cabo ou Wi-Fi).
+
+## Vou jogar e vou entrar numa reunião
+
+Enquanto durar, o app manda uma sonda por segundo a três lugares: o roteador, um servidor da região e um segundo ponto da internet. Não há teste de velocidade, e as campanhas também deixam o delas de fora nesse período.
+
+O normal é a mediana da própria sessão. Um segundo ruim é o que ficou sem resposta ou passou do normal em 40 ms num jogo e em 120 ms numa reunião, porque a chamada tem uma reserva e o jogo não (ou em metade do normal, se for mais). Segundos ruins a até 3 segundos um do outro são a mesma travada. Um pacote perdido sozinho, com o resto da internet bem, não conta.
+
+| O que se viu | Causa apontada |
+|---|---|
+| o roteador também demorou, com sinal de -75 dBm ou menos | Wi-Fi fraco |
+| este computador passava de 15 Mbps | o próprio computador |
+| o roteador também demorou | dentro de casa |
+| o roteador bem, e os dois pontos da internet mal | da operadora para fora |
+| só o servidor mal | o servidor |
+
+São as causas mais prováveis, e não uma prova: o app não vê o jogo nem a chamada, só o caminho até lá. O servidor de jogos é um da rede da Steam em São Paulo, e o do seu jogo pode ser outro.
+
 ## Reclamar com o que foi medido
 
 A aba **Reclamar** junta o que o mês mostra contra a operadora, o que ela poderia responder, cada contato que você anotou e um texto pronto para colar. O caminho segue o [site da Anatel](https://www.gov.br/anatel/pt-br/consumidor/quer-reclamar/reclamacao) (consulta em 31/12/2026): primeiro a operadora, com protocolo; depois a ouvidoria dela; depois a Anatel, que dá 10 dias corridos para a resposta.

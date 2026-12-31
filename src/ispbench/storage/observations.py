@@ -4,11 +4,21 @@ the person marked."""
 from __future__ import annotations
 
 import builtins
+import json
 import sqlite3
 from collections.abc import Iterable
+from typing import Any
 
 from ispbench.domain.enums import Medium, Place
-from ispbench.domain.models import Contact, Milestone, Outage, PortDrop, WatchSpan
+from ispbench.domain.models import (
+    Contact,
+    Milestone,
+    NetworkCheck,
+    Outage,
+    PortDrop,
+    Session,
+    WatchSpan,
+)
 from ispbench.storage.transactions import transaction
 
 
@@ -226,3 +236,90 @@ class MilestoneRepository:
         with transaction(self._conn):
             cursor = self._conn.execute("DELETE FROM milestone WHERE id = ?", (milestone_id,))
         return cursor.rowcount == 1
+
+
+def _data(text: str) -> dict[str, Any]:
+    found = json.loads(text)
+    return found if isinstance(found, dict) else {}
+
+
+class SessionRepository:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def save(self, session: Session) -> None:
+        with transaction(self._conn):
+            self.insert(session)
+
+    def insert(self, session: Session) -> None:
+        """``save`` inside the caller's transaction."""
+        self._conn.execute(
+            """INSERT INTO session (id, scenario_id, kind, title, started_at, ended_at, data_json,
+                                    created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT (id) DO UPDATE SET title = excluded.title, ended_at = excluded.ended_at,
+                   data_json = excluded.data_json""",
+            (session.id, session.scenario_id, session.kind, session.title, session.started_at,
+             session.ended_at, json.dumps(dict(session.data), separators=(",", ":")),
+             session.created_at),
+        )  # fmt: skip
+
+    def list(
+        self, scenario_id: str | None = None, limit: int | None = None
+    ) -> builtins.list[Session]:
+        """Of a scenario, or all of them, with something in them. Newest first."""
+        rows = self._conn.execute(
+            """SELECT * FROM session WHERE (?1 IS NULL OR scenario_id = ?1) AND data_json != '{}'
+               ORDER BY started_at DESC, id DESC LIMIT ?2""",
+            (scenario_id, -1 if limit is None else limit),
+        )
+        return [
+            Session(id=r["id"], scenario_id=r["scenario_id"], kind=r["kind"], title=r["title"],
+                    started_at=r["started_at"], ended_at=r["ended_at"], data=_data(r["data_json"]),
+                    created_at=r["created_at"])
+            for r in rows
+        ]  # fmt: skip
+
+    def going_on(self, since: str) -> bool:
+        """Whether one started, or was written down, after ``since``: it writes every minute."""
+        row = self._conn.execute(
+            "SELECT 1 FROM session WHERE max(started_at, coalesce(ended_at, '')) > ? LIMIT 1",
+            (since,),
+        ).fetchone()
+        return row is not None
+
+    def delete(self, session_id: str) -> bool:
+        with transaction(self._conn):
+            cursor = self._conn.execute("DELETE FROM session WHERE id = ?", (session_id,))
+        return cursor.rowcount == 1
+
+
+class NetworkCheckRepository:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def save(self, check: NetworkCheck) -> None:
+        with transaction(self._conn):
+            self.insert(check)
+
+    def insert(self, check: NetworkCheck) -> None:
+        """``save`` inside the caller's transaction."""
+        self._conn.execute(
+            """INSERT INTO network_check (id, scenario_id, at, data_json) VALUES (?, ?, ?, ?)
+               ON CONFLICT (id) DO NOTHING""",
+            (check.id, check.scenario_id, check.at,
+             json.dumps(dict(check.data), ensure_ascii=False, separators=(",", ":"))),
+        )  # fmt: skip
+
+    def list(self, scenario_id: str | None = None) -> builtins.list[NetworkCheck]:
+        """Of a scenario, or all of them. Newest first."""
+        rows = self._conn.execute(
+            """SELECT * FROM network_check WHERE ?1 IS NULL OR scenario_id = ?1
+               ORDER BY at DESC, id DESC""",
+            (scenario_id,),
+        )
+        return [
+            NetworkCheck(id=r["id"], scenario_id=r["scenario_id"], at=r["at"],
+                         data=_data(r["data_json"]))
+            for r in rows
+        ]  # fmt: skip

@@ -16,8 +16,10 @@ from rich.table import Table
 
 from ispbench import textfmt
 from ispbench.analysis.stats import summarize_rtts
-from ispbench.cli.base import CliError, console, tool_app
+from ispbench.cli.base import CliError, DbOption, console, tool_app
+from ispbench.cli.scenarios import resolve_scenario
 from ispbench.probes import IcmpBackend, IcmpUnavailableError, system_icmp
+from ispbench.storage import Database
 
 JsonOption = Annotated[bool, typer.Option("--json", help="Um evento JSON por linha.")]
 MAX_HOPS = 30
@@ -331,6 +333,205 @@ def tool_mesh(as_json: JsonOption = False, simulate: SimulateOption = False) -> 
 
     with contextlib.suppress(KeyboardInterrupt):
         asyncio.run(work())
+
+
+WAYS = (("São Paulo", "valve-gru"), ("o Google", "google"), ("os EUA", "aws-us"))
+"""Targets of the catalog whose way says something: one close, one everywhere and one far."""
+
+
+@tool_app.command("network")
+def tool_network(
+    scenario: Annotated[
+        str, typer.Option("--scenario", "-s", help="Guarda o resultado neste cenário.")
+    ] = "",
+    db_path: DbOption = None,
+    as_json: JsonOption = False,
+    simulate: SimulateOption = False,
+) -> None:
+    """Diz se a operadora atrapalha: DNS que inventa, IPv6 quebrado, portas fechadas, e por quais
+    redes os dados passam."""
+    from ispbench.domain import NetworkCheck, new_id
+    from ispbench.domain.clock import utc_now
+    from ispbench.tools import interference as look
+
+    async def work() -> dict[str, Any]:
+        from ispbench import netinfo
+        from ispbench.probes import net
+        from ispbench.probes.route import probe_hops, summarize_hops
+        from ispbench.targets import builtin_catalog
+
+        context = netinfo.collect()
+        server = context.dns_in_use or look.PUBLIC_DNS
+
+        async def way(target_id: str) -> list[look.Hop]:
+            found_at = await net.resolve(builtin_catalog().get(target_id).hosts[0])
+            if not found_at:
+                return []
+            address = found_at[0]
+            try:
+                hops, _ = await probe_hops(system_icmp(), address, max_hops=MAX_HOPS, rounds=2,
+                                           timeout=1.0)  # fmt: skip
+            except IcmpUnavailableError, OSError:
+                return []
+            found = [h.address for h in summarize_hops(hops) if h.address]
+            return await look.networks(found, server)
+
+        dns_found, ipv6, ports, *routes = await asyncio.gather(
+            look.check_dns(context.dns_in_use),
+            look.check_ipv6(look.public_ipv6()),
+            look.check_ports(net.resolve),
+            *(way(target_id) for _, target_id in WAYS),
+        )
+        named = [(name, hops) for (name, _), hops in zip(WAYS, routes, strict=True)]
+        return look.as_data(dns_found, ipv6, ports, named)
+
+    data = _simulated_check() if simulate else asyncio.run(work())
+    if scenario:
+        with Database.open(db_path) as db:
+            whose = resolve_scenario(db, scenario)
+            db.checks.save(NetworkCheck(id=new_id(), scenario_id=whose.id, at=utc_now(), data=data))
+    if as_json:
+        _event("done", data=data)
+        return
+    colors = {"ok": "[green]✓[/]", "note": "[cyan]i[/]", "bad": "[red]✗[/]"}
+    for each in look.findings(data):
+        console.print(f"{colors[each.level]} [bold]{each.title}.[/] {each.text}")
+    for name, hops in look.ways(data):
+        if hops:
+            console.print(f"Até {name}: " + " → ".join(f"{h.name} ({h.country})" for h in hops))
+
+
+def _simulated_check() -> dict[str, Any]:
+    from ispbench.tools import interference as look
+
+    near = look.Hop(64500, "Operadora A", "BR")
+    ports = {str(p.number): p.number != 25 for p in look.PORTS}
+    return look.as_data(
+        {"invents": True, "caught": False, "public": True}, "none", ports,
+        [("São Paulo", [near, look.Hop(64501, "Ponto de troca", "BR")]),
+         ("o Google", [near, look.Hop(15169, "Google LLC", "US")]),
+         ("os EUA", [near, look.Hop(64502, "Rede de trânsito", "US"),
+                  look.Hop(14618, "Amazon.com, Inc.", "US")])],
+    )  # fmt: skip
+
+
+def _simulated_world(kind: str) -> Any:
+    """An evening of a home with a few stumbles of each sort, for the screen to show."""
+    import random
+
+    from ispbench.follow import World
+
+    chance, began = random.Random(7), time.monotonic()  # noqa: S311 - made-up numbers
+
+    async def echo(address: str) -> float | None:
+        await asyncio.sleep(0)
+        at = (time.monotonic() - began) % 90
+        router = address == "192.0.2.1"
+        base = 1.5 if router else 9.0 if address == "1.1.1.1" else 14.0
+        if 30 <= at < 34:  # the Wi-Fi
+            base += 180
+        elif 55 <= at < 58 and not router:  # the ISP
+            return None
+        elif 75 <= at < 80 and address not in ("192.0.2.1", "1.1.1.1"):  # the server
+            base += 160
+        return base * chance.uniform(0.9, 1.15)
+
+    def signal() -> float | None:
+        return -79.0 if 27 <= (time.monotonic() - began) % 90 < 36 else -58.0
+
+    name = "São Paulo" if kind == "game" else "Google"
+    return World(echo=echo, router="192.0.2.1", server="203.0.113.7", server_name=name,
+                 signal=signal, traffic=lambda: 0)  # fmt: skip
+
+
+def _real_world(kind: str) -> Any:
+    from ispbench import netinfo
+    from ispbench.follow import ANSWER_S, World
+    from ispbench.targets import Category, builtin_catalog
+
+    context, icmp = netinfo.collect(), _icmp()
+
+    async def echo(address: str) -> float | None:
+        result = await icmp.echo(address, timeout=ANSWER_S)
+        return result.rtt_us / 1000 if result.answered and result.rtt_us is not None else None
+
+    games = [t for t in builtin_catalog().targets if t.category is Category.GAMES]
+    server, name = ("8.8.8.8", "Google")
+    if kind == "game" and games:
+        server, name = games[0].hosts[0], "São Paulo"
+
+    def signal() -> float | None:
+        wifi = netinfo.wifi_now(context) if context.wifi is not None else None
+        return None if wifi is None else wifi.rssi_dbm
+
+    return World(
+        echo=echo, router=context.gateway_v4 or context.gateway_v6, server=server,
+        server_name=name, signal=signal,
+        traffic=lambda: netinfo.interface_bytes(context.interface),
+    )  # fmt: skip
+
+
+@tool_app.command("follow")
+def tool_follow(
+    scenario: Annotated[
+        str, typer.Option("--scenario", "-s", help="Título, id ou começo do id do cenário.")
+    ],
+    meeting: Annotated[
+        bool, typer.Option("--meeting", help="Uma reunião, em vez de um jogo.")
+    ] = False,
+    minutes: Annotated[
+        float, typer.Option("--minutes", help="Para sozinho depois disso.", min=0.1, max=480)
+    ] = 240,
+    title: Annotated[str, typer.Option("--title", help="Um nome para achar depois.")] = "",
+    db_path: DbOption = None,
+    as_json: JsonOption = False,
+    simulate: SimulateOption = False,
+) -> None:
+    """Acompanha um jogo ou uma reunião e explica cada travada. Ctrl+C termina e guarda."""
+    import threading
+
+    from ispbench.analysis.sitting import Kind, unpacked
+    from ispbench.follow import follow
+
+    kind = Kind.MEETING if meeting else Kind.GAME
+    world = _simulated_world(kind) if simulate else _real_world(kind)
+
+    def tell(name: str, fields: dict[str, Any]) -> None:
+        if as_json:
+            _event(name, **fields)
+        elif name == "stumble":
+            console.print(f"[yellow]{textfmt.elapsed(fields['start'])}[/] {fields['text']}")
+
+    with Database.open(db_path) as db:
+        whose = resolve_scenario(db, scenario)
+
+        async def work() -> Any:
+            stop, loop = asyncio.Event(), asyncio.get_running_loop()
+
+            def listen() -> None:
+                # A line, or the app gone: both mean the end.
+                sys.stdin.readline()
+                with contextlib.suppress(RuntimeError):
+                    loop.call_soon_threadsafe(stop.set)
+
+            if as_json:
+                threading.Thread(target=listen, daemon=True).start()
+            with contextlib.suppress(NotImplementedError, ValueError):
+                import signal
+
+                for number in (signal.SIGINT, signal.SIGTERM):
+                    loop.add_signal_handler(number, stop.set)
+            return await follow(db, whose.id, world, kind, stop, title=title,
+                                most_s=60 * minutes, on_event=tell)  # fmt: skip
+
+        made = asyncio.run(work())
+    if as_json:
+        _event("finished", session=None if made is None else made.id)
+        return
+    if made is None:
+        console.print("Foi curto demais para guardar: são precisos 30 segundos.")
+        return
+    console.print(unpacked(made.data).text)
 
 
 def _simulated_walk(turn: int) -> tuple[str, float, float | None]:

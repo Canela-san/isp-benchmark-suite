@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 
 from ispbench import __version__, textfmt
 from ispbench.analysis.compare import lowered
+from ispbench.analysis.sitting import Kind
 from ispbench.domain import Profile
 from ispbench.domain.models import Arranged
 from ispbench.environment import connection_of
@@ -53,6 +54,7 @@ from ispbench.gui.pages.outages import OutagesPage
 from ispbench.gui.pages.run import RunPage
 from ispbench.gui.pages.scenarios import ScenariosPage, edit_scenario
 from ispbench.gui.pages.settings import THEMES, SettingsPage
+from ispbench.gui.pages.sitting import SittingPage
 from ispbench.gui.pages.tools import ToolsPage
 from ispbench.gui.pages.wizard import Wizard
 from ispbench.gui.toast import Toast
@@ -205,6 +207,10 @@ class MainWindow(QMainWindow):
         self._think.timeout.connect(self._think_ahead)
         self.ctx.closing.connect(self._think.stop)
         self._think.start()
+        self.sitting = SittingPage(self.ctx)
+        self.sitting.over.connect(self.measurement_over.emit)
+        self.sitting.over.connect(lambda: self._show_live(""))
+        self.home.follow.connect(self._follow)
         self.lan = LanPage(self.ctx)
         self.lan.compare_requested.connect(self._compare_pair)
         self.lan.over.connect(self.measurement_over.emit)
@@ -232,6 +238,7 @@ class MainWindow(QMainWindow):
             "isps": self.isps,
             "lan": self.lan,
             "tools": self.tools,
+            "sitting": self.sitting,
             "settings": self.settings,
             "measuring": self.measuring,
             "run": self.run_page,
@@ -503,7 +510,7 @@ class MainWindow(QMainWindow):
             if refresh is not None and key not in ("run", "measuring"):
                 refresh()
         motion.show(self.pages, widget)
-        parent = {"measuring": "home", "run": self._run_origin}.get(key, key)
+        parent = {"measuring": "home", "sitting": "home", "run": self._run_origin}.get(key, key)
         nav = self.nav_buttons.get(parent)
         if nav is not None:
             nav.setChecked(True)
@@ -522,12 +529,17 @@ class MainWindow(QMainWindow):
             self.live.setText("  " + tr("Medindo… ver"))
         elif self.ready is not None:
             self.live.setText("  " + tr("Resultado pronto: ver"))
+        elif self.sitting.running:
+            self.live.setText("  " + tr("Acompanhando… ver"))
         self.live.setAccessibleName(self.live.text().strip())
-        self.live.setVisible((running and key != "measuring") or self.ready is not None)
+        following = self.sitting.running and key != "sitting"
+        self.live.setVisible(
+            (running and key != "measuring") or self.ready is not None or following
+        )
 
     def _live_clicked(self) -> None:
         if self.ready is None:
-            self.show_screen("measuring")
+            self.show_screen("measuring" if self.measuring.running else "sitting")
             return
         run_id, mode = self.ready
         self.open_run(run_id, mode)
@@ -603,6 +615,11 @@ class MainWindow(QMainWindow):
             else:
                 self._dirty.add(key)
         self._think.start()
+
+    def _follow(self, kind: str) -> None:
+        self.show_screen("sitting")
+        if kind:
+            self.sitting.begin(Kind(kind))
 
     def _open_isps(self, tab: str) -> None:
         self.show_screen("isps")
@@ -711,6 +728,7 @@ class MainWindow(QMainWindow):
         self.compare.shut_down()
         self._think.stop()
         self.isps.shut_down()
+        self.sitting.shut_down()
 
     # --- opening and closing --------------------------------------------------------------------
 

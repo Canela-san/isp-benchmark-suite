@@ -8,7 +8,7 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from functools import partial
 
-from PySide6.QtCore import QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QBoxLayout,
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMenu,
     QProgressBar,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -29,7 +30,7 @@ from ispbench.campaigns.plan import Stage
 from ispbench.deciding import Found
 from ispbench.domain import Medium, Profile, Scenario
 from ispbench.environment import signal_word
-from ispbench.gui import charts, dialogs, library
+from ispbench.gui import charts, dialogs, icons, library
 from ispbench.gui.cable_card import cable_notice
 from ispbench.gui.context import AppContext
 from ispbench.gui.dns_help import notice_card
@@ -129,6 +130,8 @@ class HomePage(Page):
     """A scenario and two of its rooms."""
     open_map = Signal()
     open_outages = Signal()
+    follow = Signal(str)
+    """``game`` or ``meeting``: follow it from now on; empty to see the ones of before."""
     open_isps = Signal(str)
     """The tab of the ISPs to open."""
     see_example = Signal()
@@ -462,6 +465,26 @@ class HomePage(Page):
         self.refresh()
         QTimer.singleShot(0, lambda: self.verticalScrollBar().setValue(place))
 
+    def _follow_line(self) -> QHBoxLayout:
+        """For who is about to play or to talk, one click away."""
+        t = self.ctx.tokens
+        made = []
+        choices = (("game", "gamepad-2", tr("Vou jogar")),
+                   ("meeting", "video", tr("Vou entrar numa reunião")))  # fmt: skip
+        for kind, icon_name, text in choices:
+            each = QToolButton()
+            each.setProperty("role", "onDark")
+            each.setText(f" {text}")
+            each.setAccessibleName(text)
+            each.setIcon(icons.icon(icon_name, t.sidebar_text, 16))
+            each.setIconSize(icons.size(16))
+            each.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            each.setCursor(Qt.CursorShape.PointingHandCursor)
+            each.setToolTip(tr("Acompanha a conexão enquanto durar e explica cada travada."))
+            each.clicked.connect(partial(self.follow.emit, kind))
+            made.append(each)
+        return row(*made, None, spacing=6)
+
     def _hero(self, scenario: Scenario, last: Measured | None, connection: str | None) -> HeroFrame:
         t = self.ctx.tokens
         title, description = scenario.title, labels.describe(scenario)
@@ -496,6 +519,7 @@ class HomePage(Page):
         actions = row(test, slow, None, spacing=14)
         actions_width = test.minimumSizeHint().width() + slow.minimumSizeHint().width() + 14
         left.addLayout(actions)
+        left.addLayout(self._follow_line())
         left.addSpacing(4)
         left.addLayout(self._where_line(scenario))
         left.addLayout(self._profile_line())

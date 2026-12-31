@@ -15,6 +15,8 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 - **O plano serve?** Diga o que a casa usa ao mesmo tempo e veja se dá conta, e se um plano menor já bastaria.
 - **O que mudou:** desde quando a internet melhorou ou piorou, o resumo de cada mês para copiar, e um aviso no Início quando o dia sai do normal.
 - **Reclamar:** um diário dos contatos com a operadora, com protocolo e prazo, o caminho até a Anatel, e o texto e o relatório prontos.
+- **Vou jogar e Vou entrar numa reunião:** dois botões no Início. O app acompanha a conexão segundo a segundo, sem pesar, e explica cada travada: foi o Wi-Fi, o computador, a operadora ou o servidor. As sessões ficam guardadas, e as campanhas não testam a velocidade nessa hora.
+- **Caminho,** em Operadoras: se o DNS inventa endereços ou é desviado, se o IPv6 funciona, se há portas fechadas, por quais empresas os dados passam, quando o caminho mudou, e quanto a VPN custa. No terminal, `ispbench tool network` e `ispbench tool follow`.
 - **Arraste um arquivo `.ispbench` para a janela** para importar.
 - **Mobiliar a casa:** de 15 móveis para mais de 70, separados por cômodo, com 13 cores para escolher. Há pisos (madeira, taco, porcelanato, azulejo, grama…), mureta, guarda-corpo, divisa sem parede, portão de garagem e porta de vidro. "Sem cores, só as linhas", em Mostrar, volta ao desenho simples.
 - **A casa em 3D.** Um botão no Mapa ergue a planta como uma maquete, com os móveis e as cores do sinal no chão. Gire com o mouse, aproxime com a roda e salve a imagem.

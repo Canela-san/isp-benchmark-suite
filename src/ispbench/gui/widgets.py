@@ -990,6 +990,8 @@ def clear_layout(layout: QLayout) -> None:
             inner = item.layout()
             if inner is not None:
                 clear_layout(inner)
+                # Or it would outlive its cards, and a page would go on arranging them (Page.fit).
+                inner.deleteLater()
 
 
 __all__ = [

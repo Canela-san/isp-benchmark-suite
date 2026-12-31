@@ -38,8 +38,13 @@ O ISP Bench mede a sua internet no seu computador, para você. Não há conta, n
 | Ao criar um cenário, quando o app preenche a operadora | Cloudflare e o seu roteador | uma pergunta sem dados seus: a resposta diz qual é a operadora e o modelo do roteador. Não acontece se você usa outro teste de velocidade |
 | No teste de velocidade do M-Lab, só se você aceitar antes | M-Lab | dados aleatórios. **O M-Lab publica cada resultado com o IP de quem testou** |
 | Ao saber o tipo de NAT | servidores STUN públicos | uma pergunta sem conteúdo |
+| Em "Vou jogar" e "Vou entrar numa reunião" | o seu roteador, a Cloudflare e a Steam (jogo) ou o Google (reunião) | uma sonda por segundo enquanto durar, menos de 2 MB por hora. O app não sabe qual jogo é, nem com quem você fala |
+| Em Operadoras, Caminho, quando você clica em Conferir | o DNS que você usa, a Cloudflare, o Gmail e o GitHub | nomes inventados, para ver se o DNS mente, e conexões abertas e fechadas sem dados, para ver quais portas passam. A rota até a Steam, o Google e a Amazon também é traçada, com as mesmas sondas de uma medição |
+| Na mesma conferência | Team Cymru, pelo DNS que você usa | os endereços públicos dos equipamentos do caminho, para saber de que empresa é cada um. O seu IP não é perguntado |
 | Nas Ferramentas | o endereço que você digitar e os DNS comparados | a consulta que você pediu |
 | No teste da rede local | o seu outro computador | dados aleatórios, sem sair da sua casa |
+
+**Fica só no computador:** quanto você paga e o que a casa usa, os contatos com a operadora e os protocolos, as sessões de jogo e de reunião, e as conferências do caminho. Destas, o app guarda o nome das empresas por onde os dados passam, e nunca um endereço.
 
 ## O que vai numa exportação
 
