@@ -98,6 +98,8 @@ footer h3 { margin-top: 0; color: var(--ink); }
 footer dl { display: grid; grid-template-columns: 160px 1fr; gap: 4px 16px; margin: 0 0 16px; }
 footer dt { font-weight: 600; color: var(--ink); }
 footer dd { margin: 0; }
+.complaint .item { padding-left: 18px; position: relative; }
+.complaint .item::before { content: ""; position: absolute; left: 2px; top: .62em; width: 7px; height: 7px; border-radius: 50%; background: var(--yellow, #FFC21A); }
 @media (max-width: 720px) {
   header.band, main, footer { padding-left: 20px; padding-right: 20px; }
   .numbers { grid-template-columns: repeat(2, 1fr); }
@@ -131,6 +133,29 @@ footer dd { margin: 0; }
   <p class="lede">{{ sections|length }} {{ "cenário" if sections|length == 1 else "cenários" }}, {{ total.n }} medições. Cada número abaixo vem das medições feitas neste computador; nada foi enviado a lugar nenhum para gerar este relatório.</p>
   {% else %}
   <p class="lede">Nenhuma medição para mostrar ainda.</p>
+  {% endif %}
+
+  {% if complaint %}
+  <section class="complaint">
+    <h2>Reclamação</h2>
+    {% for line in complaint.letter.split("\n") %}
+    <p class="{{ 'item' if line.startswith('- ') else '' }}">{{ line[2:] if line.startswith("- ") else line }}</p>
+    {% endfor %}
+    {% if complaint.contacts %}
+    <h3>Contatos</h3>
+    <table>
+      <thead><tr><th>Quando</th><th>Com quem</th><th>Por onde</th><th>Protocolo</th><th>O que disseram</th></tr></thead>
+      <tbody>
+      {% for when, who, channel, protocol, notes in complaint.contacts %}
+      <tr><td>{{ when }}</td><td>{{ who }}</td><td>{{ channel }}</td><td>{{ protocol or "—" }}</td><td>{{ notes }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    {% if complaint.weak %}
+    <div class="note"><p>Limites destes números:</p>{% for line in complaint.weak %}<p>{{ line }}</p>{% endfor %}</div>
+    {% endif %}
+  </section>
   {% endif %}
 
   {% for s in sections %}

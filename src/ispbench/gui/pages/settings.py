@@ -664,17 +664,22 @@ class SettingsPage(Page):
         )  # fmt: skip
 
     def _import(self) -> None:
-        from ispbench.exchange.ispbench_file import InvalidExportError, import_file
-
         if self._busy():
             return
         chosen, _ = QFileDialog.getOpenFileName(
             self, tr("Importar arquivo"), self._documents(), tr("Arquivo do ISP Bench (*.ispbench)")
         )
-        if not chosen:
+        if chosen:
+            self.bring(Path(chosen))
+
+    def bring(self, path: Path) -> None:
+        """Import a file of the app, or say why not."""
+        from ispbench.exchange.ispbench_file import InvalidExportError, import_file
+
+        if self._busy():
             return
         try:
-            result = import_file(self.ctx.db, Path(chosen))
+            result = import_file(self.ctx.db, path)
         except (InvalidExportError, OSError, ValueError) as exc:
             dialogs.inform(
                 self,

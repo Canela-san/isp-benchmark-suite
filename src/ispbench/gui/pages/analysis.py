@@ -1567,7 +1567,7 @@ class AnalysisPage(QWidget):
         dialog.deleteLater()
 
     def _report(self) -> None:
-        """The one with the rules of Anatel, of the scenarios that are in the sides."""
+        """The one for a complaint, of the scenarios that are in the sides."""
         if self.answer is None:
             return
         found = {s.id: s for side in self.answer.sides for s in side.scenarios}

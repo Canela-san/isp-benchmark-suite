@@ -13,7 +13,7 @@ CREATE TABLE contact (
     id              TEXT PRIMARY KEY,
     scenario_id     TEXT NOT NULL REFERENCES scenario(id) ON DELETE CASCADE,
     at              TEXT NOT NULL,
-    who             TEXT NOT NULL DEFAULT 'isp',        -- isp, regulator, consumer, other
+    who             TEXT NOT NULL DEFAULT 'isp',        -- isp, ombudsman, regulator, consumer, other
     channel         TEXT NOT NULL DEFAULT 'phone',      -- phone, chat, app, site, visit, other
     protocol        TEXT NOT NULL DEFAULT '',
     notes           TEXT NOT NULL DEFAULT '',

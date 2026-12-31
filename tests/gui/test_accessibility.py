@@ -94,9 +94,9 @@ def test_screens_have_keyboard_shortcuts(
     qtbot: QtBot, window: MainWindow, two_scenarios: tuple[Scenario, Scenario]
 ) -> None:
     keys = (
-        "home", "map", "campaigns", "outages", "scenarios", "history", "compare", "lan", "tools",
+        "home", "map", "campaigns", "outages", "scenarios", "history", "compare", "isps", "lan",
     )  # fmt: skip
-    for number, key in [*enumerate(keys, 1), (0, "settings")]:
+    for number, key in [*enumerate(keys, 1), (0, "tools"), (",", "settings")]:
         qtbot.keySequence(window, QKeySequence(f"Ctrl+{number}"))
         assert window.pages.currentWidget() is window.screens[key], key
 

@@ -63,6 +63,11 @@ class ExportOptions:
     include_notes: bool = True
     """Titles, notes, tags and rooms of the runs, the events and the floor plans (the title and the
     description of the scenario always go)."""
+    include_runs: bool = True
+    """Without them, and without the outages, it is the start of a scenario for another computer
+    to go on with (``kit``)."""
+    campaigns: tuple[Campaign, ...] = ()
+    """More schedules to go along, of the scenarios exported."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +163,12 @@ def export_file(db: Database, path: Path, options: ExportOptions | None = None) 
                             campaign = dataclasses.replace(campaign, room=None)
                         target.campaigns.insert(campaign)
                         campaigns.add(campaign.id)
+                    for campaign in options.campaigns:
+                        if campaign.scenario_id == scenario.id and campaign.id not in campaigns:
+                            target.campaigns.insert(campaign)
+                            campaigns.add(campaign.id)
+                    if not options.include_runs:
+                        continue
                     for span in db.outages.spans(scenario.id):
                         target.outages.insert_span(span)
                     for outage in db.outages.list(scenario.id):
@@ -170,7 +181,7 @@ def export_file(db: Database, path: Path, options: ExportOptions | None = None) 
                 for event in db.milestones.list() if options.include_notes else ():
                     if event.scenario_id in going:
                         target.milestones.insert(event)
-                for scenario in scenarios:
+                for scenario in scenarios if options.include_runs else ():
                     for run in db.runs.select(scenario_id=scenario.id, newest_first=False):
                         bundle = db.runs.bundle(run.id, samples=True)
                         if bundle is None:
@@ -199,6 +210,14 @@ def export_file(db: Database, path: Path, options: ExportOptions | None = None) 
             conn.execute("VACUUM")
         shutil.move(temporary, path)
     return ExportReport(path=path, scenarios=len(scenarios), runs=runs)
+
+
+def kit(db: Database, path: Path, scenario: Scenario, campaign: Campaign | None) -> ExportReport:
+    """For the computer of the other home: the scenario and its schedule, with nothing measured.
+    What it measures comes back in a file of its own, to the same scenario."""
+    options = ExportOptions(scenario_ids=(scenario.id,), include_notes=False, include_runs=False,
+                            campaigns=() if campaign is None else (campaign,))  # fmt: skip
+    return export_file(db, path, options)
 
 
 # --- import ---------------------------------------------------------------------------------------

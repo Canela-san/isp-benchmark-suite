@@ -355,6 +355,45 @@ Se a velocidade de um lado veio do M-Lab e a do outro da Cloudflare, o app avisa
 
 O app, o relatório e `ispbench analyze` usam a mesma conta (`src/ispbench/explore/`), e um teste confere que dão os mesmos números.
 
+## Placar da operadora
+
+A tela **Operadoras** dá até cinco notas de 0 a 10 a cada cenário (`src/ispbench/analysis/scoreboard.py`). Contam os últimos 90 dias medidos de cada um, e só o cabo quando há 3 dias ou mais por cabo. Medições com VPN ficam de fora.
+
+| Nota | Média de |
+|---|---|
+| **Entrega** | quanto do plano chega das 19h às 23h; em quantas medições o download passou de 80% do contratado; quanto do upload chega |
+| **Constância** | o pior download do dia contra o melhor do mesmo dia; quanto a velocidade se mantém dentro de um teste |
+| **Resposta** | latência normal; latência nos piores 5%; quanto ela sobe com a rede ocupada |
+| **Quedas** | tempo no ar; quedas por mês; quanto cada uma dura. Só as da operadora, vistas pelo vigia |
+| **Chamadas e jogos** | jitter, perda, microcortes e a nota de chamada |
+
+Cada número vira uma nota por uma escala de pontos ligados por retas. Alguns exemplos: 15 ms de latência valem 9 e 60 ms valem 4; 80% do plano vale 7; 4 quedas por mês valem 6,5. A lista completa está no código, ao lado de cada nome.
+
+- **O dia é a unidade.** Primeiro sai o valor de cada dia, e depois a média dos dias. Nenhuma nota aparece com menos de 3 dias.
+- **A faixa em volta da nota** diz até onde ela pode mudar. O app refaz a conta sem um dia de cada vez, e vê o quanto a nota balança (jackknife, 95%). Em Quedas, a faixa nunca é menor do que o efeito de uma queda a mais: dez dias sem cair não prometem um mês sem cair.
+- **Uma operadora só ganha uma pergunta** quando a distância entre as duas notas passa de 0,5 e da dúvida das duas juntas.
+- **A nota geral** só existe depois que você diz o que importa. "Importa muito" pesa 3 vezes "Importa".
+
+### Comparação justa
+
+Antes de dizer quem ganha, o app confere o que poderia explicar a diferença sozinho: dias suficientes (7 de cada lado, para ter um fim de semana), cabo nos dois, mesmos horários, mesmo computador, mesmo teste de velocidade, nada segurando a velocidade e a mesma época (até 45 dias entre um lado e o outro). O **próximo passo** é o que falta, um de cada vez.
+
+### O plano serve?
+
+Você diz o que a casa faz ao mesmo tempo, e o app soma. Os números vêm de quem oferece o serviço: Netflix ([15 Mbps em 4K](https://help.netflix.com/pt/node/306)), Zoom ([3,0 e 3,8 Mbps em 1080p](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0060748)) e Twitch ([6 Mbps em 1080p](https://help.twitch.tv/s/article/broadcasting-guidelines)), alguns com folga escrita na tela. Do outro lado está a velocidade que 9 em cada 10 medições alcançam no horário de pico. Serve com folga quando sobra o dobro; serve quando sobram 30%.
+
+### O que mudou
+
+O app põe os dias em fila e testa todos os lugares onde ela poderia ser cortada em duas. O corte vira uma mudança quando três coisas acontecem: há pelo menos 4 dias de cada lado, a diferença é uma que se nota (a mesma régua da Análise), e o acaso faria um corte assim em **algum** lugar da fila em menos de 5% das vezes. Em 40 conexões inventadas que só variavam, ele viu mudança em no máximo 2.
+
+"Hoje saiu do normal" compara o dia com os 28 anteriores, com pelo menos 5 deles medidos.
+
+## Reclamar com o que foi medido
+
+A aba **Reclamar** junta o que o mês mostra contra a operadora, o que ela poderia responder, cada contato que você anotou e um texto pronto para colar. O caminho segue o [site da Anatel](https://www.gov.br/anatel/pt-br/consumidor/quer-reclamar/reclamacao) (consulta em 31/12/2026): primeiro a operadora, com protocolo; depois a ouvidoria dela; depois a Anatel, que dá 10 dias corridos para a resposta.
+
+Uma queda curta no mês não vira reclamação: são precisas 4, ou uma hora fora do ar.
+
 ## Diagnóstico guiado
 
 O botão **Está lento agora?** faz uma medição rápida e procura onde está o problema, trecho por trecho: o computador, o roteador, a operadora, a internet e o DNS. As perguntas seguem esta ordem, e a primeira que responder "sim" dá o diagnóstico (versão 5, `src/ispbench/analysis/diagnosis.py`):
@@ -394,9 +433,11 @@ Quando o DNS em uso não acha um dos destinos da medição, o app pergunta ao da
 
 ## Indicadores no estilo da Anatel
 
-A regulamentação da banda larga fixa pede que, das 10h às 22h, a velocidade instantânea chegue a pelo menos 40% da contratada em 95% das medições, e que a média do mês chegue a 80%. Quando o cenário tem a velocidade do plano, o app calcula esses dois números com as suas medições, mês a mês, a partir de 10 medições no mês.
+A norma de qualidade de 2011 pedia que, das 10h às 22h, a velocidade instantânea chegasse a pelo menos 40% da contratada em 95% das medições, e que a média do mês chegasse a 80%. Quando o cenário tem a velocidade do plano, o app calcula esses dois números com as suas medições, mês a mês, a partir de 10 medições no mês.
 
-**Não é uma medição oficial**: a oficial é feita por entidade credenciada pela Anatel. Serve como registro para conversar com a operadora ou abrir uma reclamação. Confira a regulamentação em vigor antes de se apoiar nas porcentagens.
+**Não é uma medição oficial**: a oficial é feita por entidade credenciada pela Anatel. Serve como registro para conversar com a operadora ou abrir uma reclamação.
+
+**As porcentagens são uma referência, e não a regra de hoje.** Elas vêm da [Resolução 574/2011](https://informacoes.anatel.gov.br/legislacao/resolucoes/2011/57-resolucao-574), que o site da Anatel marca como revogada pela [717/2019](https://informacoes.anatel.gov.br/legislacao/resolucoes/2019/1371-resolucao-717). A norma nova mede o cumprimento da velocidade de outro jeito, e não traz uma porcentagem no texto (consulta em 31/12/2026).
 
 ## Seus dados
 

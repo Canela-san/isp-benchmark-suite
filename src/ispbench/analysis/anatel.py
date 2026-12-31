@@ -1,13 +1,13 @@
 """Anatel-style indicators for fixed broadband (docs/plano/03-metodologia.md, 3.14).
 
-The regulation (SCM quality indicators) asks that, in the busy period from 10h to 22h, the
-instantaneous speed reaches at least 40% of the contracted speed in 95% of the measurements, and
-that the monthly average reaches 80%. These two numbers are computed here over the person's own
+The quality rules of 2011 (Resolution 574) asked that, in the busy period from 10h to 22h, the
+instantaneous speed reached at least 40% of the contracted speed in 95% of the measurements, and
+that the monthly average reached 80%. These two numbers are computed here over the person's own
 runs, month by month.
 
-**This is not an official measurement**: the official one is made by an entity accredited by
-Anatel. It works as a record for talking to the ISP or filing a complaint. Check the current
-regulation before relying on the percentages.
+**They are a yardstick, not the law of today**: Anatel's site marks that resolution as revoked by
+Resolution 717/2019 (read on 2026-12-31), whose text has no percentage. Nor is this an official
+measurement. It works as a record for talking to the ISP or filing a complaint.
 """
 
 from __future__ import annotations
@@ -26,6 +26,8 @@ MIN_RUNS = 10
 
 DISCLAIMERS = (
     "Não é uma medição oficial: a oficial é feita por entidade credenciada pela Anatel.",
+    "As metas de 40% e 80% são da Resolução 574/2011, que a Anatel marca como revogada pela "
+    "717/2019. Elas ficam aqui como referência conhecida, e não como regra em vigor.",
     "Serve como registro para conversar com a operadora ou abrir uma reclamação.",
 )
 

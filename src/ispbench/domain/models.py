@@ -457,6 +457,30 @@ class Milestone:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class Contact:
+    """One time the person talked to the ISP, or to who watches over it, about a problem."""
+
+    id: str
+    scenario_id: str
+    at: str
+    who: str = "isp"
+    """``isp``, ``ombudsman``, ``regulator``, ``consumer`` or ``other``."""
+    channel: str = "phone"
+    """``phone``, ``chat``, ``app``, ``site``, ``visit`` or ``other``."""
+    protocol: str = ""
+    notes: str = ""
+    promised_for: str | None = None
+    """The day they said it would be solved, ``YYYY-MM-DD``."""
+    solved: bool = False
+    created_at: str
+    updated_at: str
+
+    def __post_init__(self) -> None:
+        if self.promised_for is not None:
+            date.fromisoformat(self.promised_for)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Arranged:
     """A panel or a filter the person gave a name (``ispbench.explore`` reads ``data``)."""
 

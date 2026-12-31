@@ -20,11 +20,13 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from ispbench import labels, textfmt
 from ispbench.analysis.verdicts import Verdict
 from ispbench.campaigns import courtesy, plan, service
 from ispbench.campaigns.plan import Stage
+from ispbench.deciding import Found
 from ispbench.domain import Medium, Profile, Scenario
 from ispbench.environment import signal_word
 from ispbench.gui import charts, dialogs, library
@@ -32,6 +34,7 @@ from ispbench.gui.cable_card import cable_notice
 from ispbench.gui.context import AppContext
 from ispbench.gui.dns_help import notice_card
 from ispbench.gui.home_chart import HomeChart
+from ispbench.gui.isps.lately import today_text
 from ispbench.gui.rooms import RoomCombo
 from ispbench.gui.widgets import (
     Card,
@@ -126,6 +129,8 @@ class HomePage(Page):
     """A scenario and two of its rooms."""
     open_map = Signal()
     open_outages = Signal()
+    open_isps = Signal(str)
+    """The tab of the ISPs to open."""
     see_example = Signal()
     discarded = Signal(str)
     """The last run went to the trash."""
@@ -138,6 +143,8 @@ class HomePage(Page):
         """Of each scenario, the connection whose numbers are on the screen."""
         self._chosen_room: dict[str, str] = {}
         """The same for the room; ``WHOLE_HOME`` for all of them together."""
+        self._known: Found | None = None
+        self.next_place: QWidget | None = None
         self._via = QWidget()
         ctx.connected.changed.connect(self._show_via)
         self._look = QTimer(self)
@@ -206,6 +213,10 @@ class HomePage(Page):
         changed = self._scene_notice(recent, scenario)
         if changed is not None:
             self.add(changed)
+        self.next_place = QWidget()
+        self.next_place.setLayout(column(spacing=16))
+        self.add(self.next_place)
+        self._show_next()
         notice = self._dns_notice(recent)
         if notice is not None:
             self.add(notice)
@@ -743,6 +754,65 @@ class HomePage(Page):
     def _discard(self, run_id: str) -> None:
         library.throw_away(self.ctx, [run_id])
         self.discarded.emit(run_id)
+
+    def show_known(self, found: Found) -> None:
+        """What the screen of the ISPs worked out: it only lands here, without anything being read
+        again."""
+        self._known = found
+        if self.next_place is not None and isValid(self.next_place):
+            self._show_next()
+
+    def _show_next(self) -> None:
+        """A day out of the usual, and the next step of the comparison."""
+        place, found, ctx = self.next_place, self._known, self.ctx
+        layout = place.layout() if place is not None else None
+        if place is None or layout is None:
+            return
+        clear_layout(layout)
+        active = ctx.active_scenario()
+        cards = []
+        if found is not None and active is not None and found.question.active == active.id:
+            if found.news is not None and any(t.odd for t in found.news.today):
+                cards.append(self._odd_day(today_text(found.news.today)))
+            step = self._next_step(found)
+            if step is not None:
+                cards.append(step)
+        for card in cards:
+            layout.addWidget(card)
+        place.setVisible(bool(cards))
+
+    def _odd_day(self, text: str) -> Card:
+        card = Card(role="quiet", margins=(20, 14, 20, 14))
+        card.setObjectName("oddDay")
+        line = row(label(text), spacing=12)
+        line.setStretch(0, 1)
+        line.addWidget(link(tr("Ver o que mudou"), partial(self.open_isps.emit, "news")))
+        card.add(line)
+        return card
+
+    def _next_step(self, found: Found) -> Card | None:
+        between, ctx = found.versus, self.ctx
+        if between is None or between.guide.step.kind == "done":
+            return None
+        step = between.guide.step
+        key = f"{between.a.scenario.id}:{between.b.scenario.id}:{step.kind}"
+        if key == ctx.config.step_off:
+            return None
+        card = Card(role="quiet", margins=(20, 14, 20, 14))
+        card.setObjectName("nextStep")
+
+        def hide() -> None:
+            ctx.save_config(ctx.config.with_(step_off=key))
+            self._show_next()
+
+        words = column(label(tr("Próximo passo para comparar"), "label"), label(step.text),
+                       spacing=1)  # fmt: skip
+        line = row(spacing=12)
+        line.addLayout(words, 1)
+        line.addWidget(link(tr("Abrir a comparação"), partial(self.open_isps.emit, "versus")))
+        line.addWidget(link(tr("Esconder"), hide))
+        card.add(line)
+        return card
 
     def _scene_notice(self, recent: list[Measured], scenario: Scenario) -> Card | None:
         """Another router or another computer in the middle of a scenario: offer to split it."""

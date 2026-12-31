@@ -219,7 +219,7 @@ Segundo a [página de indicadores de banda larga fixa da Anatel](https://www.gov
 - não é uma medição oficial (a oficial é feita por entidade credenciada pela Anatel);
 - serve como registro para conversar com a operadora ou abrir reclamação.
 
-Antes de lançar, conferir no regulamento vigente se os percentuais continuam esses.
+**Conferido em 31/12/2026:** esses percentuais são da Resolução 574/2011, que o site da Anatel marca como revogada pela 717/2019. A 717 não traz percentual no texto. O app mantém os dois números como referência conhecida e diz isso no relatório.
 
 ## 3.15 Versão da metodologia
 

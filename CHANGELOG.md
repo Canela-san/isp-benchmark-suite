@@ -9,6 +9,13 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 - **Simular o Wi-Fi.** Uma aba nova no Mapa mostra como o sinal se espalha pela casa, a partir da planta, mesmo antes de medir. Arraste o roteador, ponha um repetidor e veja o sinal, a velocidade esperada e qual aparelho atende cada cômodo, em 2,4, 5 e 6 GHz. Cada lugar medido deixa a conta mais parecida com a sua casa, e a tela diz quanto ela erra ([como é feita](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#simulação-do-wi-fi)).
 - **O melhor lugar para o roteador, com margem.** O app aprende com as medições quanto cada parede e cada canto seguram o sinal, mesmo o que não dá para desenhar, como ferragem e armários de metal. Com isso marca no mapa onde o aparelho rende mais, a área em que ele serve quase tão bem e de quanto a quanto pode ser o ganho. A camada **O que segura o sinal** mostra o que foi descoberto ([como é feito](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#o-que-a-planta-não-mostra)).
 - **Mudar o roteador de lugar de verdade.** O app pergunta se ele mudou mesmo ou só no desenho. As medições antigas continuam valendo para o lugar antigo, e o mapa passa a usar só as novas.
+- **Operadoras, uma tela para escolher.** Cinco notas de 0 a 10 para cada uma (Entrega, Constância, Resposta, Quedas, Chamadas e jogos), com a faixa de até onde cada nota ainda pode mudar. Diga o que importa para você e sai uma nota só ([como é feito](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#placar-da-operadora)).
+- **Comparação guiada.** O app confere se a comparação é justa e diz o próximo passo, aqui e no Início. Para medir a outra operadora, ele cria um arquivo com o mesmo cenário e os mesmos horários, para levar à outra casa.
+- **Preço:** quanto custa cada Mbps que chega no horário de pico, em quantos meses a troca se paga e quanto se economiza no primeiro ano. Fica só no computador.
+- **O plano serve?** Diga o que a casa usa ao mesmo tempo e veja se dá conta, e se um plano menor já bastaria.
+- **O que mudou:** desde quando a internet melhorou ou piorou, o resumo de cada mês para copiar, e um aviso no Início quando o dia sai do normal.
+- **Reclamar:** um diário dos contatos com a operadora, com protocolo e prazo, o caminho até a Anatel, e o texto e o relatório prontos.
+- **Arraste um arquivo `.ispbench` para a janela** para importar.
 - **Mobiliar a casa:** de 15 móveis para mais de 70, separados por cômodo, com 13 cores para escolher. Há pisos (madeira, taco, porcelanato, azulejo, grama…), mureta, guarda-corpo, divisa sem parede, portão de garagem e porta de vidro. "Sem cores, só as linhas", em Mostrar, volta ao desenho simples.
 - **A casa em 3D.** Um botão no Mapa ergue a planta como uma maquete, com os móveis e as cores do sinal no chão. Gire com o mouse, aproxime com a roda e salve a imagem.
 - **Marcar o lugar com precisão:** ao clicar no mapa, aparece a distância até as paredes, como numa trena. As setas acertam o ponto, e Shift anda de 5 em 5 cm.
@@ -18,6 +25,8 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 - **O app ficou fluido com milhares de medições.** Com 6 mil no banco e 2 mil na planta, abrir o Mapa ou o Histórico prendia a janela por 7 a 8 segundos, e agora leva uma fração de segundo. Arrastar móveis e paredes, dar zoom e sair da edição também ([como](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/adr/0022-tela-primeiro.md)).
 - **O mapa erra menos.** Cada lugar ouve só os 8 pontos mais próximos, e o roteador e as paredes entram na conta quando os próprios pontos mostram que ajudam. O painel diz quanto a cor erra entre um ponto e outro.
 - **"Mover o roteador" virou a aba Simular,** e não pede mais 8 lugares medidos.
+- **As metas de 40% e 80% aparecem como referência, e não como regra atual.** Elas são da Resolução 574/2011, que a Anatel marca como revogada. O relatório e a metodologia agora dizem isso.
+- **Configurações abre com Ctrl+vírgula,** e os números de Ctrl+1 a Ctrl+0 seguem a ordem do menu.
 - **"Apagar todos os meus dados" pergunta sobre a planta.** Antes, o desenho da casa saía junto sem aviso. Agora a tela diz tudo o que vai sair, e a planta fica, a menos que você desmarque. O Mapa a oferece ao próximo cenário.
 - **Apagar uma planta pode ser desfeito** com Ctrl+Z até fechar o app, com a imagem de fundo e os pontos medidos.
 

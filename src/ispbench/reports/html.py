@@ -84,6 +84,16 @@ picture, with it inside)``. Whoever can draw gives it: the command line has no l
 with."""
 
 
+@dataclass(frozen=True, slots=True)
+class ComplaintView:
+    """What the person sends to the ISP, and each time they talked to it."""
+
+    letter: str
+    weak: tuple[str, ...]
+    contacts: list[tuple[str, str, str, str, str]]
+    """When, who, by which way, the protocol and what they said."""
+
+
 @dataclass(slots=True)
 class ScenarioSection:
     scenario: Scenario
@@ -330,6 +340,7 @@ def render(
     *,
     title: str,
     generated_at: datetime,
+    complaint: ComplaintView | None = None,
 ) -> str:
     template_text = (
         resources.files("ispbench.reports").joinpath("report.html.j2").read_text("utf-8")
@@ -337,6 +348,7 @@ def render(
     template = _environment().from_string(template_text)
     return template.render(
         title=title,
+        complaint=complaint,
         sections=sections,
         comparisons=comparisons,
         generated_at=textfmt.when(generated_at, year=True),
@@ -359,6 +371,7 @@ def build(
     title: str = "Qualidade da internet",
     generated_at: datetime | None = None,
     maps: Maps | None = None,
+    complaint: ComplaintView | None = None,
 ) -> str:
     sections: list[ScenarioSection] = []
     everything: list[list[RunMetrics]] = []
@@ -385,4 +398,4 @@ def build(
             result = compare(everything[0], runs, name_a=first.title, name_b=other.title)
             comparisons.append(ComparisonView(first.title, other.title, result))
     moment = generated_at or datetime.now().astimezone()
-    return render(sections, comparisons, title=title, generated_at=moment)
+    return render(sections, comparisons, title=title, generated_at=moment, complaint=complaint)

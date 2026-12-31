@@ -57,6 +57,17 @@ def pct(value: float | None, digits: int = 1) -> str:
     return f"{number(value, digits)}%"
 
 
+def money(value: float | None, symbol: str = "", digits: int = 2) -> str:
+    """``R$ 99,90``. ``symbol``: what the person writes before a price; empty for the usual one of
+    the language."""
+    if value is None:
+        return DASH
+    symbol = symbol or ("$" if language() == "en" else "R$")
+    space = "" if len(symbol) == 1 else "\N{NO-BREAK SPACE}"
+    sign = "\N{MINUS SIGN}" if value < 0 else ""
+    return f"{sign}{symbol}{space}{number(abs(value), digits)}"
+
+
 def megabytes(value: float | None) -> str:
     """``850 MB``, ``2,4 GB``: decimal units, the ones ISPs count data plans in."""
     if value is None:

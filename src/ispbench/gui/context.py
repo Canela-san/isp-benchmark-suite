@@ -40,6 +40,8 @@ MOST_UNDO = 30
 
 
 class AppContext(QObject):
+    closing = Signal()
+    """The database is about to go: nothing may ask for it any more."""
     data_changed = Signal()
     """Runs or scenarios were added, changed or removed."""
     active_changed = Signal()
@@ -275,6 +277,7 @@ class AppContext(QObject):
             paths.watch_state_path().unlink(missing_ok=True)
 
     def close(self) -> None:
+        self.closing.emit()
         self._watch.stop()
         self.connected.close()
         self._closing.set()

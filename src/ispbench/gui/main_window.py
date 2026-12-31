@@ -5,9 +5,17 @@ from __future__ import annotations
 
 from collections import Counter
 from functools import partial
+from pathlib import Path
 
-from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut, QShowEvent
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QCloseEvent,
+    QDragEnterEvent,
+    QDropEvent,
+    QKeySequence,
+    QShortcut,
+    QShowEvent,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -38,6 +46,7 @@ from ispbench.gui.pages.campaigns import CampaignsPage
 from ispbench.gui.pages.history import HistoryPage
 from ispbench.gui.pages.home import HomePage
 from ispbench.gui.pages.home_map import MapPage
+from ispbench.gui.pages.isps import IspsPage
 from ispbench.gui.pages.lan import LanPage
 from ispbench.gui.pages.measuring import MeasuringPage
 from ispbench.gui.pages.outages import OutagesPage
@@ -59,10 +68,13 @@ NAV = (
     ("scenarios", "layers", N_("Cenários")),
     ("history", "rotate-ccw-clock", N_("Histórico")),
     ("compare", "chart-column", N_("Análise")),
+    ("isps", "scale", N_("Operadoras")),
     ("lan", "router", N_("Rede local")),
     ("tools", "wrench", N_("Ferramentas")),
 )
 SIDE_WIDTH, NARROW_WIDTH = 248, 68
+THINK_MS = 1500
+"""How long after the last change the window looks for the next step of the comparison."""
 FINDER_RUNS = 400
 """How many of the last runs can be found by name."""
 
@@ -80,6 +92,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("ISP Bench")
         self.setWindowIcon(icons.app_icon())
         self.setMinimumSize(980, 640)
+        self.setAcceptDrops(True)
         self.top = QStackedWidget()
         self.top.setObjectName("pages")
         self.setCentralWidget(self.top)
@@ -181,6 +194,17 @@ class MainWindow(QMainWindow):
         self.compare.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
         self.compare.show_runs.connect(self._show_runs)
         self.compare.see_example.connect(lambda: self.rebuild_requested.emit("example"))
+        self.isps = IspsPage(self.ctx)
+        self.isps.compare_requested.connect(self._compare_pair)
+        self.isps.measure_requested.connect(self.start_measurement)
+        self.isps.open_campaigns.connect(lambda: self.show_screen("campaigns"))
+        self.isps.create_scenario.connect(self._create_scenario)
+        self.isps.known.connect(self.home.show_known)
+        self.home.open_isps.connect(self._open_isps)
+        self._think = QTimer(self, singleShot=True, interval=THINK_MS)
+        self._think.timeout.connect(self._think_ahead)
+        self.ctx.closing.connect(self._think.stop)
+        self._think.start()
         self.lan = LanPage(self.ctx)
         self.lan.compare_requested.connect(self._compare_pair)
         self.lan.over.connect(self.measurement_over.emit)
@@ -205,6 +229,7 @@ class MainWindow(QMainWindow):
             "scenarios": self.scenarios,
             "history": self.history,
             "compare": self.compare,
+            "isps": self.isps,
             "lan": self.lan,
             "tools": self.tools,
             "settings": self.settings,
@@ -222,7 +247,8 @@ class MainWindow(QMainWindow):
         self.nav_buttons: dict[str, QToolButton] = {}
         entries = [*NAV]
         for index, (key, icon_name, text) in enumerate(entries):
-            side.addWidget(self._nav_button(key, icon_name, tr(text), index + 1))
+            digit = str((index + 1) % 10)  # after 9 comes 0, as on the keyboard
+            side.addWidget(self._nav_button(key, icon_name, tr(text), digit))
         side.addStretch(1)
         self.live = QToolButton()
         self.live.setProperty("nav", True)
@@ -233,8 +259,7 @@ class MainWindow(QMainWindow):
         self.live.clicked.connect(self._live_clicked)
         self.live.hide()
         side.addWidget(self.live)
-        last = (len(entries) + 1) % 10  # after 9 comes 0, as on the keyboard
-        side.addWidget(self._nav_button("settings", "settings", tr("Configurações"), last))
+        side.addWidget(self._nav_button("settings", "settings", tr("Configurações"), ","))
         side.addSpacing(8)
         version = label(tr("Versão {v}").format(v=__version__), "small")
         side.addWidget(version)
@@ -354,8 +379,8 @@ class MainWindow(QMainWindow):
                                 partial(self._use_theme, code)))  # fmt: skip
         entries = [*NAV, ("settings", "settings", N_("Configurações"))]
         places += [
-            Place(tr(name), screens, partial(self.show_screen, key), f"Ctrl+{(i + 1) % 10}",
-                  usual=True)
+            Place(tr(name), screens, partial(self.show_screen, key),
+                  f"Ctrl+{(i + 1) % 10 if key != 'settings' else ','}", usual=True)
             for i, (key, _, name) in enumerate(entries)
         ]  # fmt: skip
         return places
@@ -424,7 +449,7 @@ class MainWindow(QMainWindow):
         self.history.show_everything()
         self.history.search.setText(text)
 
-    def _nav_button(self, key: str, icon_name: str, text: str, number: int) -> QToolButton:
+    def _nav_button(self, key: str, icon_name: str, text: str, keyed: str) -> QToolButton:
         t = self.ctx.tokens
         nav = QToolButton()
         nav.setProperty("nav", True)
@@ -435,12 +460,12 @@ class MainWindow(QMainWindow):
         nav.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         nav.setCursor(Qt.CursorShape.PointingHandCursor)
         nav.setMinimumWidth(212)
-        nav.setToolTip(f"{text} (Ctrl+{number})")
+        nav.setToolTip(f"{text} (Ctrl+{keyed})")
         nav.setAccessibleName(text)
         nav.clicked.connect(lambda: self.show_screen(key))
         self.nav.addButton(nav)
         self.nav_buttons[key] = nav
-        shortcut = QShortcut(QKeySequence(f"Ctrl+{number}"), self)
+        shortcut = QShortcut(QKeySequence(f"Ctrl+{keyed}"), self)
         shortcut.activated.connect(lambda: self.show_screen(key))
         return nav
 
@@ -577,6 +602,16 @@ class MainWindow(QMainWindow):
                     refresh()
             else:
                 self._dirty.add(key)
+        self._think.start()
+
+    def _open_isps(self, tab: str) -> None:
+        self.show_screen("isps")
+        self.isps.show_tab(tab)
+
+    def _think_ahead(self) -> None:
+        """What the home screen shows of the ISPs, once the window has nothing else to do."""
+        if self.pages.currentWidget() is self.home and self.ctx.db.runs.count():
+            self.isps.ask()
 
     def _compare_event(self, event_id: str) -> None:
         self.show_screen("compare")
@@ -674,6 +709,8 @@ class MainWindow(QMainWindow):
         self.map.shut_down()
         self.tools.shut_down()
         self.compare.shut_down()
+        self._think.stop()
+        self.isps.shut_down()
 
     # --- opening and closing --------------------------------------------------------------------
 
@@ -683,6 +720,21 @@ class MainWindow(QMainWindow):
         if page is not None and self.focusWidget() is None and self.wizard is None:
             # Else Qt picks the first field, and the app opens with a ring around the scenario.
             page.setFocus()
+
+    @staticmethod
+    def _dragged(event: QDropEvent) -> list[Path]:
+        """The files of the app among what is being dragged."""
+        found = [Path(u.toLocalFile()) for u in event.mimeData().urls() if u.isLocalFile()]
+        return [path for path in found if path.suffix.casefold() == ".ispbench"]
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802 - Qt
+        if self._dragged(event) and self.wizard is None and not self.ctx.example:
+            event.acceptProposedAction()
+
+    def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802 - Qt
+        event.acceptProposedAction()
+        for path in self._dragged(event):
+            self.settings.bring(path)
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt
         if self.measuring.running:

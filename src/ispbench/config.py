@@ -99,6 +99,14 @@ class Config:
     """Of the grid, in millimeters; -1 to follow how close the drawing is."""
     plan_magnet: bool = True
     plan_square: bool = True
+    likes: dict[str, int] = field(default_factory=dict)
+    """How much each question of the scoreboard matters to the person: 0, 1 or 3."""
+    pair: tuple[str, ...] = ()
+    """The two ISPs being compared; empty for the most natural two."""
+    currency: str = ""
+    """Before every price; empty for the one of the language."""
+    step_off: str = ""
+    """The next step of the comparison that the person hid from the home screen."""
     battery: str = "normal"
     """What a campaign does without the charger: ``normal``, only ``latency``, or ``wait``."""
 
@@ -148,6 +156,8 @@ def _from_dict(data: dict[str, Any]) -> Config:
     only = data.get("only", {})
     plan = data.get("plan", {})
     wheel, step = str(plan.get("wheel", "auto")), plan.get("step", -1)
+    choosing = data.get("choosing", {})
+    likes, pair = choosing.get("likes", {}), choosing.get("pair", ())
     columns, home_days = app.get("history_columns", ()), app.get("home_days", 7)
     try:
         hops = max(0, int(export.get("trim_route_hops", 2)))
@@ -195,6 +205,12 @@ def _from_dict(data: dict[str, Any]) -> Config:
         monthly_limit_gb=limit if math.isfinite(limit) else 0.0,
         speed_on_metered=bool(campaigns.get("speed_on_metered", False)),
         battery=battery if battery in BATTERY else "normal",
+        likes={str(k): v for k, v in likes.items() if v in (0, 1, 3)}
+        if isinstance(likes, dict)
+        else {},
+        pair=tuple(str(x) for x in pair) if isinstance(pair, list) and len(pair) == 2 else (),
+        currency=str(choosing.get("currency", ""))[:4],
+        step_off=str(choosing.get("step_off", "")),
         map_show=str(plan.get("map_show", "")),
         plan_show=str(plan.get("plan_show", "")),
         plan_wheel=wheel if wheel in WHEELS else "auto",
@@ -242,6 +258,12 @@ def save(config: Config, path: Path | None = None) -> Path:
             "panel": config.panel or None,
         },
         "only": {key: medium or None for key, medium in config.only.items()},
+        "choosing": {
+            "likes": dict(config.likes) or None,
+            "pair": list(config.pair) or None,
+            "currency": config.currency or None,
+            "step_off": config.step_off or None,
+        },
         "services": {
             "enabled": config.services_on,
             "list": list(config.services) or None,

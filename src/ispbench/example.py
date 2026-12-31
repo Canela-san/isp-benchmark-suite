@@ -300,15 +300,16 @@ def fill(db: Database, now: datetime | None = None, *, per_day: int = PER_DAY) -
     start = today.replace(minute=0, second=0, microsecond=0)
     made = format_utc(start - timedelta(days=DAYS))
 
-    def home(letter: str, tech: AccessTech, down: float, up: float) -> Scenario:
+    def home(letter: str, tech: AccessTech, down: float, up: float, price: float) -> Scenario:
         return Scenario(
             id=new_id(), title=f"Operadora {letter} · {tr('Casa')}", isp_name=f"Operadora {letter}",
             access_tech=tech, plan_down_mbps=down, plan_up_mbps=up, medium=Medium.ANY,
-            location_label=tr("Casa"), plan_id=PLAN, created_at=made, updated_at=made,
+            location_label=tr("Casa"), plan_id=PLAN, price_month=price, created_at=made,
+            updated_at=made,
         )  # fmt: skip
 
-    a = home("A", AccessTech.FIBER, 500.0, 250.0)
-    b = home("B", AccessTech.CABLE, 700.0, 350.0)
+    a = home("A", AccessTech.FIBER, 500.0, 250.0, 109.9)
+    b = home("B", AccessTech.CABLE, 700.0, 350.0, 119.9)
     of_a = _Isp(rng, down=520, up=262, ms=7.5, evening=0.08, rain=0.0, days_vary=0.015)
     of_b = _Isp(rng, down=715, up=342, ms=13.5, evening=0.42, rain=0.18, days_vary=0.04)
     rooms = _rooms()

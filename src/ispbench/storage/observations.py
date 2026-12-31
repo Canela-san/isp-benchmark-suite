@@ -8,7 +8,7 @@ import sqlite3
 from collections.abc import Iterable
 
 from ispbench.domain.enums import Medium, Place
-from ispbench.domain.models import Milestone, Outage, PortDrop, WatchSpan
+from ispbench.domain.models import Contact, Milestone, Outage, PortDrop, WatchSpan
 from ispbench.storage.transactions import transaction
 
 
@@ -145,6 +145,46 @@ class PortRepository:
     def delete(self, drop_ids: Iterable[str]) -> None:
         with transaction(self._conn):
             self._conn.executemany("DELETE FROM port_drop WHERE id = ?", ((i,) for i in drop_ids))
+
+
+class ContactRepository:
+    _COLUMNS = ("id", "scenario_id", "at", "who", "channel", "protocol", "notes", "promised_for",
+                "solved", "created_at", "updated_at")  # fmt: skip
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    @staticmethod
+    def _from_row(row: sqlite3.Row) -> Contact:
+        return Contact(**{**dict(row), "solved": bool(row["solved"])})
+
+    def save(self, contact: Contact) -> None:
+        with transaction(self._conn):
+            self.insert(contact)
+
+    def insert(self, contact: Contact) -> None:
+        """``save`` inside the caller's transaction."""
+        names = self._COLUMNS
+        kept = ("id", "scenario_id", "created_at")
+        changes = ", ".join(f"{n} = excluded.{n}" for n in names if n not in kept)
+        self._conn.execute(
+            f"INSERT INTO contact ({', '.join(names)}) VALUES ({', '.join('?' * len(names))}) "  # noqa: S608
+            f"ON CONFLICT (id) DO UPDATE SET {changes}",
+            tuple(int(v) if isinstance(v := getattr(contact, n), bool) else v for n in names),
+        )
+
+    def list(self, scenario_id: str | None = None) -> builtins.list[Contact]:
+        """Of a scenario, or all of them. Newest first."""
+        rows = self._conn.execute(
+            "SELECT * FROM contact WHERE ?1 IS NULL OR scenario_id = ?1 ORDER BY at DESC, id DESC",
+            (scenario_id,),
+        )
+        return [self._from_row(r) for r in rows]
+
+    def delete(self, contact_id: str) -> bool:
+        with transaction(self._conn):
+            cursor = self._conn.execute("DELETE FROM contact WHERE id = ?", (contact_id,))
+        return cursor.rowcount == 1
 
 
 class MilestoneRepository:
