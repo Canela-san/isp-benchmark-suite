@@ -11,26 +11,24 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import QObject, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPainterPath
 
-from ispbench import homemap, whatif
-from ispbench.analysis.heatmap import Heat, gathered, heat
+from ispbench import homemap
+from ispbench import simulation as simulating
+from ispbench.analysis.heatmap import Heat, gathered, heat, typical_error
+from ispbench.analysis.propagation import GOOD_DBM, Air, speed_of
 from ispbench.domain import FloorPlan
 from ispbench.domain import plan_shapes as shapes
-from ispbench.domain.floorplan import Point
 from ispbench.gui import screen_first
 from ispbench.gui.plan import colors
-from ispbench.gui.plan.drawing import HeatPicture, heat_picture
+from ispbench.gui.plan.drawing import HeatPicture, contour, heat_picture, names_picture
+from ispbench.gui.plan.sim_desk import Asked
 from ispbench.homemap import Grounds, Place, Reading, Suggestion
-from ispbench.whatif import Guess
+from ispbench.simulation import Simulated, trend_of
 
 log = logging.getLogger(__name__)
 BRIEF_S = 0.05
 """Most homes are ready in this time, and then nothing flickers."""
-NODE_COLORS = {
-    False: ("#F4893D", "#2B6CB0", "#7A3E8E", "#2F855A"),
-    True: ("#F6914A", "#56B4E9", "#B794F4", "#33C29A"),
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,8 +47,8 @@ class Question:
     """The difference, instead of one beside the other."""
     nodes: Mapping[str, int] = field(default_factory=dict)
     """Which device of the home answered each place, by its key."""
-    router: Point | None = None
-    """What if it were here? Then nothing on the map is measured: it is a guess."""
+    sim: Asked | None = None
+    """What is being tried: then nothing on the map is measured."""
 
 
 @dataclass(slots=True)
@@ -72,7 +70,16 @@ class Painted:
     better_pct: float | None = None
     worse_pct: float | None = None
     """How much of what is known on both sides got better, or worse, by enough to matter."""
-    guess: Guess | None = None
+    error: float | None = None
+    """How far off the colors of the signal typically are between the spots."""
+    leaned: bool = False
+    """The router and the walls helped to paint between the spots."""
+    sim: Simulated | None = None
+    today: Simulated | None = None
+    """The same with the devices where the plan has them."""
+    air: Air | None = None
+    line: QPainterPath | None = None
+    """Up to where the signal is good, in millimeters."""
 
 
 def use_in(what: str) -> str:
@@ -99,8 +106,8 @@ def paint(question: Question) -> Painted:
         return done
     value, metric = _value(question), homemap.metric_of(question.what)
     use, dark = use_in(question.what), question.dark
-    if question.router is not None:
-        return _guessed(done, grounds, question.router)
+    if question.sim is not None:
+        return _simulated(done, grounds, question.sim)
     if question.what == "nodes":
         return _by_node(done, grounds, value)
     here = [p for p in question.found if p.floor == question.floor]
@@ -122,7 +129,16 @@ def paint(question: Question) -> Painted:
 
     def colored(found: Sequence[Place]) -> Heat | None:
         known = homemap.samples(question.plan, question.floor, found, value)
-        return heat(grounds.best(known), known) if known else None
+        if not known:
+            return None
+        ground = grounds.best(known)
+        if question.what == "signal":
+            trend = trend_of(question.plan, question.floor, ground, found)
+            if trend is not None:
+                done.error, done.leaned = trend.error, True
+                return simulating.painted(ground, known, trend)
+            done.error, done.leaned = typical_error(ground, known), False
+        return heat(ground, known)
 
     def picture(painted: Heat | None) -> HeatPicture | None:
         if painted is None:
@@ -163,15 +179,35 @@ def paint(question: Question) -> Painted:
     return done
 
 
-def _guessed(done: Painted, grounds: Grounds, router: Point) -> Painted:
+_today: list[tuple[object, Simulated]] = []
+"""The last one with the devices where they are: it does not change while one of them is moved."""
+
+
+def _simulated(done: Painted, grounds: Grounds, asked: Asked) -> Painted:
     question, metric = done.question, homemap.metric_of("signal")
-    model, _ = whatif.model_of(question.plan, question.floor, question.found)
+    plan, floor, ground = question.plan, question.floor, grounds.plain
+    air = done.air = simulating.air_of(plan, asked.found, asked.band, asked.today or asked.sources)
+    made = done.sim = simulating.simulate(plan, floor, ground, air, asked.sources)
+    if asked.sources == asked.today:
+        done.today = made
+    elif asked.today:
+        name = (id(ground), floor, air, asked.today)
+        if not _today or _today[0][0] != name:
+            _today[:] = [(name, simulating.simulate(plan, floor, ground, air, asked.today))]
+        done.today = _today[0][1]
     done.scale = metric.scale(())
-    if model is None:
+    if asked.layer == "nodes":
+        table = colors.node_colors(dark=question.dark)
+        done.picture = names_picture(made.heat, [None if n < 0 else n for n in made.nodes], table)
         return done
-    made, done.guess = whatif.guess(question.plan, question.floor, grounds.plain, model, router)
-    shares = [None if v is None else metric.share(v, done.scale) for v in made.values]
-    done.picture = heat_picture(made, shares, colors.ramp(dark=question.dark))
+    if asked.layer == "speed":
+        top = speed_of(-45.0, asked.band)
+        shares = [None if v is None else min(1.0, speed_of(v, asked.band) / top)
+                  for v in made.heat.values]  # fmt: skip
+    else:
+        shares = [None if v is None else metric.share(v, done.scale) for v in made.heat.values]
+        done.line = contour(ground, made.heat, GOOD_DBM)
+    done.picture = heat_picture(made.heat, shares, colors.ramp(dark=question.dark))
     return done
 
 
@@ -205,14 +241,12 @@ def _by_node(done: Painted, grounds: Grounds, value: Callable[[Place], float | N
     # One for each place, and not the middle of several: a name has no middle.
     few = gathered(ground, known)
     reach = ground.reach(few)
-    nearest: list[float | None] = [None] * len(ground.room)
+    nearest: list[int | None] = [None] * len(ground.room)
     for cell, spot in zip(reach.cells, reach.spots, strict=True):
         if nearest[cell] is None and painted.values[cell] is not None:
             nearest[cell] = round(few[spot].value)
-    count = max(1, len(set(question.nodes.values())) - 1)
-    table = [QColor(c) for c in NODE_COLORS[question.dark]][: count + 1]
-    done.picture = heat_picture(painted, [None if v is None else v / count for v in nearest], table,
-                                blend=False)  # fmt: skip
+    table = colors.node_colors(dark=question.dark)
+    done.picture = names_picture(painted, nearest, table)
     for place in question.found:
         node = value(place)
         if node is not None:
@@ -308,4 +342,4 @@ class Colorist(QObject):
             self.painted.emit(found)
 
 
-__all__ = ["NODE_COLORS", "Colorist", "Painted", "Question", "paint", "use_in"]
+__all__ = ["Colorist", "Painted", "Question", "paint", "use_in"]

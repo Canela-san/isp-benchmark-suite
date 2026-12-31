@@ -135,10 +135,12 @@ def test_the_plan_and_the_map_fit_the_smallest_window(
     for what in ("signal", "use:remote_work"):
         page.side.choose(what)
         check(what, page.side)
-    page._compare("router")
-    assert page.against == "router"
-    check("estimativa", page.side)
-    page._compare("")
+    page.show_mode("sim")
+    page.desk.add()
+    for layer in ("signal", "speed", "nodes"):
+        page.desk.show(layer=layer)
+        check(f"simulação: {layer}", page.sim)
+    page.show_mode("map")
     page.edit(True)
     draft = page.draft
     assert draft is not None

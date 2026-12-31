@@ -8,7 +8,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache, partial
 
-from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
+from PySide6.QtCore import QLineF, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -23,7 +23,7 @@ from PySide6.QtGui import (
 )
 
 from ispbench import textfmt
-from ispbench.analysis.heatmap import Heat
+from ispbench.analysis.heatmap import Ground, Heat
 from ispbench.domain import plan_shapes as shapes
 from ispbench.domain.floorplan import Device, Dimension, Floor, Opening, Room, Thing
 from ispbench.domain.plan_measures import digits
@@ -411,15 +411,15 @@ def device_box(view: View, device: Device) -> QRectF:
 
 
 def paint_device(painter: QPainter, view: View, device: Device, t: Tokens, *,
-                 faint: bool = False, ghost: bool = False) -> None:  # fmt: skip
-    """``ghost``: where it is not, but could be."""
+                 faint: bool = False, ghost: bool = False, held: bool = False) -> None:  # fmt: skip
+    """``held``: something to take and move around; ``ghost``: the one that is chosen."""
     box = device_box(view, device)
     main = device.kind in ("router", "repeater")
     painter.save()
     painter.setOpacity(painter.opacity() * (0.4 if faint else 1))
     painter.setPen(QPen(QColor(t.surface), 2))
     painter.setBrush(QColor(t.accent if ghost else t.text if main else t.text_muted))
-    if ghost:
+    if ghost or held:
         box = box.adjusted(-3, -3, 3, 3)
         painter.setPen(QPen(QColor(t.text), 2))
     painter.drawRoundedRect(box, box.width() * 0.3, box.width() * 0.3)
@@ -570,11 +570,10 @@ _WIDEST = 2000
 
 
 def heat_picture(
-    heat: Heat, share: Sequence[float | None], table: Sequence[QColor], *, blend: bool = True
-) -> HeatPicture:
+    heat: Heat, share: Sequence[float | None], table: Sequence[QColor]
+) -> HeatPicture:  # fmt: skip
     """``share``: for each cell, where on ``table`` its color is, from 0 to 1. The numbers are made
-    smooth before they become colors: a border between two areas is a line, not steps. Without
-    ``blend`` they are names, and there is nothing between one and the next."""
+    smooth before they become colors: a border between two areas is a line, not steps."""
     columns, rows = heat.columns, heat.rows
     values, known = list(share), [round(255 * c) for c in heat.certainty]
     for _ in range(2):  # up to the middle of the walls, that the last cells do not reach
@@ -586,15 +585,13 @@ def heat_picture(
     finer = max(1, min(_FINER, _WIDEST // max(columns, rows)))
     size = columns * finer, rows * finer
     smooth, fill = Qt.TransformationMode.SmoothTransformation, Qt.AspectRatioMode.IgnoreAspectRatio
-    hard = Qt.TransformationMode.FastTransformation
     layers = []
-    for numbers, way in (
-        (bytes(round(255 * max(0.0, min(1.0, usual if v is None else v))) for v in values),
-         smooth if blend else hard),
-        (bytes(known), smooth),
-    ):  # fmt: skip
+    for numbers in (
+        bytes(round(255 * max(0.0, min(1.0, usual if v is None else v))) for v in values),
+        bytes(known),
+    ):
         small = QImage(numbers, columns, rows, columns, QImage.Format.Format_Grayscale8)
-        big = small.scaled(size[0], size[1], fill, way)
+        big = small.scaled(size[0], size[1], fill, smooth)
         layers.append(big.convertToFormat(QImage.Format.Format_Grayscale8))
     shades, alpha = layers
     made = QImage(shades.constBits(), size[0], size[1], shades.bytesPerLine(),
@@ -605,6 +602,96 @@ def heat_picture(
     mm = heat.step * 1000
     area = QRectF(heat.left * 1000, heat.top * 1000, columns * mm, rows * mm)
     return HeatPicture(picture.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied), area)
+
+
+def names_picture(
+    heat: Heat, names: Sequence[int | None], table: Sequence[QColor]
+) -> HeatPicture:  # fmt: skip
+    """Areas that have a name and not a number: nothing between one and the next, and the border is
+    a line that turns, not the steps of the grid."""
+    columns, rows = heat.columns, heat.rows
+    finer = max(1, min(_FINER, _WIDEST // max(columns, rows)))
+    size = QSize(columns * finer, rows * finer)
+    smooth, fill = Qt.TransformationMode.SmoothTransformation, Qt.AspectRatioMode.IgnoreAspectRatio
+    gray = QImage.Format.Format_Grayscale8
+
+    def larger(numbers: bytes) -> QImage:
+        small = QImage(numbers, columns, rows, columns, gray)
+        return small.scaled(size, fill, smooth).convertToFormat(gray)
+
+    shares: list[float | None] = [None if n is None else float(n) for n in names]
+    known = [round(255 * c) for c in heat.certainty]
+    for _ in range(2):
+        shares, known = _spread(shares, known, columns, rows, heat.inside)
+    whole = QImage(size, QImage.Format.Format_ARGB32_Premultiplied)
+    whole.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(whole)
+    for number in sorted({round(s) for s in shares if s is not None}):
+        big = larger(bytes(255 if s is not None and round(s) == number else 0 for s in shares))
+        shade = QColor(table[number % len(table)])
+        stops = []
+        for level in range(256):  # from the middle on it is inside, with a soft edge
+            shade.setAlpha(max(0, min(255, (level - 100) * 10)))
+            stops.append(shade.rgba())
+        one = QImage(big.constBits(), size.width(), size.height(), big.bytesPerLine(),
+                     QImage.Format.Format_Indexed8)  # fmt: skip
+        one.setColorTable(stops)
+        painter.drawImage(0, 0, one)
+    painter.end()
+    made = whole.convertToFormat(QImage.Format.Format_ARGB32)
+    made.setAlphaChannel(larger(bytes(known)))
+    mm = heat.step * 1000
+    area = QRectF(heat.left * 1000, heat.top * 1000, columns * mm, rows * mm)
+    return HeatPicture(made.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied), area)
+
+
+def contour(ground: Ground, heat: Heat, level: float) -> QPainterPath:
+    """The line where the numbers go through ``level``, in millimeters and in every room apart: it
+    never crosses a wall."""
+    path, columns = QPainterPath(), heat.columns
+    values, right, down = heat.values, ground.right, ground.down
+    half, step = heat.step / 2, heat.step
+    for row in range(heat.rows - 1):
+        for column in range(columns - 1):
+            i = row * columns + column
+            a, b, d, c = values[i], values[i + 1], values[i + columns], values[i + columns + 1]
+            if a is None or b is None or c is None or d is None:
+                continue
+            over = (a >= level) + 2 * (b >= level) + 4 * (c >= level) + 8 * (d >= level)
+            if over in (0, 15) or right[i] or down[i] or right[i + columns] or down[i + 1]:
+                continue
+            x, y = heat.left + column * step + half, heat.top + row * step + half
+            cut = {
+                "up": (x + step * (level - a) / (b - a) if a != b else x, y),
+                "right": (x + step, y + step * (level - b) / (c - b) if b != c else y),
+                "down": (x + step * (level - d) / (c - d) if c != d else x, y + step),
+                "left": (x, y + step * (level - a) / (d - a) if a != d else y),
+            }
+            for one, other in _CUTS[over]:
+                path.moveTo(cut[one][0] * 1000, cut[one][1] * 1000)
+                path.lineTo(cut[other][0] * 1000, cut[other][1] * 1000)
+    return path
+
+
+_CUTS: dict[int, tuple[tuple[str, str], ...]] = {
+    1: (("left", "up"),), 2: (("up", "right"),), 3: (("left", "right"),), 4: (("right", "down"),),
+    5: (("left", "up"), ("right", "down")), 6: (("up", "down"),), 7: (("left", "down"),),
+    8: (("down", "left"),), 9: (("up", "down"),), 10: (("up", "right"), ("down", "left")),
+    11: (("right", "down"),), 12: (("left", "right"),), 13: (("up", "right"),),
+    14: (("left", "up"),),
+}  # fmt: skip
+"""Which sides of a square the line goes through, by the corners that are over it."""
+
+
+def paint_contour(painter: QPainter, view: View, path: QPainterPath, t: Tokens) -> None:
+    painter.save()
+    painter.setTransform(view.transform, combine=True)
+    painter.setBrush(_NO_BRUSH)
+    painter.setPen(pen(t.surface, 3.4))
+    painter.drawPath(path)
+    painter.setPen(pen(t.text, 1.5))
+    painter.drawPath(path)
+    painter.restore()
 
 
 def _spread(
@@ -918,11 +1005,38 @@ def light_things(view: View, floor: Floor, showing: Showing) -> list[QRectF]:
 
 
 __all__ = [
-    "ALL", "RULER", "Draws", "HeatPicture", "Word", "area_text", "backdrop_transform", "device_box",
-    "dimension_label", "face_path", "floor_labels", "heat_picture", "holds",
+    "ALL",
+    "RULER",
+    "Draws",
+    "HeatPicture",
+    "Word",
+    "area_text",
+    "backdrop_transform",
+    "contour",
+    "device_box",
+    "dimension_label",
+    "face_path",
+    "floor_labels",
+    "heat_picture",
+    "holds",
     "length_text",
-    "light_things", "mixed",
-    "paint_device", "paint_dimension", "paint_floor", "paint_grid", "paint_heat",
-    "paint_opening", "paint_rulers", "paint_thing", "paint_walls", "pen", "rooms_path",
-    "side_label", "taken_by", "upright", "wall_paths",
+    "light_things",
+    "mixed",
+    "names_picture",
+    "paint_contour",
+    "paint_device",
+    "paint_dimension",
+    "paint_floor",
+    "paint_grid",
+    "paint_heat",
+    "paint_opening",
+    "paint_rulers",
+    "paint_thing",
+    "paint_walls",
+    "pen",
+    "rooms_path",
+    "side_label",
+    "taken_by",
+    "upright",
+    "wall_paths",
 ]  # fmt: skip

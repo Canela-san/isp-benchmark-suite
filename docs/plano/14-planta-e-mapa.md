@@ -173,7 +173,7 @@ Um PDF precisa virar imagem antes: ler PDF pede um módulo do Qt que o app não 
 - **Mais números no mapa:** estabilidade, microcortes e a velocidade contra o [computador parceiro](03-metodologia.md#37-comparar-wi-fi-do-jeito-certo), sem a operadora no caminho.
 - **Cuidar dos pontos:** arrastar um ponto marcado no lugar errado, apagar, desconsiderar, ver tudo o que foi medido ali.
 - **Cores no detalhe certo:** quadrados de 12,5 cm numa casa de até 200 m², calculados fora da tela.
-- **Roteador em outro lugar:** arrastar o roteador e ver como ficaria, ou pedir o melhor lugar. É uma estimativa, e só aparece na casa em que os pontos medidos a confirmam ([como é feita](../metodologia.md#roteador-em-outro-lugar)).
+- **Roteador em outro lugar:** arrastar o roteador e ver como ficaria, ou pedir o melhor lugar. É uma estimativa, e só aparece na casa em que os pontos medidos a confirmam ([como é feita](../metodologia.md#simulação-do-wi-fi)).
 - **Honestidade à vista:** onde falta medir, a cor some e a área fica hachurada, para ninguém ler vazio como sinal ruim.
 
 ### Medir a casa toda sem cansar

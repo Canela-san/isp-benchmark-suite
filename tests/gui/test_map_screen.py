@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import math
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -13,7 +14,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter
-from PySide6.QtWidgets import QAbstractButton, QApplication, QCheckBox, QLabel, QMenu
+from PySide6.QtWidgets import QAbstractButton, QApplication, QCheckBox, QLabel, QMenu, QWidget
 from pytestqt.qtbot import QtBot
 
 from ispbench import config as config_module
@@ -29,16 +30,14 @@ from ispbench.gui.main_window import NARROW_WIDTH, SIDE_WIDTH, MainWindow
 from ispbench.gui.pages.home_map import MapPage
 from ispbench.gui.plan import colors, drawing, labels, names, picture, showing
 from ispbench.gui.plan.air_view import AirDialog, ChannelChart
-from ispbench.gui.plan.colorist import Painted
 from ispbench.gui.plan.drawing import heat_picture
 from ispbench.gui.plan.panel import LengthField
 from ispbench.gui.plan.view import View
 from ispbench.gui.plan.walls_table import WallsDialog
 from ispbench.gui.theme import LIGHT
 from ispbench.homemap import USES
-from ispbench.whatif import Guess
 from tests.factories import make_scenario
-from tests.gui.hand import CTRL, Hand
+from tests.gui.hand import CTRL, SHIFT, Hand
 from tests.homes import SWEEP, draw_home, measure_at
 from tests.plans import make_plan
 
@@ -83,6 +82,11 @@ def words(page: MapPage) -> str:
     """Everything written beside the map."""
 
     return " ".join(w.text() for w in page.side.said.findChildren(QLabel))
+
+
+def said(panel: QWidget) -> str:
+    """Everything in sight on a panel."""
+    return " ".join(w.text() for w in panel.findChildren(QLabel) if w.isVisibleTo(panel))
 
 
 def field(page: MapPage, name: str) -> LengthField:
@@ -730,48 +734,120 @@ def test_a_room_full_of_points_still_says_its_name(qapp: QApplication) -> None:
     assert sum(name.box.intersects(dot) for dot in dots) <= 5  # of one of the rows only
 
 
-# --- the router somewhere else --------------------------------------------------------------------
+# --- how the Wi-Fi would be -----------------------------------------------------------------------
 
 
-def test_the_router_in_another_place(
-    window: MainWindow, home: Scenario, ctx: AppContext, monkeypatch: pytest.MonkeyPatch
+def test_the_simulation_before_and_after_measuring(
+    window: MainWindow, home: Scenario, ctx: AppContext
 ) -> None:
-    said: list[str] = []
-    monkeypatch.setattr(dialogs, "inform", lambda _p, _t, text, **_: said.append(text))
-    for bundle in measure_at(home, SWEEP[:5]):
-        ctx.db.runs.add(bundle)
     page = shown(window)
-    made: list[Painted] = []
-    page.colorist.painted.connect(made.append)
-
-    def guess() -> Guess:
-        settle(page)
-        assert made[-1].guess is not None
-        return made[-1].guess
-
-    page._compare("router")
-    assert page.against == "" and "Por enquanto são 5" in said[-1]
-    for bundle in measure_at(home, SWEEP[5:]):
+    page.show_mode("sim")
+    settle(page)
+    assert page.side.isHidden() and page.sim.isVisible() and page.strip.isHidden()
+    assert "Nada foi medido" in said(page.sim) and "% da casa" in page.sim.good.text()
+    assert not page.canvas.map.pins and page.canvas.map.picture is not None
+    assert page.canvas.map.line is not None and not page.canvas.map.line.isEmpty()
+    assert [(g.at, g.chosen) for g in page.canvas.map.ghosts] == [((1.0, 0.7), True)]
+    for bundle in measure_at(home, SWEEP):
         ctx.db.runs.add(bundle)
     page.refresh()
-    page._compare("router")
-    before = guess()
-    assert page.canvas.map.ghost == (1.0, 0.7)
-    assert page.side.standing.isHidden() and not page.canvas.map.pins  # nothing here is measured
-    # Dragged to the middle of the home: more of it gets a good signal, and it says it is a guess.
+    settle(page)
+    assert "Testada neles mesmos" in said(page.sim)
+    assert page.desk.band == "6"  # the one the home was measured in
+    page.sim.band.buttons["2.4"].click()
+    settle(page)
+    assert "Tirada dos" in said(page.sim) and "lenta" in page.sim.band_words.text()
+    page.refresh()
+    settle(page)
+    assert page.desk.band == "2.4"  # who chose, chose
+    page.show_mode("map")
+    settle(page)
+    assert page.canvas.map.pins and not page.canvas.map.ghosts and page.sim.isHidden()
+
+
+def test_trying_the_router_in_another_place(
+    window: MainWindow, home: Scenario, ctx: AppContext
+) -> None:
+    for bundle in measure_at(home, SWEEP):
+        ctx.db.runs.add(bundle)
+    page = shown(window)
+    page.show_mode("sim")
+    settle(page)
+    before = page.sim.good.text()
+    assert page.sim.keep_button.isHidden()
     hand = Hand(page.canvas)
     hand.drag([(1.0, 0.7), (4.0, 3.0), (6.2, 4.6)])
-    after = guess()
-    assert page.router_at == pytest.approx((6.2, 4.6), abs=0.06)
-    assert after.good_pct > before.good_pct and after.now_pct == before.now_pct
-    assert "Estimativa" in words(page) and "meça de novo" in words(page)
-    page._best_router()
-    assert guess().good_pct >= before.good_pct
-    here = page.router_at
-    hand.key(Qt.Key.Key_Left)
-    assert page.router_at != here  # without a mouse too
-    page._compare("")
     settle(page)
-    assert page.canvas.map.ghost is None and page.canvas.map.pins
-    assert not page.side.standing.isHidden() and page.side.metric_combo.isEnabled()
-    assert ctx.db.plans.list()[0].floors[0].routers[0].at == (1000, 700)  # it never moved
+    assert page.desk.sources[0].at == pytest.approx((6.2, 4.6), abs=0.06)
+    assert page.sim.good.text() != before
+    assert page.sim.against.isVisible() and before.split("%")[0] in page.sim.against.text()
+    assert router_at(ctx) == (1000, 700)  # only tried
+    here = page.desk.sources[0].at
+    hand.key(Qt.Key.Key_Left)
+    assert page.desk.sources[0].at == (round(here[0] - 0.25, 2), here[1])  # without a mouse too
+    hand.click((3.0, 2.0))
+    assert page.desk.sources[0].at == pytest.approx((3.0, 2.0), abs=0.06)
+    page.show_mode("map")
+    page.show_mode("sim")
+    assert page.desk.sources[0].at == pytest.approx((3.0, 2.0), abs=0.06)  # still in hand
+    page.sim.back_button.click()
+    assert page.desk.sources[0].at == (1.0, 0.7) and not page.desk.moved
+
+
+def router_at(ctx: AppContext) -> tuple[int, int]:
+    return ctx.db.plans.list()[0].floors[0].routers[0].at
+
+
+def test_what_was_tried_goes_to_the_plan_and_comes_back(
+    window: MainWindow, home: Scenario, ctx: AppContext
+) -> None:
+    del home
+    page = shown(window)
+    page.show_mode("sim")
+    page.sim._add()
+    settle(page)
+    assert len(page.desk.sources) == 2 and page.sim.layer.findData("nodes") > 0
+    page.sim.layer.setCurrentIndex(2)
+    page.sim.layer.activated.emit(2)
+    settle(page)
+    assert [name for _, name in page.sim.legend.names] == ["Roteador", "Aparelho 2"]
+    assert page.canvas.map.line is None
+    page.desk.move(page.desk.sources[0].id, (4.0, 3.0))
+    page.sim.keep_button.click()
+    kinds = [d.kind for d in ctx.db.plans.list()[0].floors[0].devices]
+    assert router_at(ctx) == (4000, 3000) and kinds == ["router", "repeater"]
+    settle(page)
+    assert page.sim.keep_button.isHidden() and not page.desk.moved
+    window.toast.act.click()
+    assert router_at(ctx) == (1000, 700)
+    assert len(ctx.db.plans.list()[0].floors[0].devices) == 1
+
+
+def test_a_plan_without_a_router_gets_one_to_try(
+    window: MainWindow, home: Scenario, ctx: AppContext
+) -> None:
+    del home
+    plan = ctx.db.plans.list()[0]
+    ctx.db.plans.save(plan.with_floor(replace(plan.floors[0], devices=())))
+    page = shown(window)
+    page.show_mode("sim")
+    settle(page)
+    assert "não tem roteador" in said(page.sim) and page.sim.keep_button.isVisible()
+    page.sim.keep_button.click()
+    assert len(ctx.db.plans.list()[0].floors[0].routers) == 1
+
+
+def test_the_tape_beside_the_marker(window: MainWindow, home: Scenario) -> None:
+    """Level and upright, to the face of the nearest wall."""
+    del home
+    page = shown(window)
+    floor = page.canvas.floor
+    ends = shapes.to_walls(floor, (1200, 900))
+    far = sorted(round(math.dist((1200, 900), e)) for e in ends)
+    thick = floor.walls[0].thick / 2
+    assert far == [900 - thick, 1200 - thick]
+    assert shapes.to_walls(floor, (-5000, 0)) == []
+    page.canvas.set_here((1.2, 0.9))
+    hand = Hand(page.canvas)
+    hand.key(Qt.Key.Key_Right, SHIFT)
+    assert page.canvas.here == (1.25, 0.9)

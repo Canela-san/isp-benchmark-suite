@@ -77,8 +77,8 @@ class TopBar(QFrame):
     floor_wanted = Signal(str)
     floor_added = Signal()
     floor_menu = Signal(str, QPoint)
-    mode_wanted = Signal(bool)
-    """The plan (``True``) or the map."""
+    mode_wanted = Signal(str)
+    """``plan``, ``map`` or ``sim``."""
     show_wanted = Signal()
     backdrop_wanted = Signal()
     undo = Signal()
@@ -96,10 +96,17 @@ class TopBar(QFrame):
         self._tabs.setContentsMargins(0, 0, 0, 0)
         self._tabs.setSpacing(2)
         self.group = QButtonGroup(self)
-        self.mode = Segments(tokens, tr("Planta ou mapa"),
-                             [("plan", tr("Planta"), "pen-line"), ("map", tr("Mapa"), "map")],
-                             "map")  # fmt: skip
-        self.mode.chosen.connect(lambda key: self.mode_wanted.emit(key == "plan"))
+        self.mode = Segments(
+            tokens, tr("Planta, mapa ou simulação"),
+            [("plan", tr("Planta"), "pen-line"), ("map", tr("Mapa"), "map"),
+             ("sim", tr("Simular"), "radio-tower")], "map",
+        )  # fmt: skip
+        self.mode.chosen.connect(self.mode_wanted.emit)
+        self.mode.buttons["plan"].setToolTip(tr("Desenhar as paredes, as portas e os móveis"))
+        self.mode.buttons["map"].setToolTip(tr("O que foi medido em cada lugar da casa"))
+        self.mode.buttons["sim"].setToolTip(
+            tr("Como o Wi-Fi se espalha pela casa, e como ficaria com o roteador em outro lugar")
+        )
         self.backdrop = self._button("image", tr("Planta de fundo"), self.backdrop_wanted.emit)
         self.show_button = self._button("eye", tr("Mostrar"), self.show_wanted.emit)
         self.undo_button = round_icon(tokens, "undo-2", tr("Desfazer (Ctrl+Z)"), self.undo.emit)
@@ -107,7 +114,7 @@ class TopBar(QFrame):
                                       self.redo.emit)  # fmt: skip
         self.more = dots(menu, tr("Mais ações para o mapa"), tokens)
         self.done = button(tr("Pronto"), "primary", icon_name="check", tokens=tokens,
-                           on_click=partial(self.mode_wanted.emit, False))  # fmt: skip
+                           on_click=partial(self.mode_wanted.emit, "map"))  # fmt: skip
         # The size of what was just made is only right after it gets the style of the app.
         self._settled = QTimer(self, singleShot=True, interval=0)
         self._settled.timeout.connect(self._fit)
@@ -137,7 +144,8 @@ class TopBar(QFrame):
         each.clicked.connect(lambda: then())
         return each
 
-    def show_plan(self, plan: FloorPlan, floor_id: str, *, editing: bool) -> None:
+    def show_plan(self, plan: FloorPlan, floor_id: str, mode: str) -> None:
+        editing = mode == "plan"
         self.name.show_name(plan.title)
         while (item := self._tabs.takeAt(0)) is not None:
             if (widget := item.widget()) is not None:
@@ -153,7 +161,7 @@ class TopBar(QFrame):
             add.setEnabled(not plan.empty)
             self._tabs.addWidget(add)
         self.tabs.setVisible(several or editing)
-        self.mode.buttons["plan" if editing else "map"].setChecked(True)
+        self.mode.buttons[mode].setChecked(True)
         for each in (self.backdrop, self.undo_button, self.redo_button, self.done):
             each.setVisible(editing)
         self._fit()
@@ -184,6 +192,7 @@ class TopBar(QFrame):
         """Without room, the words of the buttons go, one at a time; the pictures stay."""
         beside = Qt.ToolButtonStyle.ToolButtonTextBesideIcon
         alone = Qt.ToolButtonStyle.ToolButtonIconOnly
+        self.mode.set_short(False)
         for whole in (self.mode, self.tabs):
             whole.setMinimumWidth(whole.sizeHint().width())
         words = (self.backdrop, self.show_button)
@@ -196,6 +205,9 @@ class TopBar(QFrame):
             each.setToolButtonStyle(alone)
         if self._needs() > self.width():
             self.done.setText("")
+        if self._needs() > self.width():
+            self.mode.set_short(True)
+            self.mode.setMinimumWidth(self.mode.sizeHint().width())
 
     def _needs(self) -> int:
         line = self.layout()

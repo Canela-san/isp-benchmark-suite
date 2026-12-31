@@ -26,3 +26,4 @@ Cada arquivo registra uma decisão importante: o contexto, o que foi decidido, a
 | [0020](0020-nota-de-estabilidade.md) | Uma nota de estabilidade, metade média e metade pior item | aceita |
 | [0021](0021-planta-estruturada.md) | A planta guarda a estrutura da casa, em milímetros | aceita |
 | [0022](0022-tela-primeiro.md) | A tela vem primeiro, com milhares de medições | aceita |
+| [0023](0023-simulacao-do-wifi.md) | O Wi-Fi da casa pode ser simulado, e a casa corrige a conta | aceita |

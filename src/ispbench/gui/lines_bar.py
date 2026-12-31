@@ -135,6 +135,12 @@ class Segments(QFrame):
             line.addWidget(choice)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
 
+    def set_short(self, on: bool) -> None:
+        """Only the pictures: the name stays in the tip and for who listens to the screen."""
+        beside = Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        for each in self.buttons.values():
+            each.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if on else beside)
+
     @property
     def value(self) -> str:
         return next((v for v, b in self.buttons.items() if b.isChecked()), "")

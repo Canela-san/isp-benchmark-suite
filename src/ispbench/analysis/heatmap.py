@@ -19,7 +19,7 @@ import math
 import statistics
 from array import array
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -503,7 +503,7 @@ def gathered(ground: Ground, samples: Iterable[Sample], most: int = MOST_SPOTS) 
 
 
 def smoothed(
-    ground: Ground, values: list[float | None], certainty: list[float]
+    ground: Ground, values: list[float | None], certainty: list[float], times: int = SMOOTH
 ) -> tuple[list[float | None], list[float]]:
     """Each cell with the ones around it, never across a wall. The ways are made of straight and
     slanted steps, and without this the map shows their corners."""
@@ -524,7 +524,7 @@ def smoothed(
         beside.append(tuple(found))
     plain: list[float] = [0.0 if v is None else v for v in values]
     sure = certainty
-    for _ in range(SMOOTH):
+    for _ in range(times):
         breathe()
         new_plain, new_sure = plain[:], sure[:]
         for index, others in zip(known, beside, strict=True):
@@ -612,21 +612,31 @@ def guess(ground: Ground, samples: Sequence[Sample], at: Point) -> float | None:
     return _said(ground, samples, ground.nearest(ground.cell(at), _by_cell(ground, samples)))
 
 
-def left_out(ground: Ground, samples: Sequence[Sample]) -> list[float]:
-    """Each spot taken away in turn: how wrong the others are about it. Empty for the ones no other
-    says anything about. With many spots, some of them all over the home are enough to judge."""
-    alone = gathered(ground, samples)
+def listeners(
+    ground: Ground, alone: Sequence[Sample]
+) -> Iterator[tuple[int, list[tuple[int, float]]]]:
+    """Each spot taken away in turn: which of the others speak for its place, and how much each one
+    weighs. With many spots, some of them all over the home are enough to judge."""
+    table = _table(ground.step)
     spots = _by_cell(ground, alone)
     every = max(1, math.ceil(len(alone) / MOST_JUDGES))
-    errors = []
     for index in range(0, len(alone), every):
         breathe()
-        sample = alone[index]
-        cell = ground.cell(sample.at)
+        cell = ground.cell(alone[index].at)
         others = {**spots, cell: [each for each in spots[cell] if each[0] != index]}
-        said = _said(ground, alone, ground.nearest(cell, others))
-        if said is not None:
-            errors.append(abs(said - sample.value))
+        near = [(spot, table[way]) for spot, way in ground.nearest(cell, others)]
+        if near:
+            yield index, near
+
+
+def left_out(ground: Ground, samples: Sequence[Sample]) -> list[float]:
+    """How wrong the others are about each spot taken away. Nothing for the ones no other says
+    anything about."""
+    alone = gathered(ground, samples)
+    errors = []
+    for index, near in listeners(ground, alone):
+        said = sum(share * alone[i].value for i, share in near) / sum(share for _, share in near)
+        errors.append(abs(said - alone[index].value))
     return errors
 
 
@@ -658,6 +668,7 @@ __all__ = [
     "guess",
     "heat",
     "left_out",
+    "listeners",
     "materials_help",
     "merged",
     "smoothed",

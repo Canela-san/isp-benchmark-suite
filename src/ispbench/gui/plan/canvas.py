@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
@@ -56,8 +56,8 @@ MARGIN = 46.0
 REACH_PX = 10.0
 """How near is on it."""
 DRAG_PX = 5.0
-WALK_MM = 250
-"""How far an arrow takes the computer on the map."""
+WALK_MM, FINE_MM = 250, 50
+"""How far an arrow takes the computer on the map, and how far with Shift."""
 SLOW_MS = 9.0
 """A layer that takes longer than this is only drawn again when the hand stops."""
 PEEK_S = 0.35
@@ -79,6 +79,16 @@ class Pin:
     exact: bool = True
 
 
+@dataclass(frozen=True, slots=True)
+class Ghost:
+    """A device where it could be."""
+
+    id: str
+    kind: str
+    at: Point
+    chosen: bool = False
+
+
 @dataclass(slots=True)
 class MapLayer:
     """What the map puts on the plan."""
@@ -98,8 +108,10 @@ class MapLayer:
     """There are two maps, even when one of them has nothing on this floor."""
     sides: tuple[str, str] = ("", "")
     split: float = 0.5
-    ghost: Point | None = None
-    """The router where the person wonders how it would be."""
+    ghosts: list[Ghost] = field(default_factory=list)
+    """The devices of the simulation, to be moved around."""
+    line: QPainterPath | None = None
+    """Up to where the signal is good."""
 
 
 @dataclass(slots=True)
@@ -127,7 +139,7 @@ class PlanCanvas(QWidget):
     confirmed = Signal()
     """Enter: measure here."""
     pin_moved = Signal(str, object)
-    ghost_moved = Signal(object)
+    ghost_moved = Signal(str, object)
     menu_asked = Signal(object)
     offered = Signal(str, str, object)
     """Something to do about what was just drawn: the words, the button and what it does."""
@@ -168,7 +180,7 @@ class PlanCanvas(QWidget):
         self._by_keyboard = False
         """Who gets here with Tab needs to see where the focus is; who clicked knows."""
         self._split_drag = False
-        self._ghost_drag = False
+        self._ghost_drag = ""
         self._peek: float | None = None
         self._beat = 0.0
         self._settle = QTimer(self, singleShot=True, interval=70)
@@ -473,7 +485,7 @@ class PlanCanvas(QWidget):
                 QToolTip.hideText()
             return
         if self._ghost_drag:
-            self._move_ghost(self.view.to_plan(at))
+            self._move_ghost(self._ghost_drag, self.view.to_plan(at))
             return
         if self._split_drag:
             box = self._map_box()
@@ -509,7 +521,7 @@ class PlanCanvas(QWidget):
         pressed, self._pressed = self._pressed, None
         pin, self._pressed_pin = self._pressed_pin, None
         if self._split_drag or self._ghost_drag:
-            self._split_drag = self._ghost_drag = False
+            self._split_drag, self._ghost_drag = False, ""
             return
         self.setCursor(Qt.CursorShape.ArrowCursor)
         if pressed is None or self.busy:
@@ -687,16 +699,19 @@ class PlanCanvas(QWidget):
             return False
         key = event.key()
         if key in _ARROWS:
-            dx, dy = _ARROWS[key]
-            if (ghost := self.map.ghost) is not None:
-                self._move_ghost((ghost[0] * 1000 + dx * WALK_MM, ghost[1] * 1000 + dy * WALK_MM))
+            fine = event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+            dx, dy = (way * (FINE_MM if fine else WALK_MM) for way in _ARROWS[key])
+            if self.map.ghosts:
+                if (ghost := self._chosen_ghost()) is not None:
+                    x, y = to_mm(ghost.at)
+                    self._move_ghost(ghost.id, (x + dx, y + dy))
                 return True
             if self.here is None:
                 left, top, right, bottom = self.box()
                 x, y = edit.snap(((left + right) / 2, (top + bottom) / 2), WALK_MM)
             else:
                 x, y = to_mm(self.here)
-                x, y = x + dx * WALK_MM, y + dy * WALK_MM
+                x, y = x + dx, y + dy
             self.here = (x / 1000, y / 1000)
             self.placed.emit(self.here)
             self.update()
@@ -731,21 +746,32 @@ class PlanCanvas(QWidget):
             *(p for p in self.map.pins if self.to_screen(p.at).x() >= line),
         ]
 
-    def _on_ghost(self, at: QPointF) -> bool:
-        ghost = self.map.ghost
-        return ghost is not None and (self.to_screen(ghost) - at).manhattanLength() < 24
+    def _on_ghost(self, at: QPointF) -> str:
+        """The name of the device there, if any."""
+        near = [(math.dist(self.to_screen(g.at).toTuple(), at.toTuple()), g.id)
+                for g in self.map.ghosts]  # fmt: skip
+        far, name = min(near, default=(math.inf, ""))
+        return name if far < 20 else ""
 
-    def _move_ghost(self, place: Sequence[float]) -> None:
+    def _chosen_ghost(self) -> Ghost | None:
+        return next((g for g in self.map.ghosts if g.chosen), None)
+
+    def _move_ghost(self, name: str, place: Sequence[float]) -> None:
         """It follows the pointer at once; the colors come as soon as they are ready."""
         at = round(place[0] / 10) / 100, round(place[1] / 10) / 100
-        if at != self.map.ghost and shapes.face_at(self.floor, to_mm(at)) is not None:
-            self.map.ghost = at
-            self.ghost_moved.emit(at)
-            self.update()
+        floor = self.floor
+        if shapes.closes(floor) and shapes.face_at(floor, to_mm(at)) is None:
+            return
+        self.map.ghosts = [replace(g, at=at, chosen=True) if g.id == name
+                           else replace(g, chosen=False) for g in self.map.ghosts]  # fmt: skip
+        self.ghost_moved.emit(name, at)
+        self.update()
 
     def _place(self, at: QPointF, pin: Pin | None) -> None:
-        if self.map.ghost is not None:
-            self._move_ghost(self.view.to_plan(at))
+        if self.map.ghosts:
+            ghost = self._chosen_ghost()
+            if ghost is not None:
+                self._move_ghost(ghost.id, self.view.to_plan(at))
             return
         if pin is not None and pin.exact:
             self.here = pin.at
@@ -803,10 +829,11 @@ class PlanCanvas(QWidget):
             self.tool.paint(painter)
         else:
             self._paint_split(painter)
-            if self.map.ghost is not None:
-                router = Device("ghost", "router", to_mm(self.map.ghost))
-                drawing.paint_device(painter, self.view, router, self.tokens, ghost=True)
-            elif self.here is not None:
+            for ghost in sorted(self.map.ghosts, key=lambda g: g.chosen):
+                device = Device(ghost.id, ghost.kind, to_mm(ghost.at))
+                drawing.paint_device(painter, self.view, device, self.tokens, ghost=ghost.chosen,
+                                     held=True)  # fmt: skip
+            if self.here is not None and not self.map.ghosts:
                 self.paint_here(painter, self.to_screen(self.here))
         if shows.GRID in self.showing:
             chosen = self.draft.chosen
@@ -917,6 +944,8 @@ class PlanCanvas(QWidget):
         layer, t = self.map, self.tokens
         if not layer.divided:
             drawing.paint_heat(painter, view, floor, layer.picture, t)
+            if layer.line is not None:
+                drawing.paint_contour(painter, view, layer.line, t)
             return
         line = self._split_x() or 0.0
         for picture, left, right in (
@@ -1102,8 +1131,11 @@ class PlanCanvas(QWidget):
                          behind=t.surface)  # fmt: skip
 
     def paint_here(self, painter: QPainter, at: QPointF) -> None:
-        """A pin with its point on the place; while measuring, waves come out of it."""
+        """A pin with its point on the place; while measuring, waves come out of it. Before that,
+        how far it is from the walls: with a tape, the place is found again."""
         t = self.tokens
+        if not self.busy and self.live and self.here is not None:
+            self._paint_tape(painter, at, to_mm(self.here))
         if self.busy:
             for shift in (0.0, 0.5):
                 beat = (self._beat + shift) % 1.0
@@ -1123,6 +1155,24 @@ class PlanCanvas(QWidget):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(t.accent))
         painter.drawEllipse(head, 5, 5)
+
+    def _paint_tape(self, painter: QPainter, at: QPointF, here: Mm) -> None:
+        t = self.tokens
+        for wall in shapes.to_walls(self.floor, here):
+            end = self.to_screen((wall[0] / 1000, wall[1] / 1000))
+            if (end - at).manhattanLength() < 34:
+                continue  # on the wall, there is no room to say it
+            painter.setPen(QPen(QColor(t.surface), 3.4))
+            painter.drawLine(at, end)
+            dashed = QPen(QColor(t.text), 1.4)
+            dashed.setDashPattern([4, 3])
+            painter.setPen(dashed)
+            painter.drawLine(at, end)
+            text = drawing.length_text(round(math.dist(here, wall) / 10) * 10)
+            label = labels.Label(labels.MEASURE, (labels.Line(text, 12, 700),), [],
+                                 at=(at + end) / 2)  # fmt: skip
+            labels.paint(painter, label, self.font(), scale=self.showing.size, ink=t.text,
+                         muted=t.text_muted, behind=t.surface, quick=True)  # fmt: skip
 
 
 class Tool:

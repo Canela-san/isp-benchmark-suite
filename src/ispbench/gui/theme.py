@@ -553,6 +553,13 @@ def stylesheet(t: Tokens) -> str:
     }}
     QToolButton[role="help"]:hover {{ background: {t.surface_alt}; }}
     QToolButton[role="help"]:focus {{ border: 2px solid {t.text}; }}
+    QToolButton[role="device"] {{
+        background: transparent; border: 2px solid transparent; border-radius: 10px;
+        padding: 7px 8px; font-weight: 600; color: {t.text}; text-align: left;
+    }}
+    QToolButton[role="device"]:hover {{ background: {t.surface_alt}; }}
+    QToolButton[role="device"]:focus {{ border-color: {t.text}; }}
+    QToolButton[role="device"]:checked {{ background: {t.selection}; }}
     QToolButton[role="link"] {{
         background: transparent;
         border: none;

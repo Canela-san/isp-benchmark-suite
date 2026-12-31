@@ -55,8 +55,17 @@ CHANGE = {
     True: ("#7C84E8", "#4B5194", "#2C3854", "#9A5E26", "#F6914A"),
 }
 """Worse, the same, better: two hues that everybody tells apart, and nothing in the middle."""
+NODES = {
+    False: ("#F4893D", "#2B6CB0", "#7A3E8E", "#2F855A"),
+    True: ("#F6914A", "#56B4E9", "#B794F4", "#33C29A"),
+}
+"""One for each device of the home."""
 ZONES = {False: (0.02, 0.5, 1.0), True: (0.02, 0.5, 1.0)}
 """Where on ``HEAT`` each of the three areas of a use is."""
+
+
+def node_colors(*, dark: bool) -> list[QColor]:
+    return [QColor(c) for c in NODES[dark]]
 
 
 @cache

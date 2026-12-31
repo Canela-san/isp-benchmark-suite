@@ -20,9 +20,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ispbench import events, homemap, textfmt, whatif
-from ispbench.analysis.heatmap import Ground, heat
-from ispbench.analysis.router import RouterModel
+from ispbench import events, homemap, textfmt
+from ispbench.analysis.heatmap import heat
 from ispbench.domain import FloorPlan, Medium, Profile, Scenario, new_id
 from ispbench.domain.backdrop import Backdrop, Placing
 from ispbench.domain.clock import parse_utc, utc_now
@@ -35,7 +34,7 @@ from ispbench.gui.plan import colors, names, output, picture
 from ispbench.gui.plan import showing as shows
 from ispbench.gui.plan.air_view import AirDialog
 from ispbench.gui.plan.bars import NoticeBar, StatusBar, ToolStrip, TopBar
-from ispbench.gui.plan.canvas import MapLayer, Pin, PlanCanvas
+from ispbench.gui.plan.canvas import Ghost, MapLayer, Pin, PlanCanvas
 from ispbench.gui.plan.colorist import Colorist, Painted, Question, paint
 from ispbench.gui.plan.draft import CLIP, Draft
 from ispbench.gui.plan.drawing import heat_picture
@@ -43,6 +42,8 @@ from ispbench.gui.plan.map_panel import HeatLegend, MapPanel, Standing, fill_leg
 from ispbench.gui.plan.panel import PlanPanel
 from ispbench.gui.plan.popups import BackdropPopup, ShowPopup
 from ispbench.gui.plan.reading import Read, read_painted
+from ispbench.gui.plan.sim_desk import SimDesk
+from ispbench.gui.plan.sim_panel import SimPanel, band_text, fill_sim_legend
 from ispbench.gui.plan.spot_run import SpotRun
 from ispbench.gui.plan.tools import all_tools
 from ispbench.gui.plan.view import View
@@ -60,6 +61,7 @@ from ispbench.services import (
     measured,
     room_as_place,
 )
+from ispbench.simulation import band_name
 
 SIDE_BY_SIDE = 760
 MOST_IN_MENU = 6
@@ -88,8 +90,8 @@ class MapPage(QWidget):
         self.quiet = False
         """The words are hidden for now, with the key L."""
         self.against = ""
-        self.router_at: Point | None = None
         """``time`` or ``connection`` while two maps are compared."""
+        self.simulating = False
         self.since = ""
         """When the "after" begins."""
         self.other_connection = ""
@@ -110,6 +112,8 @@ class MapPage(QWidget):
         self.measuring.ended.connect(self._ended)
         self.colorist = Colorist(self)
         self.colorist.painted.connect(self._painted)
+        self.desk = SimDesk(self)
+        self.desk.changed.connect(self._tried)
         ctx.connected.changed.connect(self._say)
         self._build()
 
@@ -150,6 +154,7 @@ class MapPage(QWidget):
         self.canvas.use("select")
         self.properties = PlanPanel(t)
         self.side = MapPanel(t)
+        self.sim = SimPanel(t, self.desk)
         self.status = StatusBar(t)
         middle = QHBoxLayout()
         middle.setContentsMargins(0, 0, 0, 0)
@@ -162,6 +167,7 @@ class MapPage(QWidget):
         middle.addLayout(sheet, 1)
         middle.addWidget(self.properties)
         middle.addWidget(self.side)
+        middle.addWidget(self.sim)
         whole = QVBoxLayout(self.board)
         whole.setContentsMargins(0, 0, 0, 0)
         whole.setSpacing(0)
@@ -178,7 +184,7 @@ class MapPage(QWidget):
         top.floor_wanted.connect(self.show_floor)
         top.floor_added.connect(self._add_floor)
         top.floor_menu.connect(self._floor_menu)
-        top.mode_wanted.connect(self.edit)
+        top.mode_wanted.connect(self.show_mode)
         top.show_wanted.connect(self._open_showing)
         top.backdrop_wanted.connect(self._open_backdrop)
         top.undo.connect(lambda: self.draft and self.draft.undo())
@@ -194,7 +200,7 @@ class MapPage(QWidget):
         canvas.placed.connect(self._placed)
         canvas.confirmed.connect(self._confirmed)
         canvas.pin_moved.connect(self._move_pin)
-        canvas.ghost_moved.connect(self._router_to)
+        canvas.ghost_moved.connect(self.desk.move)
         status.step_wanted.connect(partial(self._key, "step"))
         status.magnet_wanted.connect(partial(self._key, "magnet"))
         status.square_wanted.connect(partial(self._key, "square"))
@@ -212,7 +218,10 @@ class MapPage(QWidget):
         side.connection_changed.connect(self._connection_chosen)
         side.compare.connect(self._compare)
         side.change_mode.connect(self._show_change)
-        side.best_wanted.connect(self._best_router)
+        side.simulate.connect(partial(self.show_mode, "sim"))
+        self.sim.keep.connect(self._keep_tried)
+        self.sim.room_wanted.connect(self._go_to_room)
+        self.sim.said.connect(self.ctx.say)
         side.room_wanted.connect(self._go_to_room)
         side.air_wanted.connect(self._open_air)
 
@@ -241,7 +250,8 @@ class MapPage(QWidget):
             return
         self.properties.setVisible(self.editing)
         self.strip.setVisible(self.editing)
-        self.side.setVisible(not self.editing)
+        self.side.setVisible(self.mode == "map")
+        self.sim.setVisible(self.mode == "sim")
         self.canvas.setAccessibleDescription("")
         if self.canvas.editing != self.editing:
             self.canvas.set_editing(self.editing)
@@ -251,8 +261,20 @@ class MapPage(QWidget):
         if not self.editing:
             self._load_map()
 
+    @property
+    def mode(self) -> str:
+        return "plan" if self.editing else "sim" if self.simulating else "map"
+
+    def show_mode(self, key: str) -> None:
+        """Drawing the home, what was measured in it, or how the Wi-Fi would be."""
+        if self.running:
+            self._bars()  # the button goes back to where it was
+            return
+        self.simulating = key == "sim"
+        self.edit(key == "plan")
+
     def _other_home(self) -> None:
-        self.editing = False
+        self.editing = self.simulating = False
         self._connection = None
         self._note = ""
         self.walk = None
@@ -290,7 +312,7 @@ class MapPage(QWidget):
         draft = self.draft
         if draft is None:
             return
-        self.top.show_plan(draft.plan, draft.floor.id, editing=self.editing)
+        self.top.show_plan(draft.plan, draft.floor.id, self.mode)
         self.top.undo_button.setEnabled(bool(draft.past))
         self.top.redo_button.setEnabled(bool(draft.future))
         self.status.show_keys(draft.keys, editing=self.editing)
@@ -358,8 +380,6 @@ class MapPage(QWidget):
             return
         self._leave_view()
         self.canvas.set_here(None)
-        if self.against == "router":  # what is known of one floor says nothing of another
-            self.against = ""
         self.draft.show_floor(floor_id)
         self._look()
         self._show_backdrop()
@@ -549,6 +569,8 @@ class MapPage(QWidget):
         if on != self.editing:
             self._leave_view()
         self.editing = on
+        if on:
+            self.simulating = False
         self.quiet = False
         self.notice.hide()
         self.canvas.set_here(None)
@@ -826,6 +848,9 @@ class MapPage(QWidget):
         ctx, scenario, draft = self.ctx, self.scenario, self.draft
         if scenario is None or draft is None:
             return
+        if self.simulating:
+            self._load_simulation()
+            return
         plan = draft.plan
         days = None if self.against == "time" else self.side.period_combo.currentData()
         items = measured(ctx.db, scenario_id=scenario.id, days=days)
@@ -836,8 +861,6 @@ class MapPage(QWidget):
             mine = [m for m in mine if m.run.started_at >= self.since]
         self.found, self.missing = homemap.places(plan, mine)
         self._before = None if before is None else tuple(homemap.places(plan, before)[0])
-        if self.against == "router" and self._router_model() is None:
-            self.against = ""  # other choices, or another drawing, and the guess lost its ground
         self._find_nodes()
         seen = [*self.found, *(self._before or ())]
         known = [m.id for m in METRICS if any(p.value(m) is not None for p in seen)]
@@ -852,8 +875,41 @@ class MapPage(QWidget):
         return Question(
             self.draft.plan, self.draft.floor.id, tuple(self.found), self.side.what,
             self.ctx.tokens.dark, self._before, self.change, self._nodes,
-            self.router_at if self.against == "router" else None,
         )  # fmt: skip
+
+    # --- how it would be ------------------------------------------------------------------------
+
+    def _load_simulation(self) -> None:
+        """The devices as they are, or as they were being tried, and all that was measured by
+        Wi-Fi: each band teaches something about the walls."""
+        scenario, draft = self.scenario, self.draft
+        if scenario is None or draft is None:
+            return
+        by_band: dict[str, list[Measured]] = {}
+        for item in measured(self.ctx.db, scenario_id=scenario.id):
+            if item.run.spot is not None and (band := band_name(item.run)):
+                by_band.setdefault(band, []).append(item)
+        found = [p for items in by_band.values() for p in homemap.places(draft.plan, items)[0]]
+        self.desk.take(draft.plan, draft.floor.id, found)
+        self._tried()
+
+    def _tried(self) -> None:
+        if self.draft is None or not self.simulating:
+            return
+        self.sim.show_desk()
+        self.colorist.ask(self._sim_question())
+
+    def _sim_question(self) -> Question:
+        assert self.draft is not None  # noqa: S101 - for the type checker
+        return Question(self.draft.plan, self.draft.floor.id, (), "signal", self.ctx.tokens.dark,
+                        sim=self.desk.asked())  # fmt: skip
+
+    def _keep_tried(self) -> None:
+        draft, plan = self.draft, self.desk.kept()
+        if draft is None or plan is None:
+            return
+        draft.do_plan(plan)
+        self.ctx.did(tr("Aparelhos guardados na planta"), draft.undo)
 
     def _of_connection(self, groups: Sequence[Connection]) -> list[Measured]:
         """The runs of one connection: the cable in the living room says nothing about the Wi-Fi
@@ -888,8 +944,7 @@ class MapPage(QWidget):
             if other is not None and this is not None and other is not this:
                 self._sides = (other.name, this.name)
                 return list(other.items)
-        if self.against != "router":
-            self.against = ""
+        self.against = ""
         return None
 
     def _find_nodes(self) -> None:
@@ -910,6 +965,11 @@ class MapPage(QWidget):
         draft, question = self.draft, painted.question
         if draft is None or self.closed or self.editing or question.floor != draft.floor.id:
             return
+        if (question.sim is not None) is not self.simulating:
+            return  # of the screen that was here a moment ago
+        if question.sim is not None:
+            self._simulated(painted)
+            return
         read = self._read(painted)
         layer = replace(read.layer, split=self.canvas.map.split)
         layer.hints = [s.at for s in painted.hints]
@@ -924,6 +984,17 @@ class MapPage(QWidget):
         summary = ", ".join(f"{name}: {read.text(v)}" for _, name, v in read.rooms)
         title = metric_of(question.what).title
         self.canvas.setAccessibleDescription(f"{title}. {summary}" if summary else "")
+
+    def _simulated(self, painted: Painted) -> None:
+        read = self._read(painted)
+        # The hand may already be ahead of the colors.
+        read.layer.ghosts = [Ghost(s.id, s.kind, s.at, s.id == self.desk.chosen)
+                             for s in self.desk.here]  # fmt: skip
+        self.canvas.set_map(read.layer)
+        self.sim.show_painted(painted)
+        summary = ", ".join(f"{name}: {read.text(v)}" for _, name, v in read.rooms)
+        title = tr("Simulação do Wi-Fi")
+        self.canvas.setAccessibleDescription(f"{title}. {summary}" if summary else title)
 
     def _read(self, painted: Painted) -> Read:
         return read_painted(painted, self._node_names, self._sides)
@@ -973,9 +1044,6 @@ class MapPage(QWidget):
             self.change = False
             self._load_map()
             return
-        if how == "router":
-            self._try_router()
-            return
         menu = QMenu(self)
         if how == "connection":
             combo = self.side.connection_combo
@@ -1003,46 +1071,6 @@ class MapPage(QWidget):
     def _against_time(self, at: str) -> None:
         self.against, self.since = "time", at
         self._load_map()
-
-    def _try_router(self) -> None:
-        """Only where the spots of this home say that the guess is a good one."""
-        draft = self.draft
-        if draft is None:
-            return
-        model, why = whatif.model_of(draft.plan, draft.floor.id, self.found)
-        if model is None:
-            dialogs.inform(self, tr("Ainda não dá para estimar"), why)
-            return
-        self.canvas.set_here(None)
-        self.side.choose("signal")
-        self.against, self.router_at = "router", whatif.router_of(draft.plan, draft.floor)
-        self._load_map()
-
-    def _router_model(self) -> RouterModel | None:
-        if self.draft is None:
-            return None
-        return whatif.model_of(self.draft.plan, self.draft.floor.id, self.found)[0]
-
-    def _router_to(self, at: Point) -> None:
-        if self.against == "router":
-            self.router_at = at
-            self.colorist.ask(self._question())
-
-    def _best_router(self) -> None:
-        draft = self.draft
-        if draft is None:
-            return
-        model = self._router_model()
-        ground = Ground.of(draft.plan, floor=draft.floor.id, materials=False)
-        best = None
-        if model is not None and ground is not None:
-            best = whatif.best_place(draft.plan, draft.floor.id, ground, model)
-        if best is None:
-            self.router_at = whatif.router_of(draft.plan, draft.floor)
-            self.ctx.say(tr("O roteador já está num bom lugar: mudar não melhoraria muito."))
-        else:
-            self.router_at = best
-        self.colorist.ask(self._question())
 
     def _ask_date(self) -> None:
         at = dialogs.ask_when(
@@ -1084,13 +1112,12 @@ class MapPage(QWidget):
 
     def _say(self, *_: object) -> None:
         """The card beside the map: where the computer is and what to do next."""
-        if self.editing or self.draft is None or self.closed:
+        if self.mode != "map" or self.draft is None or self.closed:
             return
         busy, here, place = self.running, self.canvas.here, self._here()
         elsewhere = not busy and self.ctx.measuring()
-        away = self.against == "router" and not busy
         now = Standing(busy=busy, can=here is not None and not elsewhere,
-                       measured=place is not None, again=place is not None, away=away)  # fmt: skip
+                       measured=place is not None, again=place is not None)  # fmt: skip
         room = self._room_here() or tr("Ponto sem cômodo")
         if self.walk:
             total = self.walked + len(self.walk)
@@ -1131,7 +1158,8 @@ class MapPage(QWidget):
         now = self.ctx.connected.now
         if now is not None and not any(c.iface_kind is Medium.WIFI for c in now):
             return tr("O computador não está no Wi-Fi. No cabo, o mapa sai igual em toda parte.")
-        return tr("Deixe o computador parado neste lugar por cerca de 20 segundos.")
+        return tr("Deixe o computador parado neste lugar por cerca de 20 segundos. As setas do "
+                  "teclado acertam o ponto, e Shift anda de 5 em 5 cm.")  # fmt: skip
 
     def _via(self) -> str:
         """With the cable plugged in too, the map is still of the Wi-Fi."""
@@ -1351,14 +1379,20 @@ class MapPage(QWidget):
             if len(plan.floors) > 1:
                 title = f"{title}, {names.floor_name(floor, index)}"
             figure = output.Figure(plan, floor.id, title, showing=showing)
-            if painted and not self.editing and (self.found or self._before):
+            if painted and self.simulating:
+                made = paint(replace(self._sim_question(), floor=floor.id, dark=False))
+                figure.layer = self._read(made).layer
+                figure.legend = HeatLegend(LIGHT)
+                devices = [self.desk.name(s) for s in self.desk.sources]
+                fill_sim_legend(figure.legend, made, devices)
+                figure.about = tr("Simulação do Wi-Fi em {band}: estimativa, não medição").format(
+                    band=band_text(self.desk.band))  # fmt: skip
+            elif painted and not self.editing and (self.found or self._before):
                 made = paint(replace(self._question(), floor=floor.id, dark=False))
                 figure.layer = replace(self._read(made).layer, split=self.canvas.map.split)
                 figure.legend = HeatLegend(LIGHT)
                 fill_legend(figure.legend, made, self._node_names)
                 when = " / ".join(self._sides) if self.against == "time" else period.currentText()
-                if self.against == "router":
-                    when = tr("estimativa com o roteador em outro lugar")
                 figure.about = ", ".join((self.side.metric_combo.currentText(),
                                           combo.currentText(), when))  # fmt: skip
             figures.append(figure)

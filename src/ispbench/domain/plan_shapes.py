@@ -374,6 +374,25 @@ def nearest_room(floor: Floor, p: Sequence[float]) -> Room | None:
     return min(floor.rooms, key=lambda r: math.dist(r.at, p), default=None)
 
 
+def to_walls(floor: Floor, p: Sequence[float]) -> list[Vector]:
+    """Where a tape held level, and one held upright, would touch the nearest wall: what it takes to
+    find a place in the home again."""
+    face = face_at(floor, p)
+    if face is None:
+        return []
+    x, y = p[0], p[1]
+    sides: list[Vector] = []
+    rises: list[Vector] = []
+    for ring in (face.inner, *face.holes):
+        for i in range(len(ring)):
+            (ax, ay), (bx, by) = ring[i - 1], ring[i]
+            if (ay > y) != (by > y):
+                sides.append((ax + (y - ay) * (bx - ax) / (by - ay), y))
+            if (ax > x) != (bx > x):
+                rises.append((x, ay + (x - ax) * (by - ay) / (bx - ax)))
+    return [min(found, key=lambda q: math.dist(p, q)) for found in (sides, rises) if found]
+
+
 def closes(floor: Floor) -> bool:
     return bool(shape(floor).faces)
 
@@ -662,5 +681,5 @@ __all__ = [
     "sides",
     "silhouette",
     "thing_corners",
-    "total_area",
+    "to_walls", "total_area",
 ]  # fmt: skip

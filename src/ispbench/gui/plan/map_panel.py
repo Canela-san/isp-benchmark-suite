@@ -23,7 +23,7 @@ from ispbench import homemap, textfmt
 from ispbench.gui import icons
 from ispbench.gui.lines_bar import Segments
 from ispbench.gui.plan import colors
-from ispbench.gui.plan.colorist import NODE_COLORS, Painted, use_in
+from ispbench.gui.plan.colorist import Painted, use_in
 from ispbench.gui.plan.panel import WIDTH
 from ispbench.gui.theme import Tokens
 from ispbench.gui.widgets import (
@@ -125,8 +125,8 @@ def fill_legend(legend: HeatLegend, painted: Painted, nodes: Sequence[str]) -> N
     use, metric = use_in(question.what), homemap.metric_of(question.what)
     worst, best = painted.scale
     if question.what == "nodes":
-        shades = NODE_COLORS[dark]
-        legend.show_names([(QColor(shades[i % 4]), name) for i, name in enumerate(nodes)])
+        shades = colors.node_colors(dark=dark)
+        legend.show_names([(shades[i % len(shades)], name) for i, name in enumerate(nodes)])
     elif question.change and question.before is not None:
         ends = (tr("piorou"), tr("melhorou")) if use else (
             metric.change(worst), metric.change(best))  # fmt: skip
@@ -191,8 +191,6 @@ class Standing:
     again: bool = False
     walking: str = ""
     """``2 de 9``, on the guided walk."""
-    away: bool = False
-    """The map shows a guess: there is nothing to measure in it."""
 
 
 class MapPanel(QScrollArea):
@@ -209,7 +207,7 @@ class MapPanel(QScrollArea):
     compare = Signal(str)
     """``time``, ``connection``, or nothing to stop."""
     change_mode = Signal(bool)
-    best_wanted = Signal()
+    simulate = Signal()
     room_wanted = Signal(str)
     air_wanted = Signal()
     """The channels around and the devices of the home."""
@@ -329,7 +327,6 @@ class MapPanel(QScrollArea):
     # --- the card at the top --------------------------------------------------------------------
 
     def show_standing(self, now: Standing) -> None:
-        self.standing.setVisible(not now.away)
         name = f"{now.walking} · {now.name}" if now.walking else now.name
         self.place_name.setText(name)
         self.place_text.setText(now.text)
@@ -344,7 +341,7 @@ class MapPanel(QScrollArea):
         walking = bool(now.walking)
         self.skip_link.setVisible(walking and not now.busy)
         self.stop_link.setVisible(walking and not now.busy)
-        self.walk_button.setVisible(not walking and not now.busy and not now.away)
+        self.walk_button.setVisible(not walking and not now.busy)
 
     # --- what the colors say --------------------------------------------------------------------
 
@@ -363,13 +360,9 @@ class MapPanel(QScrollArea):
         question = painted.question
         use = use_in(question.what)
         comparing = question.before is not None
-        guessing = question.router is not None
-        self.metric_combo.setEnabled(not guessing)
         self.legend.setVisible(bool(painted.colors) or painted.picture is not None)
         fill_legend(self.legend, painted, nodes)
-        if guessing:
-            self._guessed(painted)
-        elif comparing:
+        if comparing:
             self._compared(painted, sides, both, change=question.change)
         elif painted.reading is not None:
             self._read(painted, use)
@@ -377,8 +370,6 @@ class MapPanel(QScrollArea):
             self._rooms(painted, rooms, use)
         for text in notes:
             self._said.addWidget(label(text, "small"))
-        if guessing:
-            return
         self._said.addWidget(hline())
         self._comparisons(comparing=comparing)
 
@@ -406,6 +397,9 @@ class MapPanel(QScrollArea):
             card.add(label(tr("Quase igual em todos os lugares medidos."), "muted"))
         covered = textfmt.number(reading.covered_pct, 0)
         card.add(label(tr("{n}% da casa já foi medida de perto.").format(n=covered), "small"))
+        if painted.error is not None:
+            text = tr("Entre um ponto e outro, a cor erra {n} dB na maioria das vezes.")
+            card.add(label(text.format(n=textfmt.number(painted.error, 0)), "small"))
         self._said.addWidget(card)
 
     def _rooms(self, painted: Painted, rooms: Sequence[tuple[str, str, float]], use: str) -> None:
@@ -425,30 +419,6 @@ class MapPanel(QScrollArea):
             bar.clicked.connect(partial(self.room_wanted.emit, name_id))
             bars.addWidget(bar)
         self._said.addLayout(bars)
-
-    def _guessed(self, painted: Painted) -> None:
-        """The router somewhere else: always said to be a guess, and by how much it misses."""
-        guess, card = painted.guess, Card(margins=(14, 12, 14, 14))
-        card.setProperty("role", "quiet")
-        card.add(label(tr("Estimativa"), "strong"))
-        if guess is not None:
-            good = tr("Sinal bom em {n}% da casa.").format(n=textfmt.number(guess.good_pct, 0))
-            card.add(label(good, "h3"))
-            now = textfmt.number(guess.now_pct, 0)
-            card.add(label(tr("Onde ele está hoje: {n}%.").format(n=now), "muted"))
-        card.add(label(tr("Arraste o roteador amarelo, ou clique onde ele ficaria."), "small"))
-        card.add(button(tr("Melhor lugar"), icon_name="crosshair", tokens=self.tokens,
-                        on_click=self.best_wanted.emit))  # fmt: skip
-        self._said.addWidget(card)
-        if guess is not None:
-            text = tr(
-                "Calculado pelos pontos medidos nesta casa. Testado neles mesmos, errou {n} dB na "
-                "maioria e até {m} dB em alguns. Depois de mudar o roteador, meça de novo para "
-                "confirmar."
-            ).format(n=textfmt.number(guess.error, 0), m=textfmt.number(guess.worst, 0))
-            self._said.addWidget(label(text, "small"))
-        back = button(tr("Voltar ao mapa medido"), on_click=partial(self.compare.emit, ""))
-        self._said.addLayout(row(back, None))
 
     def _compared(
         self, painted: Painted, sides: tuple[str, str], both: Sequence[tuple[str, str, str]], *,
@@ -485,13 +455,14 @@ class MapPanel(QScrollArea):
         for key, icon_name, text in (
             ("time", "git-compare-arrows", tr("Antes e depois")),
             ("connection", "wifi", tr("Duas conexões")),
-            ("router", "router", tr("Mover o roteador")),
         ):
             each = button(text, icon_name=icon_name, tokens=t,
                           on_click=partial(self.compare.emit, key))  # fmt: skip
-            if key == "router":
-                each.setToolTip(tr("Uma estimativa do sinal com ele em outro lugar"))
             self._said.addLayout(row(each, None))
+        move = button(tr("Mover o roteador"), icon_name="router", tokens=t,
+                      on_click=self.simulate.emit)  # fmt: skip
+        move.setToolTip(tr("Simula o Wi-Fi com ele em outro lugar"))
+        self._said.addLayout(row(move, None))
 
     def show_nothing(self, text: str) -> None:
         clear_layout(self._said)

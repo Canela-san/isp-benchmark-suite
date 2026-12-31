@@ -4,10 +4,16 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Simular o Wi-Fi.** Uma aba nova no Mapa mostra como o sinal se espalha pela casa, a partir da planta, mesmo antes de medir. Arraste o roteador, peça o melhor lugar, ponha um repetidor e veja o sinal, a velocidade esperada e qual aparelho atende cada cômodo, em 2,4, 5 e 6 GHz. Cada lugar medido deixa a conta mais parecida com a sua casa, e a tela diz quanto ela erra ([como é feita](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#simulação-do-wi-fi)).
+- **Marcar o lugar com precisão:** ao clicar no mapa, aparece a distância até as paredes, como numa trena. As setas acertam o ponto, e Shift anda de 5 em 5 cm.
+
 ### Mudado
 
 - **O app ficou fluido com milhares de medições.** Com 6 mil no banco e 2 mil na planta, abrir o Mapa ou o Histórico prendia a janela por 7 a 8 segundos, e agora leva uma fração de segundo. Arrastar móveis e paredes, dar zoom e sair da edição também ([como](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/adr/0022-tela-primeiro.md)).
-- **O mapa erra menos em casas com muitos pontos:** cada lugar ouve só os 8 pontos mais próximos.
+- **O mapa erra menos.** Cada lugar ouve só os 8 pontos mais próximos, e o roteador e as paredes entram na conta quando os próprios pontos mostram que ajudam. O painel diz quanto a cor erra entre um ponto e outro.
+- **"Mover o roteador" virou a aba Simular,** e não pede mais 8 lugares medidos.
 - **"Apagar todos os meus dados" pergunta sobre a planta.** Antes, o desenho da casa saía junto sem aviso. Agora a tela diz tudo o que vai sair, e a planta fica, a menos que você desmarque. O Mapa a oferece ao próximo cenário.
 - **Apagar uma planta pode ser desfeito** com Ctrl+Z até fechar o app, com a imagem de fundo e os pontos medidos.
 
@@ -28,7 +34,7 @@ A planta da casa virou um editor de planta baixa, com medidas ao milímetro, e o
 - **O que o mapa diz em palavras:** o pior lugar e quantas paredes há no caminho, quanto da casa já foi medido e onde medir a seguir.
 - **Medir a casa toda:** o app diz a ordem dos lugares, cômodo por cômodo, e você só leva o computador.
 - **Antes e depois no mapa,** e uma conexão contra a outra: lado a lado, com um divisor que se arrasta, ou só a diferença.
-- **Mover o roteador:** arraste-o pelo mapa e veja uma estimativa do sinal, ou peça o melhor lugar. Só aparece quando os pontos medidos da sua casa confirmam a conta, e diz quanto ela erra ([como é feita](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#roteador-em-outro-lugar)).
+- **Mover o roteador:** arraste-o pelo mapa e veja uma estimativa do sinal, ou peça o melhor lugar. Só aparece quando os pontos medidos da sua casa confirmam a conta, e diz quanto ela erra ([como é feita](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#simulação-do-wi-fi)).
 - **Canais e aparelhos:** quais canais do Wi-Fi estão cheios em volta, se vale trocar o seu e como. Com repetidor ou mesh, quanto a conexão para em cada troca de aparelho e se o computador ficou preso no mais distante. Na linha de comando: `ispbench tool channels` e `ispbench tool mesh`.
 - **Levar a planta para fora:** imagem PNG, com ou sem fundo, SVG e PDF em escala (1:50, 1:75, 1:100…). O mapa entra no relatório e na aba Cômodos da Análise.
 - **Os dados de exemplo ganharam uma casa desenhada,** para ver o mapa pronto antes de medir a sua.

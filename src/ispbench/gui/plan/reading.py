@@ -9,8 +9,9 @@ from dataclasses import dataclass, field
 from PySide6.QtGui import QColor
 
 from ispbench import homemap
-from ispbench.gui.plan.canvas import MapLayer, Pin
+from ispbench.gui.plan.canvas import Ghost, MapLayer, Pin
 from ispbench.gui.plan.colorist import Painted, use_in
+from ispbench.gui.plan.sim_panel import room_text
 from ispbench.homemap import METRICS, Place, metric_of, room_values
 from ispbench.i18n import tr, trn
 
@@ -61,11 +62,16 @@ def read_painted(painted: Painted, node_names: Sequence[str], sides: tuple[str, 
                 for p in found if p.floor == question.floor]  # fmt: skip
 
     named = {r.id: r.name for r in floor.rooms}
-    if question.router is not None:
-        there = painted.guess.rooms if painted.guess is not None else {}
+    if question.sim is not None:
+        there = painted.sim.rooms if painted.sim is not None else {}
         order = sorted(there.items(), key=lambda pair: pair[1], reverse=True)
-        layer = MapLayer(picture=painted.picture, ghost=question.router,
-                         values={k: metric.text(v) for k, v in order})  # fmt: skip
+        layer = MapLayer(
+            picture=painted.picture, line=painted.line,
+            ghosts=[Ghost(s.id, s.kind, s.at) for s in question.sim.sources
+                    if s.floor == question.floor],
+            values={} if question.sim.layer == "nodes" else
+            {k: room_text(painted, v)[0] for k, v in order},
+        )  # fmt: skip
         return Read(layer, metric.text, [(i, named[i], v) for i, v in order if i in named])
     by_room = room_values(question.found, question.floor, question.plan, value)
     values = {} if what == "nodes" else {k: text(v) for k, v in by_room.items()}

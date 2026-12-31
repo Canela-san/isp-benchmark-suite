@@ -215,15 +215,27 @@ Em vez de um degradê, a casa em três áreas: **dá bem**, **no limite** e **n�
 
 Os dois mapas usam a mesma escala. Na diferença, a cor só aparece onde os dois lados foram medidos por perto, e "melhorou" ou "piorou" só conta a diferença que se nota.
 
-### Roteador em outro lugar
+### Simulação do Wi-Fi
 
-**Mover o roteador** é a única parte do mapa que não foi medida, e a tela diz **Estimativa**. Dos pontos da casa, o app tira quanto o sinal cai com a distância e com cada parede no caminho (`src/ispbench/analysis/router.py`), e refaz a conta com o roteador onde você o puser.
+A aba **Simular** mostra como o sinal se espalha pela casa a partir da planta: onde está o roteador, de que são as paredes e, quando existem, o que foi medido. É uma estimativa, e a tela diz quanto ela pode errar (`src/ispbench/analysis/propagation.py` e `src/ispbench/simulation.py`).
 
-- **Ela passa por um teste em cada casa.** O app tira cada ponto, prevê o sinal dele pelos outros e mede o erro. Se o erro típico passa de 6 dB, ou se a média simples acertaria mais, a estimativa não aparece.
-- **Precisa de** pelo menos 8 lugares medidos no andar e de um roteador só na planta. Com repetidor ou mesh, não dá para saber de qual aparelho veio cada leitura.
-- **O erro aparece na tela,** o típico e o pior. Numa casa de verdade com 11 pontos, foram 3 dB e 17 dB: ótimo para escolher entre dois cantos, pouco para prometer um número.
-- **"Sinal bom"** é de −67 dBm para cima. **Melhor lugar** procura onde a maior parte do andar passa disso, a pelo menos 30 cm das paredes.
-- Mudou o roteador? Anote o evento e meça de novo: o **Antes e depois** mostra o que aconteceu de verdade.
+O sinal num lugar é o do aparelho a 1 metro, menos o que a distância tira, menos o que cada parede do caminho tira:
+
+| Faixa | A 1 metro | Dez vezes mais longe | Cada parede de tijolo |
+|---|---|---|---|
+| 2,4 GHz | −32 dBm | −21 dB | −3,8 dB |
+| 5 GHz | −36 dBm | −21 dB | −7,4 dB |
+| 6 GHz | −38 dBm | −21 dB | −8,1 dB |
+
+- **Esses números são só o começo.** A queda com a distância segue medidas publicadas, como as [deste estudo em 5 GHz](https://arxiv.org/abs/1812.00667), que achou 20,6 dB. A perda das paredes é 42% da tabela de materiais acima: um ponto de partida escolhido para o app, porque a tabela é de paredes isoladas e numa casa o sinal também dá a volta pelas portas. É o número que mais muda com as suas medições.
+- **Cada lugar medido puxa a conta para a sua casa.** Com nenhum, vale a casa comum e o erro pode passar de 10 dB. Com 5 ou mais, o app tira cada lugar, prevê o sinal dele pelos outros e mostra quanto errou.
+- **Uma faixa ensina a outra.** Quem só mediu em 5 GHz vê também 2,4 e 6 GHz, com um erro maior escrito na tela.
+- **Portas sem material contam como abertas,** e janelas contam como vidro. Entre dois andares contam a altura e a laje. Geladeira, espelho grande e aquário contam como metal.
+- **Vários aparelhos:** cada lugar fica com o que chega mais forte. O computador de verdade às vezes teima em ficar no mais distante, e a janela **Canais e aparelhos** mostra quando isso acontece.
+- **Sinal bom** é de −67 dBm para cima; abaixo de −75 dBm, é fraco demais. **Melhor lugar** procura onde a maior parte do andar fica com sinal bom, a pelo menos 30 cm das paredes.
+- **Velocidade esperada** é a que o padrão Wi-Fi 6 permite com aquele sinal, em canais de 20, 80 e 160 MHz e duas antenas, menos o que se perde no caminho. Serve para comparar lugares, e não promete um número.
+
+**Ela também ajuda o mapa medido.** Com um roteador na planta e 5 lugares ou mais, o app compara dois jeitos de pintar entre os pontos: só pela média dos vizinhos, ou pela queda do sinal corrigida pelos vizinhos. Fica com o segundo só quando ele acerta melhor os próprios pontos. Numa casa de verdade com 11 pontos, o erro típico caiu de 3,2 para 1,9 dB. Os números escritos continuam sendo os medidos, e onde falta medir a cor continua sumindo.
 
 ### Canais em volta
 
