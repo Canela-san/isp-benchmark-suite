@@ -477,7 +477,7 @@ A norma de qualidade de 2011 pedia que, das 10h às 22h, a velocidade instantân
 - Ao exportar, os primeiros saltos públicos da rota perdem o endereço, porque eles podem apontar a região onde você mora. Os tempos ficam.
 - O computador é reconhecido por um código calculado do identificador do sistema, que não pode ser desfeito. Número de série, MAC da placa e nome na rede não são guardados.
 - O que você apaga fica 30 dias na lixeira e depois some.
-- Um arquivo `.ispbench` recebido de outra pessoa é conferido antes de entrar: um arquivo modificado ou que não seja do ISP Bench é recusado inteiro.
+- Um arquivo `.ispbench` recebido de outra pessoa é conferido antes de entrar: um arquivo modificado ou que não seja do ISP Bench é recusado inteiro. Com o backup (`.ispbackup`) é igual.
 
 ## Medições da ferramenta antiga
 

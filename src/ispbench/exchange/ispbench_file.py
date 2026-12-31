@@ -261,7 +261,7 @@ def _quote(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
-def _open_untrusted(path: Path) -> sqlite3.Connection:
+def open_untrusted(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro&immutable=1", uri=True)
     conn.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
     conn.setconfig(sqlite3.SQLITE_DBCONFIG_TRUSTED_SCHEMA, False)
@@ -271,7 +271,10 @@ def _open_untrusted(path: Path) -> sqlite3.Connection:
     return conn
 
 
-def _validate(conn: sqlite3.Connection) -> dict[str, str]:
+def check_schema(
+    conn: sqlite3.Connection, extra: dict[str, list[tuple[str, str, int, int]]]
+) -> None:
+    """Exactly the tables this app created in the version the file says, and ``extra``."""
     check = conn.execute("PRAGMA quick_check").fetchone()
     if check is None or check[0] != "ok":
         raise InvalidExportError("o arquivo está corrompido")
@@ -280,7 +283,7 @@ def _validate(conn: sqlite3.Connection) -> dict[str, str]:
     ).fetchall()
     if others:
         raise InvalidExportError(
-            "o arquivo tem objetos que um .ispbench não tem: "
+            "o arquivo tem objetos que um do ISP Bench não tem: "
             + ", ".join(f"{r[0]} {r[1]}" for r in others)
         )
     version = migrations.user_version(conn)
@@ -294,18 +297,22 @@ def _validate(conn: sqlite3.Connection) -> dict[str, str]:
     unknown_indexes = _indexes(conn) - indexes
     if unknown_indexes:
         raise InvalidExportError(f"índices desconhecidos no arquivo: {sorted(unknown_indexes)}")
-    # NOT NULL is explicit on the key: SQLite versions disagree on whether a STRICT text primary
-    # key reports it.
-    expected["export_meta"] = [("key", "TEXT", 1, 1), ("value", "TEXT", 1, 0)]
+    expected |= extra
     if set(found) != set(expected):
-        extra = sorted(set(found) - set(expected))
+        more = sorted(set(found) - set(expected))
         missing = sorted(set(expected) - set(found))
         raise InvalidExportError(
-            f"tabelas diferentes das de um .ispbench (a mais: {extra}, faltando: {missing})"
+            f"tabelas diferentes das do ISP Bench (a mais: {more}, faltando: {missing})"
         )
     for table, columns in expected.items():
         if found[table] != columns:
             raise InvalidExportError(f"a tabela {table} tem colunas diferentes das esperadas")
+
+
+def _validate(conn: sqlite3.Connection) -> dict[str, str]:
+    # NOT NULL is explicit on the key: SQLite versions disagree on whether a STRICT text primary
+    # key reports it.
+    check_schema(conn, {"export_meta": [("key", "TEXT", 1, 1), ("value", "TEXT", 1, 0)]})
     meta = {row[0]: row[1] for row in conn.execute("SELECT key, value FROM export_meta")}
     if meta.get("format_version") != str(FORMAT_VERSION):
         raise InvalidExportError(
@@ -327,7 +334,7 @@ class ExportContents:
     drops: list[PortDrop] = field(default_factory=list)
 
 
-def _bring_up_to_date(path: Path) -> None:
+def bring_up_to_date(path: Path) -> None:
     """Migrate a file of an older app. Only after ``_validate``: by then its tables are exactly
     the ones this app created in that version."""
     conn = sqlite3.connect(path, autocommit=True)
@@ -351,14 +358,14 @@ def read_file(path: Path) -> ExportContents:
     with tempfile.TemporaryDirectory(prefix="ispbench-import-") as folder:
         copy = Path(folder) / "received.ispbench"
         shutil.copyfile(path, copy)
-        conn = _open_untrusted(copy)
+        conn = open_untrusted(copy)
         try:
             try:
                 meta = _validate(conn)
                 if migrations.user_version(conn) < migrations.latest_version():
                     conn.close()
-                    _bring_up_to_date(copy)
-                    conn = _open_untrusted(copy)
+                    bring_up_to_date(copy)
+                    conn = open_untrusted(copy)
                 scenarios = ScenarioRepository(conn).list(include_archived=True)
                 # Another computer's schedule: known here, never started here.
                 campaigns = [

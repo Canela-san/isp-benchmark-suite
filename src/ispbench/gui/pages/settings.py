@@ -25,11 +25,12 @@ from PySide6.QtWidgets import (
 from ispbench import METHOD_VERSION, __version__, paths, textfmt
 from ispbench.analysis.diagnosis import VERSION as DIAGNOSIS_VERSION
 from ispbench.campaigns import service
+from ispbench.config import Config
 from ispbench.doctor import Level, Report, run_checks
 from ispbench.environment import computer_name
 from ispbench.gui import desktop, dialogs
 from ispbench.gui.context import AppContext
-from ispbench.gui.pages.copies_dialog import CopiesDialog
+from ispbench.gui.pages.backup import Backups
 from ispbench.gui.widgets import (
     CARD_MARGINS,
     Card,
@@ -46,7 +47,7 @@ from ispbench.gui.widgets import (
 )
 from ispbench.i18n import LANGUAGES, N_, tr, trn
 from ispbench.services import chosen_services
-from ispbench.storage import copies
+from ispbench.storage import archive
 from ispbench.targets import DEFAULT_SERVICES, MOST_SERVICES, parse_service
 
 THEMES = (("system", N_("Igual ao sistema")), ("light", N_("Claro")), ("dark", N_("Escuro")))
@@ -103,6 +104,27 @@ class SettingsPage(Page):
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
         self.ctx = ctx
+        self.backups = Backups(ctx, self)
+        self.backups.changed.connect(self._backup_changed)
+
+    def shut_down(self) -> None:
+        self.backups.shut_down()
+
+    def _backup_changed(self) -> None:
+        if self.isVisible():
+            at = self.verticalScrollBar().value()
+            self.refresh()
+            QTimer.singleShot(0, lambda: self.verticalScrollBar().setValue(at))
+
+    def take_config(self, settings: Config) -> None:
+        """The choices of a backup, or the ones there were before it."""
+        old = self.ctx.config
+        self.ctx.save_config(settings)
+        if settings.language != old.language:
+            self.language_changed.emit()
+        elif settings.theme != old.theme:
+            self.theme_changed.emit()
+        self.ctx.data_changed.emit()
 
     def refresh(self) -> None:
         self.clear()
@@ -113,7 +135,8 @@ class SettingsPage(Page):
         self.add(self._campaigns())
         self.add(self._plan())
         self.add(self._privacy())
-        self.add(self._backup())
+        self.add(self.backups.card())
+        self.add(self._sharing())
         if not self.ctx.example:
             self.add(self._example())
         self.add(self._about())
@@ -491,10 +514,13 @@ class SettingsPage(Page):
         )
         return card
 
-    def _backup(self) -> Card:
+    def _sharing(self) -> Card:
         card = self._section(
-            tr("Backup e importação"),
-            tr("O arquivo .ispbench leva cenários e medições, sem o nome da rede Wi-Fi."),
+            tr("Compartilhar e importar"),
+            tr(
+                "O arquivo .ispbench leva cenários e medições para outra pessoa ou outro "
+                "computador, sem o nome da rede Wi-Fi."
+            ),
         )
         card.add(
             self.fold(
@@ -507,26 +533,6 @@ class SettingsPage(Page):
                 inside=CARD_MARGINS,
             )
         )
-        card.add(hline())
-        found = copies.copies(self.ctx.db.copies_folder)
-        words = column(
-            label(tr("Cópias automáticas"), "label"),
-            label(
-                tr("Uma por semana, sozinha; as quatro últimas ficam guardadas neste computador.")
-                if not found
-                else tr("Uma por semana, sozinha. A última: {when}, com {runs}.").format(
-                    when=textfmt.ago(found[0].made_at.astimezone()),
-                    runs=textfmt.runs(found[0].runs),
-                ),
-                "muted",
-            ),
-            spacing=2,
-        )
-        back = button(tr("Voltar a uma cópia…"), on_click=self._go_back)
-        back.setEnabled(bool(found))
-        line = row(back)
-        line.insertLayout(0, words, 1)
-        card.add(self.fold(line, inside=CARD_MARGINS))
         return card
 
     def _example(self) -> Card:
@@ -537,23 +543,6 @@ class SettingsPage(Page):
         )  # fmt: skip
         card.add(row(button(tr("Ver com dados de exemplo"), on_click=self.see_example.emit), None))
         return card
-
-    def _go_back(self) -> None:
-        if self._busy():
-            return
-        dialog = CopiesDialog(self.ctx, self)
-        if dialog.exec() != CopiesDialog.DialogCode.Accepted or dialog.chosen is None:
-            return
-        try:
-            self.ctx.go_back_to(dialog.chosen.path)
-        except (copies.BadCopyError, OSError) as exc:
-            dialogs.inform(self, tr("Não deu para voltar a esta cópia"), str(exc), error=True)
-            return
-        self.ctx.say(
-            tr(
-                "O app voltou a ter {runs}. O que havia antes também ficou guardado como cópia."
-            ).format(runs=textfmt.runs(dialog.chosen.runs))
-        )
 
     def _about(self) -> Card:
         card = self._section(tr("Sobre"))
@@ -664,7 +653,7 @@ class SettingsPage(Page):
         )  # fmt: skip
 
     def _import(self) -> None:
-        if self._busy():
+        if self.busy():
             return
         chosen, _ = QFileDialog.getOpenFileName(
             self, tr("Importar arquivo"), self._documents(), tr("Arquivo do ISP Bench (*.ispbench)")
@@ -673,10 +662,13 @@ class SettingsPage(Page):
             self.bring(Path(chosen))
 
     def bring(self, path: Path) -> None:
-        """Import a file of the app, or say why not."""
+        """Import a file of the app, or say why not. A backup asks what to do with it."""
         from ispbench.exchange.ispbench_file import InvalidExportError, import_file
 
-        if self._busy():
+        if self.busy():
+            return
+        if archive.is_archive(path):
+            self.backups.open(path)
             return
         try:
             result = import_file(self.ctx.db, path)
@@ -702,7 +694,7 @@ class SettingsPage(Page):
     def _import_legacy(self) -> None:
         from ispbench.legacy import import_files
 
-        if self._busy():
+        if self.busy():
             return
         chosen, _ = QFileDialog.getOpenFileNames(
             self,
@@ -729,7 +721,7 @@ class SettingsPage(Page):
         else:
             self.ctx.say(text)
 
-    def _busy(self) -> bool:
+    def busy(self) -> bool:
         """What replaces or erases data waits for a run that is about to write its own."""
         if self.ctx.measuring():
             dialogs.inform(
@@ -741,15 +733,25 @@ class SettingsPage(Page):
         return False
 
     def _erase(self) -> None:
-        if self._busy():
+        if self.busy():
             return
         plans = [p for p in self.ctx.db.plans.list() if not p.empty]
+        self.backups.broke = False
         keep = QCheckBox(
             tr("Manter a planta “{title}”").format(title=plans[0].title)
             if len(plans) == 1
             else tr("Manter as {n} plantas da casa").format(n=len(plans))
         )
         keep.setChecked(True)  # hours of drawing: they only go when the person says so
+        first = QWidget()
+        first.setLayout(
+            column(
+                *([keep] if plans else []),
+                link(tr("Fazer um backup antes…"), self.backups.save),
+                spacing=8,
+            )
+        )
+        away = self.ctx.config.copies_to
         if not dialogs.confirm_typed(
             self,
             tr("Apagar todos os seus dados?"),
@@ -757,11 +759,19 @@ class SettingsPage(Page):
                 "Saem deste computador todos os cenários, medições, campanhas, quedas e eventos, "
                 "e também as cópias de segurança do app. Faça um backup antes se quiser guardar "
                 "alguma coisa. Não dá para desfazer."
+            )
+            + (
+                " " + tr("As cópias que estão em {folder} ficam.").format(folder=away)
+                if away
+                else ""
             ),
             tr("apagar"),
             tr("Apagar tudo"),
-            keep if plans else None,
+            first,
         ):
+            return
+        if not self.backups.settled():
+            self.ctx.say(tr("Nada foi apagado, porque o backup não deu certo."))
             return
         kept = bool(plans) and keep.isChecked()
         self.ctx.unschedule()

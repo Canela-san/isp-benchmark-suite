@@ -77,7 +77,8 @@ ispbench compare "Casa" "Escritório"               # dois cenários
 ispbench analyze operadoras --connection cabo      # os painéis da tela Análise, no terminal
 ispbench analyze casa --days 30 --out casa.pdf     # ou em PDF, página, imagem, CSV e JSON
 ispbench report relatorio.html                     # relatório para abrir em qualquer navegador
-ispbench export dados.ispbench                     # backup; também .csv e .jsonl
+ispbench backup save tudo.ispbackup                # tudo num arquivo pequeno; volta com backup load
+ispbench export dados.ispbench                     # para mandar a alguém; também .csv e .jsonl
 ispbench serve                                     # no computador do cabo: vira o parceiro
 ispbench run --profile lan --code 482913           # no outro: mede o Wi-Fi contra o parceiro
 ispbench tool dns                                  # qual DNS é mais rápido aqui

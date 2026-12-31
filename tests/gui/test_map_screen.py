@@ -303,8 +303,10 @@ def test_erasing_everything_asks_about_the_plan(
     before = ctx.db.plans.get("casa")
 
     def answer(*asked: object) -> bool:
-        box = asked[-1]
-        assert isinstance(box, QCheckBox) and box.isChecked() and "Casa" in box.text()
+        choice = asked[-1]
+        assert isinstance(choice, QWidget)
+        [box] = choice.findChildren(QCheckBox)
+        assert box.isChecked() and "Casa" in box.text()
         box.setChecked(keep)
         return True
 

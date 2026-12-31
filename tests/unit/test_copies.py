@@ -14,9 +14,10 @@ from typer.testing import CliRunner
 from ispbench.cli import app
 from ispbench.domain import RunBundle
 from ispbench.measured import measured
-from ispbench.storage import Database, copies
+from ispbench.storage import Database, copies, transaction
 from ispbench.storage.copies import BadCopyError, Kind
 from tests.factories import make_run, make_scenario
+from tests.plans import make_plan
 
 NOW = datetime(2026, 12, 28, 12, tzinfo=UTC)
 
@@ -53,6 +54,8 @@ def test_an_empty_database_needs_no_copy(tmp_path: Path) -> None:
     with Database.open(tmp_path / "x.db") as db:
         assert copies.make_if_due(db, db.copies_folder, NOW) is None
         assert copies.copies(db.copies_folder) == []
+        db.plans.save(make_plan())  # drawn by hand, before the first measurement
+        assert copies.make_if_due(db, db.copies_folder, NOW) is not None
 
 
 def test_go_back_and_undo(filled: Database) -> None:
@@ -121,6 +124,41 @@ def test_from_the_command_line(filled: Database, tmp_path: Path) -> None:
         assert again.runs.count() == 3
 
 
+def test_the_plain_ones_become_small(filled: Database) -> None:
+    folder = filled.copies_folder
+    folder.mkdir()
+    old = folder / "ispbench-schema7-20261201T100000Z.db"
+    with closing(sqlite3.connect(old)) as target:
+        filled.conn.backup(target)
+    broken = folder / "ispbench-schema6-20261101T100000Z.db"
+    broken.write_bytes(b"x" * 5000)
+    mine = folder / "minha-copia.db"
+    mine.write_bytes(old.read_bytes())
+    before = copies.size(folder)
+    assert copies.shrink(folder) > 0 and copies.size(folder) < before
+    assert not old.exists() and broken.exists() and mine.exists()  # only what it understands
+    [copy] = copies.copies(folder)
+    assert (copy.kind, copy.runs, copy.made_at.day) == (Kind.UPDATE, 3, 1)
+    add_run(filled)
+    copies.restore(filled, copy.path, folder)
+    assert filled.runs.count() == 3
+
+
+def test_a_copy_goes_to_another_place_when_it_is_there(filled: Database, tmp_path: Path) -> None:
+    folder, away = filled.copies_folder, tmp_path / "pendrive"
+    copies.make(filled.conn, folder, Kind.AUTO, NOW)
+    assert copies.send(folder, away) is None  # not plugged in
+    away.mkdir()
+    (away / "ispbench-beef-20200101T000000Z.ispbackup").write_bytes(b"de outro computador")
+    first = copies.send(folder, away)
+    assert first is not None and copies.send(folder, away) is None
+    for week in range(1, 7):
+        copies.make(filled.conn, folder, Kind.AUTO, NOW + timedelta(days=7 * week))
+        assert copies.send(folder, away) is not None
+    assert len(list(away.iterdir())) == copies.KEEP + 1 and not first.exists()
+    assert (away / "ispbench-beef-20200101T000000Z.ispbackup").exists()
+
+
 def test_two_in_the_same_second_are_two(filled: Database) -> None:
     """The second one must not take the place of the first: it may be the one being read."""
     folder = filled.copies_folder
@@ -140,7 +178,7 @@ def test_an_old_copy_in_use_only_leaves_later(
         copies.make(filled.conn, folder, Kind.UNDO, NOW)
 
     def busy(path: Path, missing_ok: bool = False) -> None:
-        if path.suffix == ".db":
+        if path.suffix == ".ispbackup":
             raise PermissionError(5, "Access is denied")
 
     with monkeypatch.context() as held:
@@ -149,3 +187,13 @@ def test_an_old_copy_in_use_only_leaves_later(
     assert len(copies.copies(folder)) == copies.KEEP_UNDO + 1
     copies.make(filled.conn, folder, Kind.UNDO, NOW)
     assert len(copies.copies(folder)) == copies.KEEP_UNDO
+
+
+def test_a_commit_that_fails_leaves_nothing_open(filled: Database) -> None:
+    """Or everything written after it would fail too."""
+    with pytest.raises(sqlite3.IntegrityError), transaction(filled.conn):
+        filled.conn.execute("PRAGMA defer_foreign_keys = ON")
+        filled.conn.execute("UPDATE run SET scenario_id = 'ninguem'")
+    assert not filled.conn.in_transaction
+    add_run(filled)
+    assert filled.runs.count() == 4

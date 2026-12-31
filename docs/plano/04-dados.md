@@ -252,7 +252,7 @@ As dimensões vêm do cenário (o que você declarou) ou da medição (o que foi
 
 | Formato | Para quê | Conteúdo |
 |---|---|---|
-| **`.ispbench`** | backup, mandar para outra pessoa comparar, levar para outro computador | um arquivo SQLite com o mesmo esquema, só com os cenários escolhidos, sem `run_private`, mais uma tabela `export_meta` (versão do formato, data, versão do app, nível de anonimização). Importar duas vezes não duplica nada (os IDs são globais). |
+| **`.ispbench`** | mandar para outra pessoa comparar, levar para outro computador | um arquivo SQLite com o mesmo esquema, só com os cenários escolhidos, sem `run_private`, mais uma tabela `export_meta` (versão do formato, data, versão do app, nível de anonimização). Importar duas vezes não duplica nada (os IDs são globais). |
 | **CSV** | Excel, Google Planilhas | uma linha por medição com as métricas principais. Opção "Excel em português" (separador `;`, vírgula decimal, UTF-8 com BOM) ou formato internacional. Opcional: CSV das sondas brutas. |
 | **JSON** | integração com outras ferramentas | um documento por medição, descrito por um JSON Schema publicado na documentação (`schemas/run.v1.json`) |
 | **Relatório HTML** | ler, imprimir, anexar numa reclamação | gerado a partir dos dados; ver o [capítulo do app](06-aplicativo.md#relatórios) |
@@ -350,3 +350,27 @@ O que não dá para deduzir fica vazio: um rótulo como `6G` pode ser a banda de
 | **Metodologia** (`method_version`) | cada medição | quando a forma de medir muda (ver [3.15](03-metodologia.md#315-versão-da-metodologia)) |
 
 Manter as quatro separadas permite, por exemplo, lançar uma versão nova do app sem invalidar a comparação com medições antigas.
+
+## 4.10 O backup completo (`.ispbackup`)
+
+O `.ispbench` é para mandar a alguém e deixa de fora o que é particular. O `.ispbackup` é para a própria pessoa e leva tudo: o banco inteiro (com a imagem ao fundo da planta, os painéis, os filtros, os contatos, os preços, as sessões e o nome da rede) e as configurações do app.
+
+**Formato.** Dois quadros no padrão zstd:
+
+1. Um quadro que o zstd pula, com uma linha de JSON: data, versão do app, versão do esquema, quantos cenários, medições e plantas há dentro, e as configurações. Serve para listar as cópias sem abrir cada uma. O app não acredita nesses números: ao abrir, conta de novo.
+2. O banco SQLite, copiado com `VACUUM INTO` e comprimido.
+
+`zstd -d` abre o arquivo em qualquer computador, e o resultado é um banco SQLite comum. Os dados não dependem de o app existir.
+
+| Banco | Tamanho | No `.ispbackup` | Tempo para comprimir |
+|---|---|---|---|
+| 1.008 medições | 4,9 MB | 1,1 MB | 0,2 s |
+| 6.048 medições | 30,3 MB | 2,7 MB | 0,9 s |
+
+**Conferido antes de ficar pronto.** O arquivo é aberto de novo e verificado antes de ganhar o nome definitivo. Uma queda de energia no meio não estraga o backup anterior.
+
+**Três caminhos de volta.** Juntar traz o que falta e não muda o que já está ali. Trocar tudo deixa o app como no dia do backup. Trazer só a planta serve para quem apagou os dados e quer o desenho da casa de volta. Os três fazem antes uma cópia do que há, então dá para desfazer.
+
+**Um arquivo de fora não é confiável.** Ele é aberto numa pasta temporária, com limite de tamanho (poucos bytes podem virar gigabytes), em modo defensivo, e só com as tabelas e colunas que o app cria. As linhas são copiadas para um banco novo, feito pelo app, cujas regras recusam o que não cabe, e lidas pelas classes do domínio. Só esse banco novo chega perto dos dados da pessoa.
+
+**As cópias automáticas** usam o mesmo formato, e as que versões anteriores fizeram são comprimidas na primeira vez que o app abre, depois de conferidas byte a byte. A cópia da semana pode ir também para um pendrive ou uma pasta de nuvem escolhida pela pessoa.

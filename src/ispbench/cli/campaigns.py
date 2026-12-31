@@ -531,7 +531,7 @@ def run_scheduled(
         finally:
             lock.release()
         with contextlib.suppress(OSError, sqlite3.Error):
-            copies.make_if_due(db, db.copies_folder)
+            copies.weekly(db, settings.copies_to)
         if not bundles or db.campaigns.get(campaign.id) is None:
             return  # deleted meanwhile: nobody is waiting for news of it
         _tell(

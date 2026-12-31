@@ -50,11 +50,13 @@ O ISP Bench mede a sua internet no seu computador, para você. Não há conta, n
 
 Um arquivo `.ispbench`, CSV ou JSON leva os cenários e as medições. O `.ispbench` leva também as quedas que o vigia viu, da internet e da porta do cabo. Os modelos do computador, da placa e do roteador vão junto. **O nome da rede Wi-Fi e o MAC do roteador nunca vão.** Os endereços dos primeiros equipamentos públicos do caminho, que podem indicar a sua região, são removidos. Você decide se os títulos, as notas, as etiquetas, os eventos, os cômodos, a planta da casa e o nome que deu ao computador vão junto. A imagem ao fundo da planta nunca vai, nem em arquivo, nem em imagem, nem no relatório: ela costuma ter endereço. O que está na lixeira não vai. Nada é enviado a lugar nenhum: o arquivo fica onde você salvar.
 
+**O backup (`.ispbackup`) é diferente: ele leva tudo,** inclusive o nome da rede Wi-Fi, a imagem ao fundo da planta, os preços e os contatos com a operadora. É para você guardar, e não para mandar a alguém. Se você escolher uma pasta da nuvem para as cópias da semana, elas vão para esse serviço, e a escolha é sua.
+
 ## Como apagar
 
 Uma medição: no **Histórico**, marque a caixa e clique em **Apagar**. Ela fica 30 dias na lixeira, de onde dá para restaurar ou apagar de vez, e depois some sozinha.
 
-Tudo: em **Configurações > Privacidade**, "Apagar todos os meus dados" remove cenários, medições, quedas, eventos, campanhas e as cópias de segurança do banco, desliga o vigia e tira os agendamentos do sistema. As plantas da casa só saem se você desmarcar "Manter a planta". Desinstalar o app não apaga as medições.
+Tudo: em **Configurações > Privacidade**, "Apagar todos os meus dados" remove cenários, medições, quedas, eventos, campanhas e as cópias de segurança do banco, desliga o vigia e tira os agendamentos do sistema. As plantas da casa só saem se você desmarcar "Manter a planta". Os backups que você salvou e as cópias numa outra pasta escolhida por você ficam. Desinstalar o app não apaga as medições.
 
 ## Dúvidas
 

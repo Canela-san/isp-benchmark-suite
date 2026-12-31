@@ -68,6 +68,15 @@ def money(value: float | None, symbol: str = "", digits: int = 2) -> str:
     return f"{sign}{symbol}{space}{number(abs(value), digits)}"
 
 
+def file_size(size: float) -> str:
+    """``640 KB``, ``1,1 MB``: of a file, from its bytes."""
+    if size < 1_000_000:
+        return f"{number(max(1, size / 1000), 0)} KB"
+    if size < 1_000_000_000:
+        return f"{number(size / 1_000_000, 1 if size < 100_000_000 else 0)} MB"
+    return f"{number(size / 1_000_000_000, 1)} GB"
+
+
 def megabytes(value: float | None) -> str:
     """``850 MB``, ``2,4 GB``: decimal units, the ones ISPs count data plans in."""
     if value is None:

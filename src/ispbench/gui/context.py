@@ -151,7 +151,7 @@ class AppContext(QObject):
                 contextlib.suppress(sqlite3.Error, OSError),
                 Database.open(self.db_path) as db,
             ):
-                copies.make_if_due(db, db.copies_folder)
+                copies.weekly(db, self.config.copies_to)
                 while untidy(db) and tidy(db, budget_s=0.2) and not self._closing.wait(0.05):
                     pass
 
@@ -172,9 +172,10 @@ class AppContext(QObject):
         if config_changed or self._data_version() != self._seen:
             self.data_changed.emit()
 
-    def go_back_to(self, copy: Path) -> None:
-        """Another database in the place of this one: the campaigns of the system follow it."""
-        copies.restore(self.db, copy, self.db.copies_folder)
+    def go_back_to(self, copy: Path, undo: Path | None = None) -> None:
+        """Another database in the place of this one: the campaigns of the system follow it.
+        ``undo``: the copy of what there is now, when it was already made."""
+        copies.restore(self.db, copy, self.db.copies_folder, undo)
         with contextlib.suppress(SchedulerError):
             service.sync(self.db, self.scheduler(), db_path=self.db_path)
         self.data_changed.emit()

@@ -61,6 +61,8 @@ class Config:
     """What the chart of the home screen shows, and of how many days."""
     history_columns: tuple[str, ...] = ()
     """The columns of the history the person chose, in order; none for the usual ones."""
+    copies_to: str = ""
+    """A folder of the person's where the weekly copy also goes: a pen drive, a cloud."""
     cable_notice_off: str = ""
     """When the drop of the cable that the person says is solved started."""
     scene_notice_off: str = ""
@@ -188,6 +190,7 @@ def _from_dict(data: dict[str, Any]) -> Config:
         dns_notice_off=str(app.get("dns_notice_off", "")),
         scene_notice_off=str(app.get("scene_notice_off", "")),
         cable_notice_off=str(app.get("cable_notice_off", "")),
+        copies_to=str(data.get("backup", {}).get("copies_to", "")),
         home_metric=str(app.get("home_metric", "download_mbps")),
         home_days=home_days if isinstance(home_days, int) else 7,
         history_columns=tuple(str(c) for c in columns) if isinstance(columns, list) else (),
@@ -268,6 +271,7 @@ def save(config: Config, path: Path | None = None) -> Path:
             "enabled": config.services_on,
             "list": list(config.services) or None,
         },
+        "backup": {"copies_to": config.copies_to or None},
         "watch": {"scenario": config.watch_scenario, "notify": config.watch_notify},
         "campaigns": {
             "notify": config.notify,
@@ -295,6 +299,14 @@ def save(config: Config, path: Path | None = None) -> Path:
     temporary.write_text(dumps(data), encoding="utf-8")
     temporary.replace(target)
     return target
+
+
+def text() -> str:
+    """The choices as they are written, to go along in a backup."""
+    try:
+        return config_path().read_text(encoding="utf-8")
+    except OSError, UnicodeDecodeError:
+        return ""
 
 
 def dumps(data: dict[str, Any]) -> str:

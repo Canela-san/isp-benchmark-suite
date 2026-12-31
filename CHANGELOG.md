@@ -17,7 +17,9 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 - **Reclamar:** um diário dos contatos com a operadora, com protocolo e prazo, o caminho até a Anatel, e o texto e o relatório prontos.
 - **Vou jogar e Vou entrar numa reunião:** dois botões no Início. O app acompanha a conexão segundo a segundo, sem pesar, e explica cada travada: foi o Wi-Fi, o computador, a operadora ou o servidor. As sessões ficam guardadas, e as campanhas não testam a velocidade nessa hora.
 - **Caminho,** em Operadoras: se o DNS inventa endereços ou é desviado, se o IPv6 funciona, se há portas fechadas, por quais empresas os dados passam, quando o caminho mudou, e quanto a VPN custa. No terminal, `ispbench tool network` e `ispbench tool follow`.
-- **Arraste um arquivo `.ispbench` para a janela** para importar.
+- **Backup completo.** Um botão em Configurações guarda tudo num arquivo só: medições, a planta com a imagem, painéis, filtros, contatos, preços e configurações. Ele é pequeno (6 mil medições em menos de 3 MB) e conferido antes de ficar pronto. Na volta, escolha entre juntar com o que há, trocar tudo ou trazer só a planta, e desfaça com Ctrl+Z. No terminal, `ispbench backup save` e `ispbench backup load`.
+- **A cópia da semana também em outro lugar,** como um pendrive ou uma pasta da nuvem.
+- **Arraste um arquivo `.ispbench` ou `.ispbackup` para a janela** para abrir.
 - **Mobiliar a casa:** de 15 móveis para mais de 70, separados por cômodo, com 13 cores para escolher. Há pisos (madeira, taco, porcelanato, azulejo, grama…), mureta, guarda-corpo, divisa sem parede, portão de garagem e porta de vidro. "Sem cores, só as linhas", em Mostrar, volta ao desenho simples.
 - **A casa em 3D.** Um botão no Mapa ergue a planta como uma maquete, com os móveis e as cores do sinal no chão. Gire com o mouse, aproxime com a roda e salve a imagem.
 - **Marcar o lugar com precisão:** ao clicar no mapa, aparece a distância até as paredes, como numa trena. As setas acertam o ponto, e Shift anda de 5 em 5 cm.
@@ -28,9 +30,16 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 - **O mapa erra menos.** Cada lugar ouve só os 8 pontos mais próximos, e o roteador e as paredes entram na conta quando os próprios pontos mostram que ajudam. O painel diz quanto a cor erra entre um ponto e outro.
 - **"Mover o roteador" virou a aba Simular,** e não pede mais 8 lugares medidos.
 - **As metas de 40% e 80% aparecem como referência, e não como regra atual.** Elas são da Resolução 574/2011, que a Anatel marca como revogada. O relatório e a metodologia agora dizem isso.
+- **As cópias automáticas ocupam cerca de um décimo do espaço.** As antigas também são comprimidas, depois de conferidas. E a planta desenhada ganha cópia mesmo antes da primeira medição.
 - **Configurações abre com Ctrl+vírgula,** e os números de Ctrl+1 a Ctrl+0 seguem a ordem do menu.
 - **"Apagar todos os meus dados" pergunta sobre a planta.** Antes, o desenho da casa saía junto sem aviso. Agora a tela diz tudo o que vai sair, e a planta fica, a menos que você desmarque. O Mapa a oferece ao próximo cenário.
 - **Apagar uma planta pode ser desfeito** com Ctrl+Z até fechar o app, com a imagem de fundo e os pontos medidos.
+
+### Corrigido
+
+- Se gravar no banco falhasse no último instante, como com o disco cheio, toda gravação seguinte falhava também até reabrir o app.
+- Ao trocar de assunto numa tela, o app podia continuar arrumando cartões que já tinham saído e registrar um erro interno.
+- As opções desligadas de uma janela pareciam ligadas.
 
 ## [0.8.0] - 2026-12-30
 

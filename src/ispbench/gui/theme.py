@@ -633,6 +633,7 @@ def stylesheet(t: Tokens) -> str:
         width: 6px; height: 6px; border: 5px solid {t.accent}; background: {t.accent_text};
     }}
     QRadioButton::indicator:disabled {{ border-color: {t.border}; }}
+    QRadioButton:disabled, QCheckBox:disabled {{ color: {t.text_muted}; }}
     QCheckBox::indicator {{
         width: 14px; height: 14px; border-radius: 5px;
         border: 2px solid {t.text_muted}; background: {t.surface};
@@ -640,6 +641,7 @@ def stylesheet(t: Tokens) -> str:
     QCheckBox::indicator:checked {{
         border-color: {t.accent}; background: {t.accent}; image: url("{CHECK_ICON}");
     }}
+    QCheckBox::indicator:disabled {{ border-color: {t.border}; background: {t.surface_alt}; }}
     QRadioButton:focus, QCheckBox:focus {{ color: {t.text}; font-weight: 600; }}
 
     /* tables */

@@ -17,7 +17,8 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield conn
+        conn.execute("COMMIT")  # it may fail too, and a transaction left open stops every other
     except BaseException:
-        conn.execute("ROLLBACK")
+        if conn.in_transaction:  # with the disk full, SQLite may have undone it already
+            conn.execute("ROLLBACK")
         raise
-    conn.execute("COMMIT")

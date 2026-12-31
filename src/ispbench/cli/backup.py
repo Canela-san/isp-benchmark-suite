@@ -1,7 +1,9 @@
-"""``ispbench backup``: the copies of the database, and the way back to one."""
+"""``ispbench backup``: everything in one file, the copies of the database, and the ways back."""
 
 from __future__ import annotations
 
+from enum import StrEnum
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -14,6 +16,78 @@ from ispbench.domain.clock import parse_utc
 from ispbench.i18n import tr
 from ispbench.runner.lock import RunInProgressError, RunLock
 from ispbench.storage import Database, copies
+
+
+class Way(StrEnum):
+    JOIN = "join"
+    REPLACE = "replace"
+    PLANS = "plans"
+
+
+@backup_app.command("save")
+def backup_save(
+    file: Annotated[Path, typer.Argument(help="Onde guardar. A extensão é .ispbackup.")],
+    db_path: DbOption = None,
+) -> None:
+    """Tudo num arquivo só, pequeno e conferido: medições, planta com a imagem, painéis, filtros,
+    contatos, preços e configurações. É particular: para mandar a alguém, use ispbench export."""
+    from ispbench.exchange import whole
+
+    try:
+        with Database.open(db_path) as db:
+            saved = whole.save(db, file)
+    except (OSError, ValueError) as exc:
+        raise CliError(f"não deu para guardar: {exc}") from exc
+    console.print(f"Pronto e conferido: {saved.path}")
+    console.print(
+        f"{saved.inside.scenarios} cenários, {saved.inside.runs} medições e {saved.inside.plans} "
+        f"plantas em {textfmt.file_size(saved.size)} (no banco, {textfmt.file_size(saved.before)})."
+    )
+
+
+@backup_app.command("load")
+def backup_load(
+    file: Annotated[Path, typer.Argument(help="O arquivo .ispbackup.")],
+    way: Annotated[
+        Way,
+        typer.Option(
+            "--how", help="join traz o que falta; replace troca tudo; plans traz só as plantas."
+        ),
+    ] = Way.JOIN,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Não perguntar.")] = False,
+    db_path: DbOption = None,
+) -> None:
+    """Traz um backup de volta. O que há agora é copiado antes, então dá para desfazer."""
+    from ispbench.exchange import whole
+
+    try:
+        with (
+            RunLock(lock_path(db_path)),
+            Database.open(db_path) as db,
+            whole.open_backup(file) as opened,
+        ):
+            has = opened.inside
+            console.print(f"No backup: {has.scenarios} cenários, {has.runs} medições e "
+                          f"{has.plans} plantas.")  # fmt: skip
+            if way is Way.REPLACE:
+                now = db.runs.count()
+                if not yes and not typer.confirm(f"Trocar tudo, e as {now} medições de agora?"):
+                    raise typer.Exit(1)
+                undo = whole.put_in_place(db, opened)
+                console.print("Pronto: tudo voltou a ser como no backup.")
+            else:
+                undo = copies.make(db.conn, db.copies_folder, copies.Kind.UNDO)
+                if way is Way.JOIN:
+                    came = whole.join(db, opened)
+                else:
+                    came = whole.Joined(plans=len(whole.bring_plans(db, opened)))
+                console.print(f"Vieram {came.scenarios} cenários, {came.runs} medições e "
+                              f"{came.plans} plantas.")  # fmt: skip
+    except (OSError, ValueError, copies.BadCopyError) as exc:
+        raise CliError(str(exc)) from exc
+    except RunInProgressError as exc:
+        raise CliError(str(exc), code=3) from exc
+    console.print(f"O que havia antes ficou em {undo}")
 
 
 @backup_app.command("list")

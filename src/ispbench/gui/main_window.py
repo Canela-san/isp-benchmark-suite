@@ -729,6 +729,7 @@ class MainWindow(QMainWindow):
         self._think.stop()
         self.isps.shut_down()
         self.sitting.shut_down()
+        self.settings.shut_down()
 
     # --- opening and closing --------------------------------------------------------------------
 
@@ -743,7 +744,7 @@ class MainWindow(QMainWindow):
     def _dragged(event: QDropEvent) -> list[Path]:
         """The files of the app among what is being dragged."""
         found = [Path(u.toLocalFile()) for u in event.mimeData().urls() if u.isLocalFile()]
-        return [path for path in found if path.suffix.casefold() == ".ispbench"]
+        return [path for path in found if path.suffix.casefold() in (".ispbench", ".ispbackup")]
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802 - Qt
         if self._dragged(event) and self.wizard is None and not self.ctx.example:
