@@ -28,7 +28,7 @@ from ispbench.domain.floorplan import (
     Thing,
 )
 from ispbench.domain.plan_measures import Snap, at_distance
-from ispbench.gui.plan import drawing, labels
+from ispbench.gui.plan import drawing, finishes, labels
 from ispbench.gui.plan.canvas import DRAG_PX, PlanCanvas, Tool
 from ispbench.gui.plan.drawing import Word, length_text
 from ispbench.gui.plan.entry import Ask
@@ -961,7 +961,7 @@ class OpeningTool(_Drawn):
         if wall is None or shapes.off_line(at, *floor.ends(wall)) > reach:
             return None
         a, b = floor.ends(wall)
-        kind = "window" if self.window else options.door
+        kind = options.window if self.window else options.door
         width = options.window_width if self.window else options.door_width
         size = floor.length(wall)
         middle = math.dist(a, shapes.nearest_on(at, a, b))
@@ -1135,13 +1135,14 @@ class ThingTool(_Drawn):
             held = edit.against_wall(self.draft.floor, SIZES[kind], at, reach)
             if held is not None:
                 place, angle = held
-        self.ghost = Thing("ghost", kind, place, SIZES[kind], angle)
+        self.ghost = Thing("ghost", kind, place, SIZES[kind], angle, self.draft.options.color)
 
     def press(self, at: Place, event: QMouseEvent) -> None:
         self.move(at, event)
         if self.ghost is not None:
             ghost = self.ghost
-            floor = edit.with_thing(self.draft.floor, ghost.kind, ghost.at, ghost.angle)
+            floor = edit.with_thing(self.draft.floor, ghost.kind, ghost.at, ghost.angle,
+                                    ghost.color)  # fmt: skip
             self.draft.do(floor, {floor.things[-1].id})
 
     def key(self, event: QKeyEvent) -> bool:
@@ -1157,6 +1158,44 @@ class ThingTool(_Drawn):
         if self.ghost is not None and self.canvas.pointer is not None:
             t = self.canvas.tokens
             drawing.paint_thing(painter, self.canvas.view, self.ghost, t, color=QColor(t.info))
+
+
+class FloorTool(_Drawn):
+    """A click covers the floor of a room; one more of the same takes it out."""
+
+    letter = "B"
+    cursor = Qt.CursorShape.PointingHandCursor
+
+    def press(self, at: Place, event: QMouseEvent) -> None:
+        draft, place = self.draft, _mm(at)
+        room = shapes.room_at(draft.floor, place)
+        finish = draft.options.finish
+        if room is not None and room.finish == finish:
+            finish = ""
+        taken = {r.name.casefold() for r in draft.floor.rooms}
+        count = 1
+        while (name := tr("Cômodo {n}").format(n=count)).casefold() in taken:
+            count += 1
+        draft.do(edit.with_finish(draft.floor, place, finish, name))
+
+    def paint(self, painter: QPainter) -> None:
+        canvas = self.canvas
+        if canvas.pointer is None:
+            return
+        face = shapes.face_at(self.draft.floor, canvas.pointer)
+        if face is not None:
+            t, view = canvas.tokens, canvas.view
+            path = view.transform.map(drawing.face_path(face))
+            finish = self.draft.options.finish
+            if finish:
+                soft = finishes.brush(finish, view, dark=t.dark, ratio=canvas.devicePixelRatioF())
+                painter.save()
+                painter.setOpacity(0.55)
+                painter.fillPath(path, soft)
+                painter.restore()
+            painter.setPen(QPen(QColor(t.info), 2))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(path)
 
 
 class TextTool(_Drawn):
@@ -1204,10 +1243,11 @@ def all_tools(canvas: PlanCanvas) -> dict[str, Tool]:
         "device": DeviceTool(canvas),
         "text": TextTool(canvas),
         "thing": ThingTool(canvas),
+        "floor": FloorTool(canvas),
     }
 
 
 __all__ = [
-    "DeviceTool", "HandTool", "OpeningTool", "RoomTool", "RulerTool", "SelectTool", "TextTool",
-    "ThingTool", "WallTool", "all_tools", "name_room", "paint_chosen",
+    "DeviceTool", "FloorTool", "HandTool", "OpeningTool", "RoomTool", "RulerTool", "SelectTool",
+    "TextTool", "ThingTool", "WallTool", "all_tools", "name_room", "paint_chosen",
 ]  # fmt: skip

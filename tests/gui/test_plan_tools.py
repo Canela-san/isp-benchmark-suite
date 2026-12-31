@@ -330,6 +330,7 @@ def test_the_router_moves_and_the_repeaters_add_up(qtbot: QtBot) -> None:
 
 def test_a_bed_goes_against_the_wall(qtbot: QtBot) -> None:
     canvas, hand = board(qtbot, two_rooms())
+    canvas.draft.options.thing = "bed"
     canvas.use("thing")
     hand.click((2, 1.1))
     bed = floor_of(canvas).things[0]
@@ -359,10 +360,10 @@ def test_a_letter_picks_the_tool(qtbot: QtBot) -> None:
     canvas, hand = board(qtbot, two_rooms())
     picked: list[str] = []
     canvas.tool_changed.connect(picked.append)
-    for letter in "PCDJMRTFHV":
+    for letter in "PCDJMRTFBHV":
         hand.write(letter.lower(), enter=False)
     assert picked == ["wall", "room", "door", "window", "ruler", "device", "text", "thing",
-                      "hand", "select"]  # fmt: skip
+                      "floor", "hand", "select"]  # fmt: skip
     canvas.letters = False
     hand.write("p", enter=False)
     assert canvas.tool is canvas.tools["select"]

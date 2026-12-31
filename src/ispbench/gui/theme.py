@@ -532,7 +532,9 @@ def stylesheet(t: Tokens) -> str:
     }}
     QToolButton[role="piece"]:hover {{ background: {t.surface_alt}; }}
     QToolButton[role="piece"]:focus {{ border: 2px solid {t.text}; }}
-    QToolButton[role="piece"]:checked {{ background: {t.accent}; border-color: {t.accent}; }}
+    QToolButton[role="piece"]:checked {{
+        background: {t.accent}; border-color: {t.accent}; color: {t.accent_text};
+    }}
     QToolButton[role="bare"] {{
         background: transparent; border: 2px solid transparent; border-radius: 8px;
     }}

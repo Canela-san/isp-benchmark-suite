@@ -9,6 +9,8 @@ from ispbench.i18n import N_
 NAMES, ROOM_VALUES, SPOTS, SPOT_VALUES = "names", "room_values", "spots", "spot_values"
 MEASURES, AREAS, DEVICES, OPENINGS = "measures", "areas", "devices", "openings"
 THINGS, NOTES, GRID, HINTS = "things", "notes", "grid", "hints"
+PLAIN = "plain"
+"""As an architect draws it: without the colors of the furniture and of the floors."""
 
 ON_MAP = (
     (NAMES, N_("Nomes dos cômodos")), (ROOM_VALUES, N_("Um número por cômodo")),
@@ -17,7 +19,10 @@ ON_MAP = (
     (DEVICES, N_("Roteador e aparelhos")), (OPENINGS, N_("Portas e janelas")),
     (THINGS, N_("Móveis")), (NOTES, N_("Anotações e cotas")), (GRID, N_("Grade e réguas")),
 )  # fmt: skip
-ON_PLAN = tuple(p for p in ON_MAP if p[0] not in (ROOM_VALUES, SPOT_VALUES, HINTS))
+ON_PLAN = (
+    *(p for p in ON_MAP if p[0] not in (ROOM_VALUES, SPOT_VALUES, HINTS)),
+    (PLAIN, N_("Sem cores, só as linhas")),
+)
 TEXTS = frozenset({NAMES, ROOM_VALUES, SPOT_VALUES, MEASURES, AREAS, NOTES, HINTS})
 
 LEVELS = (("clean", N_("Limpo")), ("usual", N_("Essencial")), ("all", N_("Tudo")))
@@ -29,7 +34,7 @@ _MAP = {
 _PLAN = {
     "clean": frozenset({OPENINGS, GRID}),
     "usual": frozenset({NAMES, MEASURES, DEVICES, OPENINGS, THINGS, GRID, NOTES}),
-    "all": frozenset(key for key, _ in ON_PLAN),
+    "all": frozenset(key for key, _ in ON_PLAN) - {PLAIN},
 }
 SIZES = ((0.85, N_("Menor")), (1.0, N_("Normal")), (1.25, N_("Maior")))
 
@@ -71,7 +76,7 @@ def read(text: str, *, plan: bool = False) -> Showing:
     parts = [p.strip() for p in text.split(",") if p.strip()]
     if not parts:
         return level("usual", plan=plan)
-    known = {key for key, _ in ON_MAP}
+    known = {key for key, _ in (*ON_MAP, *ON_PLAN)}
     size = 1.0
     for part in parts:
         if part.startswith("size="):
@@ -82,6 +87,6 @@ def read(text: str, *, plan: bool = False) -> Showing:
 
 __all__ = [
     "AREAS", "DEVICES", "GRID", "HINTS", "LEVELS", "MEASURES", "NAMES", "NOTES", "ON_MAP",
-    "ON_PLAN", "OPENINGS", "ROOM_VALUES", "SIZES", "SPOTS", "SPOT_VALUES", "THINGS", "Showing",
-    "level", "level_of", "read",
+    "ON_PLAN", "OPENINGS", "PLAIN", "ROOM_VALUES", "SIZES", "SPOTS", "SPOT_VALUES", "THINGS",
+    "Showing", "level", "level_of", "read",
 ]  # fmt: skip

@@ -5,10 +5,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import replace
-from functools import partial
+from functools import lru_cache, partial
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QFrame,
@@ -24,9 +24,12 @@ from ispbench import textfmt
 from ispbench.domain import plan_edit as edit
 from ispbench.domain import plan_shapes as shapes
 from ispbench.domain.floorplan import (
+    DOORS,
     MAX_NAME,
     MAX_TEXT,
+    OVER,
     WIDTHS,
+    WINDOWS,
     Device,
     Dimension,
     Note,
@@ -35,10 +38,11 @@ from ispbench.domain.floorplan import (
     Thing,
     Wall,
 )
+from ispbench.domain.furniture import FINISHES, IN_THE_WAY, KINDS, SIZES, TONES, kind_of
 from ispbench.domain.plan_measures import read_angle, read_length
 from ispbench.gui import icons
 from ispbench.gui.lines_bar import Segments
-from ispbench.gui.plan import drawing, names
+from ispbench.gui.plan import drawing, finishes, furniture, names
 from ispbench.gui.plan.draft import Draft
 from ispbench.gui.plan.drawing import area_text, length_text
 from ispbench.gui.plan.view import around
@@ -385,14 +389,14 @@ class PlanPanel(QScrollArea):
         if wall is None:
             return
         self._title(names.opening_name(opening), names.wall_between(draft.floor, wall))
-        if not opening.is_window:
-            options = [(k, v) for k, v in names.OPENINGS.items() if k != "window"]
-            self._field(
-                tr("Tipo"),
-                self._combo(
-                    tr("Tipo"), options, opening.kind, lambda value: draft.change(kind=value)
-                ),
-            )
+        family = WINDOWS if opening.is_window else DOORS
+        self._field(
+            tr("Tipo"),
+            self._combo(
+                tr("Tipo"), [(k, names.OPENINGS[k]) for k in family], opening.kind,
+                lambda value: draft.change(kind=value),
+            ),
+        )  # fmt: skip
         width = LengthField(tr("Largura"), opening.width)
         width.given.connect(partial(self._widen, draft, opening))
         self._field(tr("Largura"), width)
@@ -452,6 +456,8 @@ class PlanPanel(QScrollArea):
             around_it = sum(s.length for s in sides)
             text = tr("{size} de rodapé").format(size=length_text(edit.shown(around_it)))
             self.body.addWidget(label(text, "small"))
+        self.body.addWidget(label(tr("Piso"), "strong"))
+        self._finishes(room.finish, lambda finish: draft.change(finish=finish))
         self._actions(draft)
 
     def _device(self, draft: Draft, device: Device) -> None:
@@ -464,7 +470,7 @@ class PlanPanel(QScrollArea):
         self._actions(draft, turn=False)
 
     def _thing(self, draft: Draft, thing: Thing) -> None:
-        about = tr("Fica no caminho do sinal.") if thing.kind in names.IN_THE_WAY else ""
+        about = tr("Fica no caminho do sinal.") if thing.kind in IN_THE_WAY else ""
         self._title(tr(names.THINGS[thing.kind]), about)
         fields = []
         for index, name in enumerate((tr("Largura"), tr("Profundidade"))):
@@ -480,6 +486,8 @@ class PlanPanel(QScrollArea):
             and round(value) % 360 != thing.angle else None
         )  # fmt: skip
         self._field(tr("Ângulo"), angle)
+        self.body.addWidget(label(tr("Cor"), "small"))
+        self._tones(thing.kind, thing.color, lambda tone: draft.change(color=tone))
         self._actions(draft)
 
     @staticmethod
@@ -547,7 +555,8 @@ class PlanPanel(QScrollArea):
         self._field(
             tr("Material da maioria das paredes"),
             self._combo(
-                tr("Material da maioria das paredes"), [(k, n) for k, n, _ in names.MATERIALS],
+                tr("Material da maioria das paredes"),
+                [(k, n) for k, n, _ in names.MATERIALS if k not in OVER],
                 plan.material,
                 lambda value: draft.do_plan(replace(draft.plan, material=value)),
             ),
@@ -568,7 +577,7 @@ class PlanPanel(QScrollArea):
             self._soon.start()
 
         if self.tool == "door":
-            kinds = [(k, v) for k, v in names.OPENINGS.items() if k != "window"]
+            kinds = [(k, names.OPENINGS[k]) for k in DOORS]
 
             def kind(value: str) -> None:
                 options.door, options.door_width = value, WIDTHS[value]
@@ -579,6 +588,13 @@ class PlanPanel(QScrollArea):
             width.given.connect(partial(put, "door_width"))
             self._field(tr("Largura"), width)
         elif self.tool == "window":
+
+            def pane(value: str) -> None:
+                options.window, options.window_width = value, WIDTHS[value]
+                self._soon.start()
+
+            kinds = [(k, names.OPENINGS[k]) for k in WINDOWS]
+            self._field(tr("Tipo"), self._combo(tr("Tipo"), kinds, options.window, pane))
             width = LengthField(tr("Largura"), options.window_width)
             width.given.connect(partial(put, "window_width"))
             self._field(tr("Largura"), width)
@@ -598,12 +614,58 @@ class PlanPanel(QScrollArea):
                                lambda key: put("note", bool(key)))  # fmt: skip
             self._field(tr("O que escrever"), what)
         elif self.tool == "thing":
+            place = self._combo(tr("Para onde"), list(names.GROUPS.items()), options.group,
+                                partial(put, "group"))  # fmt: skip
+            self._field(tr("Para onde"), place)
             tiles = grid(3, 6)
-            for index, (key, name) in enumerate(names.THINGS.items()):
-                tile = self._picture(key, tr(name), options.thing == key)
-                tile.clicked.connect(partial(put, "thing", key))
+            for index, piece in enumerate(k for k in KINDS if k.group == options.group):
+                tile = self._picture(piece.id, tr(names.THINGS[piece.id]),
+                                     options.thing == piece.id)  # fmt: skip
+                tile.clicked.connect(partial(put, "thing", piece.id))
                 tiles.addWidget(tile, index // 3, index % 3)
             self.body.addLayout(tiles)
+            self.body.addWidget(label(tr(names.THINGS[options.thing]), "strong"))
+            self._tones(options.thing, options.color, partial(put, "color"))
+        elif self.tool == "floor":
+            self._finishes(options.finish, partial(put, "finish"))
+
+    def _tones(self, kind: str, now: str, then: Callable[[str], object]) -> None:
+        """The colors of a piece, the usual one first."""
+        shades = furniture.SHADES[self.tokens.dark]
+        tiles = grid(7, 4)
+        for index, tone in enumerate(TONES):
+            each = QToolButton()
+            each.setProperty("role", "piece")
+            each.setCheckable(True)
+            each.setChecked(tone == now)
+            each.setIcon(QIcon(_dot(shades[tone or kind_of(kind).tone], self.tokens,
+                                    usual=not tone)))  # fmt: skip
+            each.setIconSize(QSize(22, 22))
+            each.setFixedSize(32, 32)
+            each.setToolTip(tr(names.TONES[tone]))
+            each.setAccessibleName(tr(names.TONES[tone]))
+            each.setCursor(Qt.CursorShape.PointingHandCursor)
+            each.clicked.connect(partial(then, tone))
+            tiles.addWidget(each, index // 7, index % 7)
+        self.body.addLayout(tiles)
+
+    def _finishes(self, now: str, then: Callable[[str], object]) -> None:
+        tiles = grid(3, 6)
+        for index, finish in enumerate(FINISHES):
+            each = QToolButton()
+            each.setProperty("role", "piece")
+            each.setCheckable(True)
+            each.setChecked(finish == now)
+            each.setIcon(QIcon(_swatch(finish, self.tokens)))
+            each.setIconSize(QSize(62, 34))
+            each.setText(tr(names.FINISHES[finish]))
+            each.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            each.setAccessibleName(tr(names.FINISHES[finish]))
+            each.setCursor(Qt.CursorShape.PointingHandCursor)
+            each.setFixedSize(82, 66)
+            each.clicked.connect(partial(then, finish))
+            tiles.addWidget(each, index // 3, index % 3)
+        self.body.addLayout(tiles)
 
     def _tile(self, icon_name: str, name: str, on: bool, then: Callable[[], object]) -> QToolButton:
         t = self.tokens
@@ -628,8 +690,8 @@ class PlanPanel(QScrollArea):
         each.setProperty("role", "piece")
         each.setCheckable(True)
         each.setChecked(on)
-        each.setIcon(QIcon(piece_picture(kind, t, on=on)))
-        each.setIconSize(QSize(44, 40))
+        each.setIcon(QIcon(piece_picture(kind, t)))
+        each.setIconSize(QSize(58, 44))
         each.setToolTip(name)
         each.setAccessibleName(name)
         each.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -672,11 +734,41 @@ def _far(dimension: Dimension) -> float:
     return float(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5)
 
 
-def piece_picture(kind: str, tokens: Tokens, *, on: bool = False) -> QPixmap:
-    from ispbench.domain.floorplan import SIZES
+def _dot(color: str, tokens: Tokens, *, usual: bool) -> QPixmap:
+    made = QPixmap(44, 44)
+    made.setDevicePixelRatio(2)
+    made.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(made)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(QColor(tokens.outline), 1.2))
+    painter.setBrush(QColor(color))
+    painter.drawEllipse(QRectF(2, 2, 18, 18))
+    if usual:
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(tokens.text))
+        painter.drawEllipse(QRectF(8.5, 8.5, 5, 5))
+    painter.end()
+    return made
 
+
+@lru_cache(maxsize=64)
+def _swatch(finish: str, tokens: Tokens) -> QPixmap:
+    if finish:
+        return QPixmap.fromImage(finishes.sample(finish, 62, 34, dark=tokens.dark))
+    made = QPixmap(124, 68)
+    made.setDevicePixelRatio(2)
+    made.fill(QColor(tokens.surface))
+    painter = QPainter(made)
+    painter.setPen(QPen(QColor(tokens.outline), 1))
+    painter.drawRect(QRectF(0.5, 0.5, 61, 33))
+    painter.end()
+    return made
+
+
+@lru_cache(maxsize=256)
+def piece_picture(kind: str, tokens: Tokens) -> QPixmap:
     size = SIZES[kind]
-    wide, high, ratio = 44, 40, 2
+    wide, high, ratio = 58, 44, 2
     picture = QPixmap(wide * ratio, high * ratio)
     picture.setDevicePixelRatio(ratio)
     picture.fill(Qt.GlobalColor.transparent)
@@ -685,8 +777,7 @@ def piece_picture(kind: str, tokens: Tokens, *, on: bool = False) -> QPixmap:
     thing = Thing("x", kind, (0, 0), (size[0], max(size[1], 160)))
     half = thing.size[0] / 2, thing.size[1] / 2
     view = around((-half[0], -half[1], half[0], half[1]), QRectF(3, 3, wide - 6, high - 6))
-    ink = drawing.mixed(tokens.accent_text if on else tokens.text, tokens.surface, 0.0)
-    drawing.paint_thing(painter, view, thing, tokens, color=ink, solid=False)
+    drawing.paint_thing(painter, view, thing, tokens)
     painter.end()
     return picture
 

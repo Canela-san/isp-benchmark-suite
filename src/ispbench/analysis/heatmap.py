@@ -27,6 +27,7 @@ from ispbench.analysis.materials import WALL_M, weight
 from ispbench.calm import breathe
 from ispbench.domain import plan_shapes as shapes
 from ispbench.domain.floorplan import Floor, FloorPlan, Point, bounds, to_m, to_mm
+from ispbench.domain.furniture import IN_THE_WAY
 
 NEAR_M = 3.0
 FAR_M = 7.0
@@ -51,8 +52,6 @@ NEAR_SPOTS = 8
 than listening to all of them, and up to a third better with many (docs/adr/0022)."""
 TILE_M = 0.4
 _KEPT = 64
-IN_THE_WAY = ("fridge", "mirror", "aquarium")
-"""Furniture that stops a signal like a wall."""
 _STRAIGHT, _SLANTED = 5, 7
 """In fifths of a cell."""
 _FAR = 1 << 30
@@ -223,6 +222,8 @@ class Ground:
                 (opening.at / 1000, (opening.at + opening.width) / 1000, leaf)
             )
         for wall in self.floor.walls:
+            if wall.over:
+                continue
             a, b = self.floor.ends(wall)
             heavy = weight(wall.material or usual) if materials else WALL_M
             self._raise(to_m(a), to_m(b), heavy, openings[wall.id])
@@ -655,7 +656,6 @@ def materials_help(plain: Ground, heavy: Ground, samples: Sequence[Sample]) -> b
 
 __all__ = [
     "FAR_M",
-    "IN_THE_WAY",
     "NEAR_M",
     "NEAR_SPOTS",
     "STOREY_M",

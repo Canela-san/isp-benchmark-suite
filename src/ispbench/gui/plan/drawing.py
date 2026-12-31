@@ -25,9 +25,11 @@ from PySide6.QtGui import (
 from ispbench import textfmt
 from ispbench.analysis.heatmap import Ground, Heat
 from ispbench.domain import plan_shapes as shapes
-from ispbench.domain.floorplan import Device, Dimension, Floor, Opening, Room, Thing
+from ispbench.domain.floorplan import Device, Dimension, Floor, Opening, Room, Thing, Wall
+from ispbench.domain.furniture import kind_of
 from ispbench.domain.plan_measures import digits
 from ispbench.gui import icons
+from ispbench.gui.plan import finishes, furniture
 from ispbench.gui.plan import labels as words
 from ispbench.gui.plan.labels import Label, Line
 from ispbench.gui.plan.showing import (
@@ -37,6 +39,7 @@ from ispbench.gui.plan.showing import (
     NAMES,
     NOTES,
     OPENINGS,
+    PLAIN,
     THINGS,
     Showing,
 )
@@ -44,6 +47,8 @@ from ispbench.gui.plan.view import View, grid_steps, ruler_step, ticks
 from ispbench.gui.theme import Tokens
 
 RULER = 24
+FLAT_MM = 20
+"""What is no taller than this lies on the floor: a rug, the water of a pool."""
 LIGHT_WALLS = frozenset({"drywall", "wood", "glass"})
 """Drawn lighter: the signal goes through them well."""
 _FLAT, _ROUND = Qt.PenCapStyle.FlatCap, Qt.PenCapStyle.RoundCap
@@ -134,12 +139,16 @@ def _wall_pieces(walls: _Walls) -> tuple[_Pieces, _Pieces]:
     floor, made = walls.floor, shapes.shape(walls.floor)
     arms: dict[str, list[bool]] = {}
     for wall in floor.walls:
+        if wall.over:
+            continue
         thin = (wall.material or walls.usual) in LIGHT_WALLS
         (light if thin else solid).extend((wall.id, _polygon(p)) for p in made.pieces[wall.id])
         for corner in (wall.a, wall.b):
             arms.setdefault(corner, []).append(thin)
     for corner, joint in made.joints.items():
-        here = arms[corner]
+        here = arms.get(corner)
+        if here is None:
+            continue
         (light if 2 * sum(here) > len(here) else solid).append((corner, _polygon(joint)))
     return solid, light
 
@@ -217,6 +226,41 @@ def paint_walls(
         painter.setBrush(color)
         painter.drawPath(path)
     painter.restore()
+    for wall in floor.walls:
+        if wall.over and draws(wall.id):
+            _paint_over(painter, view, floor, wall, ink, QColor(behind or t.surface))
+
+
+def _paint_over(
+    painter: QPainter, view: View, floor: Floor, wall: Wall, ink: QColor, paper: QColor
+) -> None:
+    """What the eye goes over: a dashed line that parts two rooms, a low wall, a railing."""
+    a, b = (view.to_screen(p) for p in floor.ends(wall))
+    size = QLineF(a, b).length()
+    if size < 3:
+        return
+    half = max(1.5, wall.thick * view.scale / 2)
+    painter.save()
+    painter.translate(a)
+    painter.rotate(math.degrees(math.atan2(b.y() - a.y(), b.x() - a.x())))
+    if wall.material == "open":
+        dashed = pen(ink, 1.5, flat=True)
+        dashed.setDashPattern([7, 5])
+        painter.setPen(dashed)
+        painter.drawLine(QPointF(0, 0), QPointF(size, 0))
+    elif wall.material == "low":
+        painter.setPen(pen(ink, 1.4))
+        painter.setBrush(paper)
+        painter.drawRect(QRectF(-half, -half, size + 2 * half, 2 * half))
+    else:
+        painter.setPen(pen(ink, 1.3))
+        for y in (-min(half, 3.0), min(half, 3.0)):
+            painter.drawLine(QPointF(0, y), QPointF(size, y))
+        posts = max(1, round(size / max(9.0, 600 * view.scale)))
+        painter.setBrush(ink)
+        for i in range(posts + 1):
+            painter.drawEllipse(QPointF(size * i / posts, 0), 2.2, 2.2)
+    painter.restore()
 
 
 # --- doors and windows ----------------------------------------------------------------------------
@@ -254,7 +298,12 @@ def paint_opening(
             painter.fillRect(QRectF(0, -half, size, 2 * half), QColor(behind))
         painter.setPen(pen(ink, 1.3, flat=True))
         painter.drawRect(QRectF(0, -half, size, 2 * half))
-        painter.drawLine(QPointF(0, 0), QPointF(size, 0))
+        if opening.kind == "wide_window":  # two sheets of glass, one in front of the other
+            painter.setPen(pen(ink, 1.9, flat=True))
+            painter.drawLine(QPointF(0, -half * 0.35), QPointF(size * 0.55, -half * 0.35))
+            painter.drawLine(QPointF(size * 0.45, half * 0.35), QPointF(size, half * 0.35))
+        else:
+            painter.drawLine(QPointF(0, 0), QPointF(size, 0))
     elif opening.kind == "sliding":
         painter.setPen(pen(ink, 1.3, flat=True))
         leaf = max(1.5, half * 0.5)
@@ -265,6 +314,17 @@ def paint_opening(
         folds, reach = 4, min(size * 0.22, half * 2.6 + 4)
         zigzag = [QPointF(size * i / folds, -reach if i % 2 else 0) for i in range(folds + 1)]
         painter.drawPolyline(zigzag)
+    elif opening.kind == "garage":
+        painter.setPen(pen(ink, 1.3, flat=True))
+        painter.drawRect(QRectF(0, -half, size, 2 * half))
+        panels = max(2, round(size / max(6.0, 450 * view.scale)))
+        for i in range(1, panels):
+            painter.drawLine(QPointF(size * i / panels, -half), QPointF(size * i / panels, half))
+        dashed = pen(thin, 1.1, flat=True)
+        dashed.setDashPattern([5, 4])
+        painter.setPen(dashed)
+        painter.drawRect(QRectF(0, -min(size * 0.9, 2200 * view.scale), size,
+                                min(size * 0.9, 2200 * view.scale)))  # fmt: skip
     elif opening.kind == "gap":
         dashed = pen(thin, 1.2, flat=True)
         dashed.setDashPattern([4, 3])
@@ -289,116 +349,25 @@ def paint_opening(
 
 def paint_thing(
     painter: QPainter, view: View, thing: Thing, t: Tokens, *, color: QColor | None = None,
-    solid: bool = True,
+    solid: bool = True, plain: bool = False,
 ) -> None:  # fmt: skip
-    """Simple lines, enough to know where one is. ``solid``: over the paper; without it, only the
-    lines, over the colors of the map."""
+    """``solid``: over the paper; without it, only the lines, over the colors of the map.
+    ``plain``: without its colors, as an architect draws it."""
     w, h = thing.size[0] * view.scale, thing.size[1] * view.scale
     if max(w, h) < 5:
         return
-    line = color or mixed(t.text_muted, t.surface, 0.15)
+    ink = color or mixed(t.text_muted, t.surface, 0.15)
     painter.save()
     painter.translate(view.to_screen(thing.at))
     painter.rotate(thing.angle)
+    if thing.flip:
+        painter.scale(-1, 1)
     painter.translate(-w / 2, -h / 2)
-    fill = QColor(t.surface_alt)
-    fill.setAlphaF(0.75)
-    painter.setPen(pen(line, 1.2))
-    painter.setBrush(fill if solid else _NO_BRUSH)
-    soft = min(w, h) * 0.08
-    outline = QRectF(0, 0, w, h)
-    painter.drawRoundedRect(outline, soft, soft)
-    painter.setBrush(_NO_BRUSH)
-    draw = _DETAILS.get(thing.kind)
-    if draw is not None and min(w, h) > 9:
-        draw(painter, w, h)
+    furniture.paint(painter, thing.kind, w, h, t, tone=thing.color, ink=ink, colored=not plain,
+                    filled=solid)  # fmt: skip
     painter.restore()
 
 
-def _bed(p: QPainter, w: float, h: float) -> None:
-    count = 2 if w > h * 0.65 else 1
-    wide = w / count
-    for i in range(count):
-        p.drawRoundedRect(QRectF(i * wide + wide * 0.12, h * 0.06, wide * 0.76, h * 0.17), 3, 3)
-    p.drawLine(QPointF(0, h * 0.34), QPointF(w, h * 0.34))
-
-
-def _sofa(p: QPainter, w: float, h: float) -> None:
-    p.drawLine(QPointF(w * 0.1, h * 0.3), QPointF(w * 0.9, h * 0.3))
-    for x in (0.1, 0.9):
-        p.drawLine(QPointF(w * x, h * 0.3), QPointF(w * x, h))
-    p.drawLine(QPointF(w / 2, h * 0.3), QPointF(w / 2, h))
-
-
-def _desk(p: QPainter, w: float, h: float) -> None:
-    p.drawRoundedRect(QRectF(w * 0.36, h * 0.14, w * 0.28, h * 0.1), 1, 1)
-    p.drawRoundedRect(QRectF(w * 0.33, h * 0.5, w * 0.34, h * 0.24), 2, 2)
-
-
-def _wardrobe(p: QPainter, w: float, h: float) -> None:
-    p.drawLine(QPointF(0, h * 0.86), QPointF(w, h * 0.86))
-    p.drawLine(QPointF(w / 2, h * 0.86), QPointF(w / 2, h))
-    for i in range(1, 9):
-        x = w * i / 9
-        p.drawLine(QPointF(x - h * 0.03, h * 0.18), QPointF(x + h * 0.03, h * 0.68))
-
-
-def _stove(p: QPainter, w: float, h: float) -> None:
-    for x in (0.28, 0.72):
-        for y in (0.28, 0.72):
-            p.drawEllipse(QPointF(w * x, h * y), w * 0.14, h * 0.14)
-
-
-def _sink(p: QPainter, w: float, h: float) -> None:
-    bowl = min(w * 0.42, h * 1.1)
-    p.drawRoundedRect(QRectF((w - bowl) / 2, h * 0.24, bowl, h * 0.6), 4, 4)
-    p.drawLine(QPointF(w / 2, h * 0.08), QPointF(w / 2, h * 0.4))
-
-
-def _toilet(p: QPainter, w: float, h: float) -> None:
-    p.drawLine(QPointF(0, h * 0.28), QPointF(w, h * 0.28))
-    p.drawEllipse(QRectF(w * 0.12, h * 0.34, w * 0.76, h * 0.6))
-
-
-def _shower(p: QPainter, w: float, h: float) -> None:
-    p.drawLine(QPointF(0, 0), QPointF(w, h))
-    p.drawLine(QPointF(w, 0), QPointF(0, h))
-    p.drawEllipse(QPointF(w / 2, h / 2), min(w, h) * 0.08, min(w, h) * 0.08)
-
-
-def _stairs(p: QPainter, w: float, h: float) -> None:
-    count = max(3, round(h / max(w, 1) * 3.6))
-    for i in range(1, count):
-        p.drawLine(QPointF(0, h * i / count), QPointF(w, h * i / count))
-    p.drawLine(QPointF(w / 2, h * 0.95), QPointF(w / 2, h * 0.06))
-    tip = min(w, h) * 0.14
-    p.drawPolyline([QPointF(w / 2 - tip, h * 0.06 + tip), QPointF(w / 2, h * 0.06),
-                    QPointF(w / 2 + tip, h * 0.06 + tip)])  # fmt: skip
-
-
-def _fridge(p: QPainter, w: float, h: float) -> None:
-    p.drawLine(QPointF(0, h * 0.86), QPointF(w, h * 0.86))
-    middle, arm = QPointF(w / 2, h * 0.44), min(w, h) * 0.2
-    for i in range(3):
-        turn = math.radians(60 * i + 90)
-        way = QPointF(math.cos(turn) * arm, math.sin(turn) * arm)
-        p.drawLine(middle - way, middle + way)
-
-
-def _aquarium(p: QPainter, w: float, h: float) -> None:
-    wave = QPainterPath(QPointF(w * 0.1, h * 0.5))
-    for i in range(4):
-        x = w * (0.1 + 0.2 * i)
-        wave.quadTo(QPointF(x + w * 0.05, h * 0.2), QPointF(x + w * 0.1, h * 0.5))
-        wave.quadTo(QPointF(x + w * 0.15, h * 0.8), QPointF(x + w * 0.2, h * 0.5))
-    p.drawPath(wave)
-
-
-_DETAILS = {
-    "bed": _bed, "single_bed": _bed, "sofa": _sofa, "desk": _desk, "wardrobe": _wardrobe,
-    "stove": _stove, "sink": _sink, "toilet": _toilet, "shower": _shower, "stairs": _stairs,
-    "fridge": _fridge, "aquarium": _aquarium,
-}  # fmt: skip
 DEVICE_ICONS = {
     "router": "wifi", "repeater": "radio-tower", "socket": "plug", "computer": "monitor",
 }  # fmt: skip
@@ -775,15 +744,40 @@ def backdrop_transform(view: View, image: QImage, placing: object) -> QTransform
 # --- everything together --------------------------------------------------------------------------
 
 
+def paint_finishes(
+    painter: QPainter, view: View, floor: Floor, t: Tokens, *, draws: Draws = ALL
+) -> None:
+    """The floor of each room that has something on it."""
+    for room in floor.rooms:
+        if not room.finish:
+            continue
+        face = shapes.face_of(floor, room)
+        if face is None or not draws.word((room.id, *face.walls)):
+            continue
+        painter.setPen(_NO_PEN)
+        ratio = painter.device().devicePixelRatioF()
+        painter.setBrush(finishes.brush(room.finish, view, dark=t.dark, ratio=ratio))
+        # Up to the middle of the walls, that are drawn over it: no gap shows by a door.
+        path = QPainterPath()
+        path.addPolygon(_polygon(face.outline))
+        for hole in face.holes:
+            path.addPolygon(_polygon(hole))
+        painter.drawPath(view.transform.map(path))
+
+
 def paint_floor(
     painter: QPainter, view: View, floor: Floor, t: Tokens, showing: Showing, *, usual: str = "",
     behind: str | None = None, draws: Draws = ALL,
 ) -> None:  # fmt: skip
     """Everything but the words."""
+    on_paper, plain = behind is None, PLAIN in showing
+    if on_paper and not plain:
+        paint_finishes(painter, view, floor, t, draws=draws)
     if THINGS in showing:
-        for thing in floor.things:
+        # What lies on the floor goes below what stands on it.
+        for thing in sorted(floor.things, key=lambda each: kind_of(each.kind).tall > FLAT_MM):
             if draws(thing.id):
-                paint_thing(painter, view, thing, t, solid=behind is None)
+                paint_thing(painter, view, thing, t, solid=on_paper, plain=plain)
     paint_walls(painter, view, floor, t, usual=usual, behind=behind, draws=draws)
     if OPENINGS in showing:
         for opening in floor.openings:

@@ -10,7 +10,6 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 
 from ispbench.analysis.heatmap import (
-    IN_THE_WAY,
     STOREY_M,
     Ground,
     Heat,
@@ -40,6 +39,7 @@ from ispbench.calm import breathe
 from ispbench.domain import FloorPlan, Medium, Run
 from ispbench.domain import plan_shapes as shapes
 from ispbench.domain.floorplan import Floor, Point, to_m, to_mm
+from ispbench.domain.furniture import IN_THE_WAY
 from ispbench.homemap import Place, metric_of
 from ispbench.netinfo.wifi import band_of
 
@@ -86,7 +86,7 @@ def _walls(floor: Floor, usual: str, band: str) -> list[_Wall]:
     for wall in floor.walls:
         a, b = (to_m(p) for p in floor.ends(wall))
         size = math.dist(a, b)
-        if not size:
+        if not size or wall.over:
             continue
         gaps = []
         for each in floor.openings:

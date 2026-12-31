@@ -36,6 +36,7 @@ MOST_TABS = 5
 LETTERS = {
     "select": "V", "hand": "H", "wall": "P", "room": "C", "door": "D", "window": "J",
     "ruler": "M", "device": "R", "text": "T", "thing": "F",
+    "floor": "B",
 }  # fmt: skip
 
 
@@ -81,6 +82,8 @@ class TopBar(QFrame):
     """``plan``, ``map`` or ``sim``."""
     show_wanted = Signal()
     backdrop_wanted = Signal()
+    model_wanted = Signal()
+    """The home in three dimensions."""
     undo = Signal()
     redo = Signal()
 
@@ -112,6 +115,7 @@ class TopBar(QFrame):
         self.undo_button = round_icon(tokens, "undo-2", tr("Desfazer (Ctrl+Z)"), self.undo.emit)
         self.redo_button = round_icon(tokens, "redo-2", tr("Refazer (Ctrl+Shift+Z)"),
                                       self.redo.emit)  # fmt: skip
+        self.model = round_icon(tokens, "box", tr("Ver a casa em 3D"), self.model_wanted.emit)
         self.more = dots(menu, tr("Mais ações para o mapa"), tokens)
         self.done = button(tr("Pronto"), "primary", icon_name="check", tokens=tokens,
                            on_click=partial(self.mode_wanted.emit, "map"))  # fmt: skip
@@ -126,8 +130,8 @@ class TopBar(QFrame):
         line.addStretch(1)
         line.addWidget(self.mode)
         line.addStretch(1)
-        for each in (self.backdrop, self.show_button, self.undo_button, self.redo_button,
-                     self.more, self.done):  # fmt: skip
+        for each in (self.backdrop, self.show_button, self.model, self.undo_button,
+                     self.redo_button, self.more, self.done):  # fmt: skip
             line.addWidget(each)
 
     def _button(self, icon_name: str, text: str, then: Callable[[], object]) -> QToolButton:

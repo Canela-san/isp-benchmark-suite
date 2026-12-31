@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 from ispbench.domain.floorplan import Floor, Mm, Opening, Room, Thing, Wall
+from ispbench.domain.furniture import kind_of
 
 Vector = tuple[float, float]
 Polygon = tuple[Vector, ...]
@@ -631,7 +632,9 @@ def part_at(floor: Floor, p: Sequence[float], reach: float) -> Part | None:
     for dimension in floor.dimensions:
         if off_line(p, *dimension_line(dimension.a, dimension.b, dimension.off)) <= reach:
             return Part("dimension", dimension.id)
-    for thing in reversed(floor.things):
+    on_top = list(reversed(floor.things))
+    on_top.sort(key=lambda t: kind_of(t.kind).tall < 20)  # a rug only when nothing is on it
+    for thing in on_top:
         ring = thing_corners(thing)
         if (
             contains(ring, p)

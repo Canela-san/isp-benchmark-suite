@@ -107,11 +107,22 @@ def draw_home(at: str) -> FloorPlan:
     ):  # fmt: skip
         wall = min(floor.walls, key=lambda w: shapes.off_line((x, y), *floor.ends(w)))
         floor = edit.with_opening(floor, wall.id, kind, math.dist(floor.ends(wall)[0], (x, y)))
-    for kind, place in (
-        ("sofa", (2400, 3400)), ("desk", (6500, 700)), ("bed", (9400, 1300)),
-        ("fridge", (10_100, 5450)), ("table", (8600, 6700)),
+    for (_, a, b), finish in zip(rooms, (
+        "wood", "wood", "wood", "tile", "small_tile", "tile", "tile"), strict=True):  # fmt: skip
+        floor = edit.with_finish(floor, ((a[0] + b[0]) // 2, (a[1] + b[1]) // 2), finish, "")
+    for kind, place, angle in (
+        ("rug", (2250, 1900), 0), ("tv", (2350, 330), 0), ("sofa", (2250, 3000), 180),
+        ("coffee_table", (2250, 1950), 0), ("plant", (3800, 420), 0), ("lamp", (3750, 3000), 0),
+        ("desk", (5800, 420), 0), ("office_chair", (5800, 1080), 180),
+        ("bookcase", (7130, 2200), 90), ("armchair", (4900, 3150), 130),
+        ("bed", (9000, 1150), 0), ("nightstand", (7950, 340), 0), ("nightstand", (10_050, 340), 0),
+        ("wardrobe", (10_200, 2900), 90), ("toilet", (500, 5450), 0),
+        ("washbasin", (1000, 7270), 180),
+        ("shower", (2030, 7030), 0), ("washer", (2980, 5420), 0), ("laundry_sink", (3680, 5400), 0),
+        ("clothesline", (4000, 7150), 0), ("fridge", (10_120, 5450), 0), ("stove", (9350, 5420), 0),
+        ("sink", (8380, 5400), 0), ("round_table", (8700, 6650), 0),
     ):  # fmt: skip
-        floor = edit.with_thing(floor, kind, place)
+        floor = edit.with_thing(floor, kind, place, angle)
     floor = edit.with_device(floor, "router", (600, 500))
     return FloorPlan(id=PLAN, title=tr("Casa"), floors=(floor,), created_at=at, updated_at=at)
 

@@ -50,7 +50,12 @@ class Options:
     door_width: int = WIDTHS["door"]
     window_width: int = WIDTHS["window"]
     device: str = "router"
-    thing: str = "bed"
+    window: str = "window"
+    group: str = "living"
+    """Of furniture: the one in sight."""
+    thing: str = "sofa"
+    color: str = ""
+    finish: str = "wood"
     note: bool = False
     """The words written are a note, and not the name of the room."""
 

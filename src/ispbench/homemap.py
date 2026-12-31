@@ -14,7 +14,6 @@ from dataclasses import dataclass, field, replace
 from ispbench import textfmt
 from ispbench.analysis.heatmap import (
     FAR_M,
-    IN_THE_WAY,
     STOREY_M,
     Ground,
     Heat,
@@ -31,6 +30,7 @@ from ispbench.domain import FloorPlan, Medium, RunStatus
 from ispbench.domain import plan_edit as edit
 from ispbench.domain import plan_shapes as shapes
 from ispbench.domain.floorplan import Floor, Point, to_m, to_mm
+from ispbench.domain.furniture import IN_THE_WAY
 from ispbench.i18n import N_, tr
 from ispbench.services import Measured
 
@@ -395,6 +395,8 @@ def walls_between(floor: Floor, a: Point, b: Point) -> int:
     p, q = to_mm(a), to_mm(b)
     counted = 0
     for wall in floor.walls:
+        if wall.over:
+            continue
         r, s = floor.ends(wall)
         turn = (q[0] - p[0]) * (s[1] - r[1]) - (q[1] - p[1]) * (s[0] - r[0])
         if turn == 0:

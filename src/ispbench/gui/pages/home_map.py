@@ -39,6 +39,7 @@ from ispbench.gui.plan.colorist import Colorist, Painted, Question, paint
 from ispbench.gui.plan.draft import CLIP, Draft
 from ispbench.gui.plan.drawing import heat_picture
 from ispbench.gui.plan.map_panel import HeatLegend, MapPanel, Standing, fill_legend
+from ispbench.gui.plan.model_view import ModelDialog
 from ispbench.gui.plan.panel import PlanPanel
 from ispbench.gui.plan.popups import BackdropPopup, ShowPopup
 from ispbench.gui.plan.reading import Read, read_painted
@@ -187,6 +188,7 @@ class MapPage(QWidget):
         top.mode_wanted.connect(self.show_mode)
         top.show_wanted.connect(self._open_showing)
         top.backdrop_wanted.connect(self._open_backdrop)
+        top.model_wanted.connect(self._open_model)
         top.undo.connect(lambda: self.draft and self.draft.undo())
         top.redo.connect(lambda: self.draft and self.draft.redo())
         self.strip.wanted.connect(self.use)
@@ -1020,6 +1022,14 @@ class MapPage(QWidget):
             words.append(tr("Por enquanto, todas as paredes pesam o mesmo nas cores: com os pontos "
                             "que há, o material não melhora o mapa."))  # fmt: skip
         return words
+
+    def _open_model(self) -> None:
+        if self.draft is None:
+            return
+        heat = None if self.editing else self.canvas.map.picture
+        dialog = ModelDialog(self.draft.plan, self.draft.floor.id, heat, self.ctx.tokens, self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def _open_air(self) -> None:
         dialog = AirDialog(self.ctx, self)

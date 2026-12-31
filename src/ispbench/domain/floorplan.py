@@ -18,6 +18,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from ispbench.domain.furniture import FINISHES, SIZES, THINGS, TONES
+
 Point = tuple[float, float]
 """Meters to the right and down from the corner of the drawing: where a run was made."""
 Mm = tuple[int, int]
@@ -34,26 +36,21 @@ SLAB = "concrete"
 
 MATERIALS = (
     "", "drywall", "wood", "brick", "brick2", "block", "concrete", "concrete2", "reinforced",
-    "glass", "metal",
+    "glass", "metal", "open", "low", "rail",
 )  # fmt: skip
-"""What a wall is made of; the first is "do not know"."""
+"""What a wall is made of; the first is "do not know". The last three are no wall for the signal: a
+line that only parts two rooms, a low wall and a railing."""
+OVER = ("open", "low", "rail")
 LEAVES = ("", "wood", "glass", "metal", "low_e")
 """What a door or a window is made of. ``low_e``: the metallized glass that saves energy."""
-DOORS = ("door", "double", "sliding", "folding", "gap")
-WINDOWS = ("window",)
+DOORS = ("door", "double", "sliding", "folding", "gap", "garage")
+WINDOWS = ("window", "wide_window")
 OPENINGS = (*DOORS, *WINDOWS)
-WIDTHS = {"door": 800, "double": 1400, "sliding": 1600, "folding": 800, "gap": 900, "window": 1200}
-DEVICES = ("router", "repeater", "socket", "computer")
-THINGS = (
-    "bed", "single_bed", "sofa", "table", "desk", "wardrobe", "stove", "sink", "toilet", "shower",
-    "stairs", "fridge", "mirror", "aquarium", "box",
-)  # fmt: skip
-SIZES: Mapping[str, Mm] = {
-    "bed": (1580, 1980), "single_bed": (880, 1880), "sofa": (2100, 900), "table": (1400, 900),
-    "desk": (1200, 600), "wardrobe": (1800, 600), "stove": (600, 600), "sink": (1200, 550),
-    "toilet": (400, 650), "shower": (900, 900), "stairs": (900, 2700), "fridge": (700, 700),
-    "mirror": (1200, 60), "aquarium": (1000, 400), "box": (600, 600),
+WIDTHS = {
+    "door": 800, "double": 1400, "sliding": 1600, "folding": 800, "gap": 900, "garage": 2600,
+    "window": 1200, "wide_window": 2000,
 }  # fmt: skip
+DEVICES = ("router", "repeater", "socket", "computer")
 SLABS = ("concrete", "wood", "")
 MEASURES = ("axis", "inside", "outside")
 
@@ -67,6 +64,11 @@ class Wall:
     thick: int = THICK
     material: str = ""
     """Empty: that of the whole home."""
+
+    @property
+    def over(self) -> bool:
+        """The signal goes over it, and so does the eye."""
+        return self.material in OVER
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +105,8 @@ class Room:
     inside: Mm
     label: Mm | None = None
     """Where the name is written, when the person moved it."""
+    finish: str = ""
+    """What its floor is covered with."""
 
     @property
     def at(self) -> Mm:
@@ -127,6 +131,10 @@ class Thing:
     """Its center."""
     size: Mm
     angle: int = 0
+    color: str = ""
+    """Empty: the usual one of its kind."""
+    flip: bool = False
+    """Its left and its right changed places."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,14 +334,16 @@ def _written(floor: Floor) -> dict[str, Any]:
             for o in floor.openings
         ],
         "rooms": [
-            spare({"id": r.id, "name": r.name, "inside": r.inside, "label": r.label})
+            spare({"id": r.id, "name": r.name, "inside": r.inside, "label": r.label,
+                   "finish": r.finish})
             for r in floor.rooms
         ],
         "devices": [
             spare({"id": d.id, "kind": d.kind, "at": d.at, "name": d.name}) for d in floor.devices
         ],
         "things": [
-            spare({"id": t.id, "kind": t.kind, "at": t.at, "size": t.size, "angle": t.angle})
+            spare({"id": t.id, "kind": t.kind, "at": t.at, "size": t.size, "angle": t.angle,
+                   "color": t.color, "flip": t.flip})
             for t in floor.things
         ],
         "notes": [{"id": n.id, "text": n.text, "at": list(n.at)} for n in floor.notes],
@@ -378,7 +388,8 @@ def _read(data: Mapping[str, Any]) -> Floor:
         ),
         rooms=tuple(
             Room(str(r["id"]), str(r["name"]), _place(r["inside"]),
-                 _place(r["label"]) if r.get("label") else None)
+                 _place(r["label"]) if r.get("label") else None,
+                 _one_of(r.get("finish", ""), FINISHES))
             for r in data.get("rooms", ())
         ),
         devices=tuple(
@@ -388,7 +399,8 @@ def _read(data: Mapping[str, Any]) -> Floor:
         ),
         things=tuple(
             Thing(str(t["id"]), t["kind"] if t["kind"] in THINGS else "box", _place(t["at"]),
-                  _place(t["size"]), _mm(t.get("angle", 0)) % 360)
+                  _place(t["size"]), _mm(t.get("angle", 0)) % 360,
+                  _one_of(t.get("color", ""), TONES), bool(t.get("flip")))
             for t in data.get("things", ())
         ),
         notes=tuple(
@@ -491,6 +503,7 @@ __all__ = [
     "MAX_TEXT",
     "MEASURES",
     "OPENINGS",
+    "OVER",
     "PARTS",
     "SIZES",
     "SLABS",

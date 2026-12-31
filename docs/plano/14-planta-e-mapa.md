@@ -85,7 +85,8 @@ Durante a medição, o mapa volta a mostrar a casa inteira e destaca o ponto. A 
 | **Trena** | `M` | mede entre dois pontos sem deixar nada no desenho; com Shift, vira uma cota que fica |
 | **Aparelhos** | `R` | roteador, repetidor ou ponto do mesh, tomada de rede, computador fixo |
 | **Texto** | `T` | nome do cômodo ou uma anotação |
-| **Móveis** | `F` | uma dúzia de formas simples para se localizar (cama, sofá, mesa, armário) e o que atrapalha o sinal (geladeira, espelho grande, aquário) |
+| **Móveis** | `F` | mais de 70 peças, por cômodo e com 13 cores (eram 15 formas simples até a 0.8.0), entre elas o que atrapalha o sinal (geladeira, espelho grande, aquário) |
+| **Piso** | `B` | um clique cobre o chão do cômodo com madeira, taco, porcelanato, azulejo, pedra ou grama, e outro clique tira |
 | **Apagar** | `Delete` | o que está selecionado |
 
 Uma porta ou janela **pertence à parede**: anda com ela, não sai dela e nunca flutua. O **cômodo se forma sozinho** quando as paredes fecham, com a área calculada, e o nome é do cômodo, e não de um ponto solto.
@@ -279,7 +280,7 @@ Todas saíram juntas na 0.8.0.
 ## 14.18 O que fica de fora
 
 - **3D, telhado, elétrica e hidráulica.** Existem programas ótimos para isso; aqui a planta serve para entender o Wi-Fi.
-- **Catálogo de móveis com texturas.** Formas simples bastam para se localizar.
+- **Móveis em 3D de verdade, com luz e sombra.** A vista em 3D da 0.9.0 é uma maquete: paredes, blocos e as mesmas cores da planta.
 - **Abrir DWG ou DXF.** São formatos grandes, para pouca gente. Uma imagem com escala resolve.
 - **Reconhecer paredes numa foto automaticamente.** Erra muito, e corrigir demora mais do que desenhar.
 - **Um mapa sem nenhuma medição.** O app não mostra como medido um número que ninguém mediu.

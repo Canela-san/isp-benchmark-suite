@@ -7,6 +7,8 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 ### Adicionado
 
 - **Simular o Wi-Fi.** Uma aba nova no Mapa mostra como o sinal se espalha pela casa, a partir da planta, mesmo antes de medir. Arraste o roteador, peça o melhor lugar, ponha um repetidor e veja o sinal, a velocidade esperada e qual aparelho atende cada cômodo, em 2,4, 5 e 6 GHz. Cada lugar medido deixa a conta mais parecida com a sua casa, e a tela diz quanto ela erra ([como é feita](https://github.com/Canela-san/isp-benchmark-suite/blob/main/docs/metodologia.md#simulação-do-wi-fi)).
+- **Mobiliar a casa:** de 15 móveis para mais de 70, separados por cômodo, com 13 cores para escolher. Há pisos (madeira, taco, porcelanato, azulejo, grama…), mureta, guarda-corpo, divisa sem parede, portão de garagem e porta de vidro. "Sem cores, só as linhas", em Mostrar, volta ao desenho simples.
+- **A casa em 3D.** Um botão no Mapa ergue a planta como uma maquete, com os móveis e as cores do sinal no chão. Gire com o mouse, aproxime com a roda e salve a imagem.
 - **Marcar o lugar com precisão:** ao clicar no mapa, aparece a distância até as paredes, como numa trena. As setas acertam o ponto, e Shift anda de 5 em 5 cm.
 
 ### Mudado

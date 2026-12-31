@@ -102,7 +102,7 @@ def test_a_floor_made_to_do_harm_is_refused(group: str, rows: object) -> None:
 
 def test_what_a_later_version_adds_does_not_stop_this_one() -> None:
     data = json.loads(everything().drawing())
-    data["floors"][0]["things"][0]["kind"] = "piano"
+    data["floors"][0]["things"][0]["kind"] = "nave"
     data["floors"][0]["walls"][0]["material"] = "bambu"
     floor = read(json.dumps(data)).floors[0]
     assert floor.things[0].kind == "box" and floor.walls[0].material == ""

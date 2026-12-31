@@ -128,6 +128,21 @@ class _Still:
     """Where each name was before."""
 
 
+def _on_painted(old: Floor, new: Floor, names: frozenset[str]) -> frozenset[str]:
+    """What stands on a floor that is about to be painted again: it goes over it."""
+    found: set[str] = set()
+    for floor in (old, new):
+        for room in floor.rooms:
+            face = shapes.face_of(floor, room) if room.finish else None
+            if face is None or not names & {room.id, *face.walls}:
+                continue
+            found |= {room.id, *face.walls}
+            found |= {t.id for t in floor.things if face.has(t.at)}
+            found |= {d.id for d in floor.devices if face.has(d.at)}
+            found |= {o.id for o in floor.openings if o.wall in face.walls}
+    return frozenset(found)
+
+
 class PlanCanvas(QWidget):
     hovered = Signal(object)
     """The place under the pointer, in millimeters; ``None`` when it leaves."""
@@ -851,6 +866,7 @@ class PlanCanvas(QWidget):
         if draft is None or preview is None:
             return
         names, still = edit.redrawn(draft.floor, preview), self._still
+        names |= _on_painted(draft.floor, preview, names)
         if still is not None and (still.floor is not draft.floor or still.view != self.view
                                   or still.picture.devicePixelRatio() != self.devicePixelRatioF()
                                   or still.picture.deviceIndependentSize().toSize() != self.size()

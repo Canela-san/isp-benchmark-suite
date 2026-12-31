@@ -414,6 +414,20 @@ def with_room(floor: Floor, inside: Mm, name: str) -> Floor:
     return replace(floor, rooms=(*floor.rooms, Room(floor.new_id("r"), name, inside)))
 
 
+def with_finish(floor: Floor, inside: Mm, finish: str, name: str) -> Floor:
+    """What covers the floor of the place where ``inside`` is. It belongs to the name of the room,
+    so a place without one gets ``name``."""
+    room = shapes.room_at(floor, inside)
+    if room is None:
+        if not finish or shapes.face_at(floor, inside) is None:
+            return floor
+        floor = with_room(floor, inside, name)
+        room = floor.rooms[-1]
+    return replace(floor, rooms=tuple(
+        replace(r, finish=finish) if r.id == room.id else r for r in floor.rooms
+    ))  # fmt: skip
+
+
 def from_loose(
     walls: Sequence[Segment],
     doors: Sequence[Segment],
@@ -952,8 +966,9 @@ def with_device(floor: Floor, kind: str, at: Mm, name: str = "") -> Floor:
     return replace(floor, devices=(*floor.devices, Device(floor.new_id("d"), kind, at, name)))
 
 
-def with_thing(floor: Floor, kind: str, at: Mm, angle: int = 0) -> Floor:
-    thing = Thing(floor.new_id("t"), kind, at, SIZES.get(kind, (600, 600)), angle % 360)
+def with_thing(floor: Floor, kind: str, at: Mm, angle: int = 0, color: str = "") -> Floor:
+    size = SIZES.get(kind, (600, 600))
+    thing = Thing(floor.new_id("t"), kind, at, size, angle % 360, color)
     return replace(floor, things=(*floor.things, thing))
 
 
@@ -1149,9 +1164,10 @@ def mirrored(piece: Floor, axis: str = "x", around: Mm | None = None) -> Floor:
         return _round((2 * middle[0] - x, y) if axis == "x" else (x, 2 * middle[1] - y))
 
     done = _placed(piece, at, angle=lambda a: -a if axis == "x" else 180 - a)
-    return replace(done, openings=tuple(
-        replace(o, other_side=not o.other_side) for o in done.openings
-    ))  # fmt: skip
+    return replace(
+        done, openings=tuple(replace(o, other_side=not o.other_side) for o in done.openings),
+        things=tuple(replace(t, flip=not t.flip) for t in done.things),
+    )  # fmt: skip
 
 
 def _placed(
