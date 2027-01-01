@@ -108,6 +108,7 @@ class PriceDialog(Sheet):
         self.month = self._money(tr("Por mês"), scenario.price_month)
         self.setup = self._money(tr("Instalação ou adesão"), scenario.price_setup)
         self.contract = QSpinBox()
+        self.contract.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)  # like the others
         self.contract.setRange(0, 60)
         self.contract.setSpecialValueText(tr("sem fidelidade"))
         self.contract.setSuffix(" " + tr("meses"))

@@ -29,7 +29,7 @@ from ispbench.domain import Medium, Scenario
 from ispbench.domain import plan_edit as edit
 from ispbench.gui import desktop, dialogs, theme
 from ispbench.gui.context import AppContext
-from ispbench.gui.main_window import MainWindow
+from ispbench.gui.main_window import LEAST_WIDTH, MainWindow
 from ispbench.gui.theme import LIGHT
 from ispbench.gui.widgets import Combo, SpeedBox
 from ispbench.netinfo import NetContext
@@ -82,22 +82,25 @@ def test_every_screen_fits_the_smallest_window(
     letters of another system may be wider than the ones of this one."""
     request.addfinalizer(lambda: qapp.setStyleSheet(""))
     qapp.setStyleSheet(theme.stylesheet(LIGHT) + letters)
-    window.resize(window.minimumSize())
     window.show_screen("history")
     window.history.more.click()
     window.history.pick([ctx.db.runs.select(limit=1)[0].id])
     window.open_run(ctx.db.runs.select(limit=1)[0].id, "detail")
     cut = []
-    for name, screen in window.screens.items():
-        window.show_screen(name)
-        page = settle(window).page if name == "compare" else screen
-        page = window.map.welcome if name == "map" else page
-        for _ in range(2):
-            QApplication.processEvents()
-        assert isinstance(page, QScrollArea)
-        needed = page.widget().minimumSizeHint().width()
-        if needed > page.viewport().width():
-            cut.append(f"{name}: {needed} of {page.viewport().width()} px")
+    smallest = window.minimumSize()
+    # As narrow as it goes, and with the whole menu, which leaves even less room.
+    for width in (smallest.width(), LEAST_WIDTH):
+        window.resize(width, smallest.height())
+        for name, screen in window.screens.items():
+            window.show_screen(name)
+            page = settle(window).page if name == "compare" else screen
+            page = window.map.welcome if name == "map" else page
+            for _ in range(3):
+                QApplication.processEvents()
+            assert isinstance(page, QScrollArea)
+            needed = page.widget().minimumSizeHint().width()
+            if needed > page.viewport().width():
+                cut.append(f"{name}, {width} px: {needed} of {page.viewport().width()} px")
     assert not cut
 
 

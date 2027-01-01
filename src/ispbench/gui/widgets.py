@@ -426,8 +426,22 @@ def announce(widget: QWidget, text: str) -> None:
         QAccessible.updateAccessibility(QAccessibleAnnouncementEvent(widget, text))
 
 
+class Link(QToolButton):
+    """As wide as its words: Qt adds a space at each side, and they would not line up with the
+    text above and below."""
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt
+        size = super().sizeHint()
+        if self.text() and self.icon().isNull() and self.menu() is None:
+            size.setWidth(size.width() - 2 * self.fontMetrics().horizontalAdvance(" "))
+        return size
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt
+        return self.sizeHint()
+
+
 def link(text: str, on_click: Callable[[], object]) -> QToolButton:
-    widget = QToolButton()
+    widget = Link()
     widget.setText(text)
     widget.setProperty("role", "link")
     widget.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -630,6 +644,8 @@ def column(*items: QWidget | QLayout | None, spacing: int = 6) -> QVBoxLayout:
 class HelpButton(QToolButton):
     """The "o que é isso?" next to each technical term (6.1, rule 3)."""
 
+    SIDE = 21
+
     def __init__(self, key: str, tokens: Tokens) -> None:
         super().__init__()
         title, text = HELP[key]
@@ -663,7 +679,9 @@ class MetricTile(Card):
         self.body.setSpacing(4)
         head = QHBoxLayout()
         head.setSpacing(4)
-        head.addWidget(label(name, "label", wrap=False))
+        named = label(name, "label", wrap=False)
+        named.setMinimumHeight(HelpButton.SIDE)  # with or without it, the numbers line up
+        head.addWidget(named)
         if help_key:
             head.addWidget(HelpButton(help_key, tokens))
         head.addStretch(1)
@@ -675,8 +693,17 @@ class MetricTile(Card):
         if not detail:
             self.detail.hide()
         self.body.addStretch(1)  # numbers side by side stay on the same line
-        self.setAccessibleName(f"{name}: {value}. {detail}".strip())
+        self._said = f"{name}: {value}. {detail}".strip()
+        self.setAccessibleName(self._said)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+
+    def set_usual(self, strip: QWidget, text: str) -> None:
+        """Where the number is among the usual ones, and which they are."""
+        self.body.addSpacing(2)
+        self.add(strip)
+        self.usual = label(text, "small")
+        self.add(self.usual)
+        self.setAccessibleName(f"{self._said} {strip.accessibleName()}")
 
 
 class LeaderTile(QPushButton):
@@ -854,6 +881,20 @@ def within_screen(window: QWidget, width: int, height: int) -> None:
     window.resize(min(width, screen.width() - 24), min(height, screen.height() - SCREEN_EDGE))
 
 
+def line_while_more(area: QScrollArea) -> QFrame:
+    """Between what scrolls and the buttons under it, while there is something below to see."""
+    line, bar = hline(), area.verticalScrollBar()
+    line.hide()
+
+    def say(*_: object) -> None:
+        if isValid(line):
+            line.setVisible(bar.value() < bar.maximum())
+
+    bar.valueChanged.connect(say)
+    bar.rangeChanged.connect(say)
+    return line
+
+
 class Sheet(QDialog):
     """A window to fill in or to answer. The words are never squeezed or cut: it is as tall as they
     ask for, and where the screen is not, they scroll and the buttons stay in sight.
@@ -883,13 +924,7 @@ class Sheet(QDialog):
         self.body.setSpacing(spacing)
         self.area.setWidget(self.holder)
         outer.addWidget(self.area, 1)
-        self._more = hline()
-        """Between the words and the buttons, while there is something below to scroll to."""
-        self._more.hide()
-        outer.addWidget(self._more)
-        bar = self.area.verticalScrollBar()
-        bar.valueChanged.connect(self._say_more)
-        bar.rangeChanged.connect(self._say_more)
+        outer.addWidget(line_while_more(self.area))
         self.foot = QHBoxLayout()
         self.foot.setContentsMargins(24, 10, 24, 18)
         self.foot.setSpacing(10)
@@ -931,10 +966,6 @@ class Sheet(QDialog):
         finally:
             self._fitting = False
 
-    def _say_more(self, *_: object) -> None:
-        bar = self.area.verticalScrollBar()
-        self._more.setVisible(bar.value() < bar.maximum())
-
     def _bar(self) -> int:
         return self.area.verticalScrollBar().sizeHint().width()
 
@@ -970,6 +1001,20 @@ def header(title: str, subtitle: str = "", *actions: QWidget) -> QHBoxLayout:
     for action in actions:
         layout.addWidget(action, 0, Qt.AlignmentFlag.AlignBottom)
     return layout
+
+
+def nothing_yet(icon_name: str, text: str, tokens: Tokens) -> QWidget:
+    """In the middle of a list that is still empty."""
+    holder = QWidget()
+    picture = QLabel()
+    picture.setPixmap(icons.pixmap(icon_name, tokens.text_muted, 32, stroke=1.5))
+    picture.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+    words = label(text, "muted")
+    words.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+    lines = column(None, picture, words, None, spacing=12)
+    lines.setContentsMargins(40, 0, 40, 16)
+    holder.setLayout(lines)
+    return holder
 
 
 def empty_state(

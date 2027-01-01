@@ -13,10 +13,23 @@ from ispbench.domain.clock import utc_now
 from ispbench.gui import dialogs
 from ispbench.gui.context import AppContext
 from ispbench.gui.pages.scenario_editor import ScenarioEditor, duplicate
+from ispbench.gui.small_drawings import Spark
 from ispbench.gui.theme import scenario_color
-from ispbench.gui.widgets import Card, Page, button, empty_state, grid, header, label, more, row
+from ispbench.gui.widgets import (
+    Card,
+    Page,
+    button,
+    column,
+    empty_state,
+    header,
+    label,
+    more,
+    row,
+    tabular,
+)
 from ispbench.i18n import tr, trn
 from ispbench.services import ScenarioInfo, recheck_marks, scenario_infos
+from ispbench.usual import Pulse, pulse
 
 
 def edit_scenario(
@@ -84,14 +97,11 @@ class ScenariosPage(Page):
                 )
             )
         else:
-            cards = grid(2, 14)
-            for index, info in enumerate(infos):
-                cards.addWidget(
-                    self._card(info, index, active is not None and info.scenario.id == active.id),
-                    index // 2,
-                    index % 2,
-                )
-            self.add(cards)
+            cards = [
+                self._card(info, index, active is not None and info.scenario.id == active.id)
+                for index, info in enumerate(infos)
+            ]
+            self.add(self.flow(cards, most=2, spacing=14))
         self.show_archived.setChecked(archived)
         self.add(row(self.show_archived, None))
         self.body.addStretch(1)
@@ -125,6 +135,9 @@ class ScenariosPage(Page):
         if info.last_at is not None:
             count += " · " + tr("última {when}").format(when=textfmt.ago(info.last_at.astimezone()))
         card.add(label(count, "small"))
+        lately = pulse(self.ctx.db, s.id) if info.runs else None
+        if lately is not None and (lately.download_mbps or lately.latency_ms):
+            card.add(self._pulse(lately, color))
         card.body.addStretch(1)
 
         actions = QHBoxLayout()
@@ -147,6 +160,30 @@ class ScenariosPage(Page):
         card.add(actions)
         card.setAccessibleName(f"{s.title}. {labels.describe(s, used or None)}. {count}")
         return card
+
+    def _pulse(self, lately: Pulse, color: str) -> QWidget:
+        """The usual numbers, and how the last downloads went."""
+        holder = QWidget()
+        line = QHBoxLayout(holder)
+        line.setContentsMargins(0, 6, 0, 4)
+        line.setSpacing(22)
+        by = f" · {lately.connection}" if lately.connection else ""
+        for name, value in (
+            (tr("Download") + by, textfmt.mbps(lately.download_mbps)),
+            (tr("Latência"), textfmt.ms(lately.latency_ms)),
+        ):
+            number = tabular(label(value, "number", wrap=False))
+            line.addLayout(column(label(name, "small", wrap=False), number, spacing=1))
+        if len(lately.downloads) > 1:
+            n = len(lately.downloads)
+            name = tr("Os últimos {n} downloads, de {low} a {high}").format(
+                n=n, low=textfmt.mbps(min(lately.downloads)),
+                high=textfmt.mbps(max(lately.downloads)),
+            )  # fmt: skip
+            line.addWidget(Spark(color, self.ctx.tokens.surface, lately.downloads, name), 1)
+        else:
+            line.addStretch(1)
+        return holder
 
     # --- actions --------------------------------------------------------------------------------
 

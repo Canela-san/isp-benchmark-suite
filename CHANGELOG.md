@@ -15,6 +15,11 @@ O app mostra quando uma campanha está medindo, e a sua medição espera a vez e
 - **Saber quando há uma medição em andamento,** mesmo a de uma campanha, a do terminal ou a que ficou rodando depois de fechar a janela. O aviso aparece no Início, no menu, no cartão da campanha e no ícone perto do relógio, com a etapa e quanto falta.
 - **Acompanhar ao vivo.** Clique em Acompanhar e veja os números, as etapas e o gráfico, como numa medição sua. Quando acaba, o resultado abre. Dá para começar a acompanhar no meio: o que já passou aparece junto.
 - **A sua medição entra na fila.** Testar agora, Está lento agora?, Medir aqui (no Mapa) e as rodadas da Rede local não dão mais erro durante uma campanha: começam sozinhas quando ela termina. Com pressa, **Medir agora** interrompe a da campanha, que guarda o que já mediu e continua no próximo horário.
+- **O seu normal.** Cada número do resultado mostra onde ele está entre os de sempre, na mesma conexão (e no mesmo cômodo, no Wi-Fi). "486 Mbps" passa a dizer se é um dia ruim ou o de costume.
+- **Enquanto você esteve fora.** Ao voltar depois de umas horas, o Início resume o que as campanhas e o vigia viram: quantas medições, a velocidade, se está dentro do normal, e as quedas. Um clique em Entendi e ele sai.
+- **Mandar um resultado a alguém.** Em Mais, numa medição: copiar como texto ou como imagem, ou salvar a imagem. Nem o nome da casa nem o cômodo vão junto.
+- **Cada cenário com o seu pulso:** o download e a latência de costume, e uma linha com as últimas medições.
+- **Ir e voltar sem o mouse.** Numa medição, as setas ← e → passam para a anterior e a próxima, respeitando o filtro do Histórico. Alt+← ou o botão lateral do mouse voltam para a tela de antes, e Ctrl+T testa de qualquer lugar.
 - No terminal, `ispbench run` diz desde quando há outra medição e como esperar a vez (`--wait`).
 
 ### Mudou
@@ -24,6 +29,8 @@ O app mostra quando uma campanha está medindo, e a sua medição espera a vez e
   - a primeira vez em cada tela não espera mais: o app prepara todas no tempo livre, sem atrapalhar quem está usando nem uma medição;
   - a busca do Histórico não trava mais a digitação (eram 220 ms por letra);
   - no Linux, a janela não para mais por um décimo de segundo enquanto o mapa ou uma análise faz contas.
+
+- Links, números e botões alinhados com o texto em todas as telas, e as listas vazias dizem por onde começar.
 
 ### Removido
 
@@ -36,6 +43,7 @@ O app mostra quando uma campanha está medindo, e a sua medição espera a vez e
 - **O app podia fechar sozinho** ao trocar de tema ou de idioma, ou ao sair, com alguma resposta ainda a caminho (a procura de versão nova, a leitura da rede).
 - **Apagar todos os dados não funcionava para quem tem uma planta desenhada.** O app dizia "Algo deu errado aqui" e não apagava nada.
 - **Atualizar o app no meio de uma medição de campanha** fazia o agendamento terminar com erro no fim. A medição ficava guardada, mas o aviso não saía.
+- Em Cenários, com a janela estreita, o segundo cartão passava da borda.
 - Na tela Medindo, por Wi-Fi, a lista de etapas passava da largura da janela e cortava o lado direito.
 - Apagar um cenário ou restaurar um backup agora também espera a medição de uma campanha.
 - O título de uma campanha com colchetes ou dois-pontos saía incompleto no terminal.

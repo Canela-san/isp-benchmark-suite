@@ -15,16 +15,17 @@ from ispbench.gui.context import AppContext
 from ispbench.gui.widgets import Card, button, column, label, link, row
 from ispbench.i18n import N_, tr
 
-VERSION = "0.9"
-"""Whose news these are. Corrections of it (0.9.1) have none of their own."""
+VERSION = "1.0"
+"""Whose news these are. Corrections of it (1.0.1) have none of their own."""
 NEWS = (
-    ("scale", N_("Operadoras"), N_("Notas de 0 a 10, comparação guiada e o texto para reclamar."),
-     "isps"),
-    ("radio-tower", N_("Simular o Wi-Fi"),
-     N_("O melhor lugar para o roteador, antes de arrastar móveis."), "map"),
-    ("gamepad-2", N_("Jogos e reuniões"), N_("Cada travada explicada enquanto você usa."),
-     "sitting"),
-    ("save", N_("Backup"), N_("Tudo num arquivo pequeno, com a planta."), "settings:backup"),
+    ("activity", N_("Acompanhar a campanha"),
+     N_("Quando ela mede sozinha, o app mostra, e você vê os números ao vivo."), "campaigns"),
+    ("gauge", N_("O seu normal"),
+     N_("Cada resultado diz se está dentro do que é comum na sua casa."), "history"),
+    ("copy", N_("Mandar um resultado"),
+     N_("Abra uma medição e copie como texto ou como imagem, em Mais."), "history"),
+    ("sparkles", N_("Aviso de versão nova"),
+     N_("Aparece no menu, com o jeito de atualizar que serve para você."), "settings:about"),
 )  # fmt: skip
 """A picture, a name, what it is for and where it is."""
 

@@ -27,7 +27,16 @@ from ispbench.domain import AccessTech, Medium, Scenario, WifiStandard, new_id
 from ispbench.domain.clock import utc_now
 from ispbench.gui.connected import Connected
 from ispbench.gui.theme import SCENARIO_COLORS, Tokens
-from ispbench.gui.widgets import Combo, HelpButton, SpeedBox, button, label, row, within_screen
+from ispbench.gui.widgets import (
+    Combo,
+    HelpButton,
+    SpeedBox,
+    button,
+    label,
+    line_while_more,
+    row,
+    within_screen,
+)
 from ispbench.i18n import N_, tr
 from ispbench.labels import ACCESS_LABELS, STANDARD_LABELS
 from ispbench.services import connection_sentence, listed, suggest_title
@@ -86,6 +95,7 @@ class ScenarioEditor(QDialog):
         body.setObjectName("page")
         scroll.setWidget(body)
         outer.addWidget(scroll, 1)
+        outer.addWidget(line_while_more(scroll))
         layout = QVBoxLayout(body)
         layout.setContentsMargins(24, 22, 24, 12)
         layout.setSpacing(14)

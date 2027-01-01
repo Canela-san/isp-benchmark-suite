@@ -68,7 +68,7 @@ def _text(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8", newline="")
 
 
-def _picture(image: object, path: Path) -> None:
+def save_picture(image: object, path: Path) -> None:
     if not image.save(str(path)):  # type: ignore[attr-defined]
         raise OSError(tr("Não deu para escrever em {path}").format(path=path))
 
@@ -98,7 +98,7 @@ def save_chart(ctx: AppContext, parent: QWidget, answer: Answer, chart: ChartAns
         if target.suffix.lower() == ".svg":
             target.write_bytes(paper.chart_svg(answer, chart, ctx.tokens))
         else:
-            _picture(paper.chart_picture(answer, chart, ctx.tokens), target)
+            save_picture(paper.chart_picture(answer, chart, ctx.tokens), target)
 
     write(ctx, parent, path, save)
 
@@ -137,7 +137,7 @@ def save_board_picture(ctx: AppContext, parent: QWidget, answer: Answer,
     path = ask_path(parent, tr("Guardar imagem"), _name(answer), ((tr("Imagem PNG"), ".png"),))
     if path is not None:
         picture = paper.board_picture(answer, tokens or ctx.tokens)
-        write(ctx, parent, path, lambda p: _picture(picture, p))
+        write(ctx, parent, path, lambda p: save_picture(picture, p))
 
 
 def copy_board(ctx: AppContext, answer: Answer) -> None:
@@ -149,7 +149,9 @@ def save_card(ctx: AppContext, parent: QWidget, answer: Answer) -> None:
     path = ask_path(parent, tr("Cartão para compartilhar"), _name(answer),
                     ((tr("Imagem PNG"), ".png"),))  # fmt: skip
     if path is not None:
-        write(ctx, parent, path, lambda p: _picture(paper.share_card(answer, LIGHT), p), show=True)
+        write(
+            ctx, parent, path, lambda p: save_picture(paper.share_card(answer, LIGHT), p), show=True
+        )
 
 
 def save_data(ctx: AppContext, parent: QWidget, answer: Answer) -> None:

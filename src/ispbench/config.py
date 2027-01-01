@@ -60,6 +60,8 @@ class Config:
     """The version the person does not want to hear about again."""
     news_seen: str = ""
     """The version whose news the person already saw."""
+    seen_at: str = ""
+    """When the person was last in front of the app, to tell what happened since."""
     cleanup_since: str = ""
     """Measurements up to here were looked at, and stay as they are."""
     provider: str = "cloudflare"
@@ -216,6 +218,7 @@ def _from_dict(data: dict[str, Any]) -> Config:
         updates_at=str(updates.get("looked_at", "")),
         updates_found=str(updates.get("found", "")),
         updates_off=str(updates.get("not_this", "")),
+        seen_at=str(app.get("seen_at", "")),
         cleanup_since=str(app.get("cleanup_since", "")),
         phone=bool(phone.get("on", False)),
         phone_topic=str(phone.get("topic", "")),
@@ -317,6 +320,7 @@ def save(config: Config, path: Path | None = None) -> Path:
             "home_days": config.home_days,
             "home_hidden": list(config.home_hidden) or None,
             "history_columns": list(config.history_columns) or None,
+            "seen_at": config.seen_at or None,
             "cleanup_since": config.cleanup_since or None,
             "panel": config.panel or None,
         },

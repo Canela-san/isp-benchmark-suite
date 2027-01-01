@@ -21,12 +21,14 @@ from ispbench.campaigns import service
 from ispbench.campaigns.schedule import MemoryScheduler, Scheduler, SchedulerError, system_scheduler
 from ispbench.detect import Provider
 from ispbench.domain import Computer, Scenario
+from ispbench.domain.clock import utc_now
 from ispbench.gui import threads
 from ispbench.gui.connected import Connected
 from ispbench.gui.going import Going
 from ispbench.gui.theme import Tokens
 from ispbench.gui.toast import Said
 from ispbench.i18n import tr
+from ispbench.meanwhile import Meanwhile, meanwhile
 from ispbench.measured import tidy, untidy
 from ispbench.netinfo import Adapter, NetContext
 from ispbench.services import empty_old_trash
@@ -97,6 +99,9 @@ class AppContext(QObject):
         with contextlib.suppress(sqlite3.OperationalError):
             empty_old_trash(self.db)  # a run being saved right now is no reason not to open
         self._rooms: dict[str, str | None] = {}
+        self.away_since = "" if example else settings.seen_at
+        """When the person was last here, while what happened since is still to be told."""
+        self._meanwhile: dict[str, Meanwhile | None] = {}
         self._tidying: threading.Thread | None = None
         self._closing = threading.Event()
         if not example:
@@ -107,6 +112,26 @@ class AppContext(QObject):
         self._watch.timeout.connect(self._look_outside)
         self._watch.start()
         self.data_changed.connect(self._noted)
+
+    # --- while nobody was looking ---------------------------------------------------------------
+
+    def meanwhile(self, scenario: Scenario) -> Meanwhile | None:
+        """What happened in this scenario since the person was last here. It is worked out once:
+        what is measured from now on is not about the time away."""
+        if not self.away_since:
+            return None
+        if scenario.id not in self._meanwhile:
+            self._meanwhile[scenario.id] = meanwhile(self.db, scenario, self.away_since)
+        return self._meanwhile[scenario.id]
+
+    def came_back(self, left_at: str) -> None:
+        self.away_since = left_at
+        self._meanwhile.clear()
+
+    def was_here(self, at: str = "") -> None:
+        """The person saw the app until ``at``, or until now."""
+        if not self.example:
+            self.save_config(self.config.with_(seen_at=at or utc_now()))
 
     # --- saying and taking back -----------------------------------------------------------------
 

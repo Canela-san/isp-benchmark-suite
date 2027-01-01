@@ -3,10 +3,11 @@ detail opened from the history. Verdict first, number next, detail last (6.1, ru
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from functools import partial
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QGuiApplication, QIcon, QKeyEvent
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -28,7 +29,7 @@ from PySide6.QtWidgets import (
 from ispbench import events, targets, textfmt
 from ispbench.analysis.diagnosis import Culprit, Diagnosis, diagnose
 from ispbench.analysis.dns_advice import dns_advice
-from ispbench.analysis.metrics import REFERENCES, RunMetrics, run_metrics
+from ispbench.analysis.metrics import LABELS, REFERENCES, RunMetrics, local_time, run_metrics
 from ispbench.analysis.stability import stability, word
 from ispbench.campaigns.courtesy import no_speed_text
 from ispbench.domain import (
@@ -59,7 +60,10 @@ from ispbench.gui.events import note as note_event
 from ispbench.gui.pages.lan import lan_sentence
 from ispbench.gui.palette import star_color
 from ispbench.gui.rooms import RoomCombo
+from ispbench.gui.run_card import run_picture, run_text
+from ispbench.gui.small_drawings import UsualStrip, usual_text
 from ispbench.gui.tags import TagsLine
+from ispbench.gui.takeaway import ask_path, save_picture, write
 from ispbench.gui.timeline import CutStrip
 from ispbench.gui.widgets import (
     CARD_MARGINS,
@@ -97,6 +101,7 @@ from ispbench.services import (
     sides,
     summary_parts,
 )
+from ispbench.usual import usual
 
 STATUS_PILLS = {
     RunStatus.PARTIAL: N_("Concluída em parte"),
@@ -143,8 +148,13 @@ class RunPage(Page):
         super().__init__()
         self.ctx = ctx
         self.run_id: str | None = None
+        self.among: Sequence[Run] = ()
+        """The list the person came from, which is the one to go through; without one, all of the
+        scenario."""
         self.scenario: Scenario | None = None
         self.mode = "result"
+        self.older: Run | None = None
+        self.newer: Run | None = None
         self.title_edit = QLineEdit()
         self.notes_edit = QPlainTextEdit()
 
@@ -169,8 +179,13 @@ class RunPage(Page):
 
         self.add(self._top(bundle, scenario, metrics))
         together = db.runs.together(bundle.run)
+        self.older = self.newer = None
+        steps = self._steps(bundle.run) if self.mode == "detail" else []
         if scenario is not None:
-            self.add(self._where(bundle.run, scenario, together))
+            line = self._where(bundle.run, scenario, together)
+            for step in steps:
+                line.addWidget(step)
+            self.add(self.fold(line))
         if bundle.run.ignored:
             self.add(self._ignored())
         if together:
@@ -320,6 +335,11 @@ class RunPage(Page):
             ),
         )
         menu = QMenu()
+        if run.profile is not Profile.LAN:
+            menu.addAction(tr("Copiar como texto"), partial(self._share, bundle, "text"))
+            menu.addAction(tr("Copiar como imagem"), partial(self._share, bundle, "picture"))
+            menu.addAction(tr("Salvar imagem…"), partial(self._share, bundle, "file"))
+            menu.addSeparator()
         menu.addAction(tr("Mover para outro cenário…"), self._move)
         menu.addAction(
             tr("Voltar a considerar") if run.ignored else tr("Desconsiderar"),
@@ -335,6 +355,22 @@ class RunPage(Page):
             pill = label(tr(STATUS_PILLS[run.status]), "pill-accent", wrap=False)
             layout.insertWidget(1, pill, 0, Qt.AlignmentFlag.AlignVCenter)
         return layout
+
+    def _share(self, bundle: RunBundle, how: str) -> None:
+        """To send to somebody: a friend, or the support of the ISP."""
+        item = Measured.of(bundle)
+        if how == "text":
+            QGuiApplication.clipboard().setText(run_text(item, self.scenario))
+            self.ctx.say(tr("Resultado copiado"))
+        elif how == "picture":
+            QGuiApplication.clipboard().setImage(run_picture(item, self.scenario))
+            self.ctx.say(tr("Imagem copiada"))
+        else:
+            kinds = ((tr("Imagem PNG"), ".png"),)
+            path = ask_path(self, tr("Salvar imagem"), tr("resultado"), kinds)
+            if path is not None:
+                picture = run_picture(item, self.scenario)
+                write(self.ctx, self, path, partial(save_picture, picture), show=True)
 
     def _where(self, run: Run, scenario: Scenario, together: list[str]) -> QHBoxLayout:
         """In which room it was: easy to forget to change before a test, so easy to change after.
@@ -352,6 +388,55 @@ class RunPage(Page):
 
         combo.chosen.connect(change)
         return row(label(tr("Onde"), "small", wrap=False), combo, None, spacing=8)
+
+    def _beside(self, run: Run) -> tuple[Run | None, Run | None]:
+        """The ones right before and right after this one in time."""
+        among = self.among if any(r.id == run.id for r in self.among) else ()
+        runs = sorted(
+            among or self.ctx.db.runs.select(scenario_id=run.scenario_id),
+            key=lambda r: (r.started_at, r.id),
+        )
+        place = next((n for n, r in enumerate(runs) if r.id == run.id), None)
+        if place is None:
+            return None, None
+        return (
+            runs[place - 1] if place else None,
+            runs[place + 1] if place + 1 < len(runs) else None,
+        )
+
+    def _steps(self, run: Run) -> list[QWidget]:
+        """To the run before and to the one after, as the arrow keys do."""
+        self.older, self.newer = self._beside(run)
+        if self.older is None and self.newer is None:
+            return []
+        steps: list[QWidget] = []
+        for other, name, icon_name, key in (
+            (self.older, tr("Anterior"), "chevron-left", "←"),
+            (self.newer, tr("Próxima"), "chevron-right", "→"),
+        ):
+            step = button(name, "ghost", icon_name=icon_name, tokens=self.ctx.tokens)
+            if other is None:
+                step.setEnabled(False)
+            else:
+                kind = connection_of(other)
+                said = [
+                    textfmt.when(local_time(other.started_at, other.local_tz)),
+                    kind.name if kind else "",
+                ]
+                step.setToolTip(" · ".join(x for x in (*said, key) if x))
+                step.clicked.connect(partial(self._look_at, other.id))
+            if other is self.newer:
+                step.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+            steps.append(step)
+        return steps
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt
+        other = {Qt.Key.Key_Left: self.older, Qt.Key.Key_Right: self.newer}.get(Qt.Key(event.key()))
+        if other is not None and self.mode == "detail" and not event.modifiers():
+            self._look_at(other.id)
+            self.setFocus()
+            return
+        super().keyPressEvent(event)
 
     def _ignored(self) -> QFrame:
         """Said at the top: otherwise the averages elsewhere seem to have lost a run."""
@@ -509,6 +594,14 @@ class RunPage(Page):
                 help_key="bufferbloat",
             ),
         ]
+        metrics = ("download_mbps", "upload_mbps", "latency_ms", "stability", None,
+                   "bufferbloat_ms")  # fmt: skip
+        normal = usual(self.ctx.db, bundle.run)
+        for tile, metric in zip(tiles, metrics, strict=True):
+            value = m.get(metric) if metric else None
+            if metric and value is not None and (found := normal.get(metric)) is not None:
+                unit = LABELS[metric][1]
+                tile.set_usual(UsualStrip(t, found, value, unit), usual_text(found, unit))
         holder.setLayout(self.flow(tiles, most=3))
         return holder
 

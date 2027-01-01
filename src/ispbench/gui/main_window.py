@@ -5,16 +5,18 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable
+from datetime import UTC, datetime
 from functools import cached_property, partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QPoint, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QCloseEvent,
     QDragEnterEvent,
     QDropEvent,
     QKeySequence,
+    QMouseEvent,
     QResizeEvent,
     QShortcut,
     QShowEvent,
@@ -39,6 +41,7 @@ from ispbench import __version__, textfmt, updates
 from ispbench.analysis.compare import lowered
 from ispbench.config import Config
 from ispbench.domain import Profile
+from ispbench.domain.clock import parse_utc, utc_now
 from ispbench.domain.models import Arranged
 from ispbench.environment import connection_of
 from ispbench.gui import dialogs, icons, motion, news, threads
@@ -50,6 +53,7 @@ from ispbench.gui.pages.measuring import MeasuringPage
 from ispbench.gui.toast import Toast
 from ispbench.gui.widgets import NameCombo, announce, button, label, row
 from ispbench.i18n import N_, tr
+from ispbench.meanwhile import LEAST_AWAY
 from ispbench.measured import measured
 
 if TYPE_CHECKING:  # each of them is only read from the disk when it is first shown
@@ -90,6 +94,7 @@ TIGHT_WIDTH = 908
 """With them, what the tools of the plan need."""
 THINK_MS = 1500
 """How long after the last change the window looks for the next step of the comparison."""
+MOST_TRAIL = 30
 FINDER_RUNS = 400
 """How many of the last runs can be found by name."""
 
@@ -189,6 +194,9 @@ class MainWindow(QMainWindow):
                           (QKeySequence("F1"), self.open_help),
                           (QKeySequence("F11"), self.toggle_full),
                           (QKeySequence("Ctrl+B"), self.toggle_menu),
+                          (QKeySequence("Ctrl+T"), self.test_now),
+                          (QKeySequence("Alt+Left"), self.go_back),
+                          (QKeySequence(Qt.Key.Key_Back), self.go_back),
                           (QKeySequence(QKeySequence.StandardKey.Undo), self.undo)):  # fmt: skip
             QShortcut(keys, self).activated.connect(act)
         side.addLayout(row(logo, brand, None, find, spacing=10))
@@ -244,6 +252,10 @@ class MainWindow(QMainWindow):
         # And each one is filled when first shown, or when the data changed since then.
         self._dirty = {key for key in SCREENS if key not in ("home", "measuring", "run")}
         self._run_origin = "home"
+        self._trail: list[tuple[str, ...]] = []
+        """The places the person was in, to go back to."""
+        self._left_at = ""
+        """Since when another program is in front."""
 
         self.nav = QButtonGroup(self)
         self.nav.setExclusive(True)
@@ -689,6 +701,8 @@ class MainWindow(QMainWindow):
         self._minutes += 1
         if self._minutes % 60 == 0:
             self.look_for_updates()
+        if self._minutes % 10 == 0 and self.isActiveWindow():
+            self.ctx.was_here()  # in case the app does not get to say goodbye
         self._say_version()
 
     def _say_version(self) -> None:
@@ -842,7 +856,10 @@ class MainWindow(QMainWindow):
     # --- navigation -----------------------------------------------------------------------------
 
     def show_screen(self, key: str) -> None:
+        here = self.place()
         widget = self._screen(key)
+        if here[0] != key and self.wizard is None:
+            self._trail = [*(p for p in self._trail[-MOST_TRAIL:]), here]
         if key in self._dirty:
             self._dirty.discard(key)
             refresh = getattr(widget, "refresh", None)
@@ -904,6 +921,42 @@ class MainWindow(QMainWindow):
         self.measuring.wait_turn(self._turn is not None)
         self.go_to(old.place())
 
+    def go_back(self) -> None:
+        """To the screen of before, like in a browser."""
+        if self.wizard is not None:
+            return
+        here = self._current()
+        while self._trail:
+            place = self._trail.pop()
+            if place[0] not in (here, "wizard"):
+                trail = self._trail
+                self.go_to(place)
+                self._trail = trail  # going back is not one more place
+                return
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt
+        """What no part of the screen wanted: the button of the side of the mouse."""
+        if event.button() is Qt.MouseButton.BackButton:
+            self.go_back()
+            return
+        super().mouseReleaseEvent(event)
+
+    def test_now(self) -> None:
+        if self.wizard is None:
+            self.start_measurement()
+
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802 - Qt
+        super().changeEvent(event)
+        if event.type() is not QEvent.Type.ActivationChange or self._closed:
+            return
+        if not self.isActiveWindow():
+            self._left_at = utc_now()
+            return
+        left, self._left_at = self._left_at, ""
+        if left and datetime.now(UTC) - parse_utc(left) >= LEAST_AWAY:
+            self.ctx.came_back(left)
+            self._data_changed()
+
     def go_to(self, place: tuple[str, ...]) -> None:
         if place[0] == "wizard":
             self.show_wizard(int(place[1]))
@@ -917,6 +970,7 @@ class MainWindow(QMainWindow):
         self._run_origin = (
             origin if origin in ("home", "map", "history", "campaigns", "compare") else "home"
         )
+        self.run_page.among = self.history.shown() if origin == "history" else ()
         if self.ready is not None and self.ready[0] == run_id:
             self.ready = None
         if self.run_page.show_run(run_id, mode):
@@ -1192,6 +1246,7 @@ class MainWindow(QMainWindow):
         if self.stays() and not self._leaving and not ending:
             event.ignore()
             self._remember_size()
+            self.ctx.was_here(self._left_at)
             self.hide()
             return
         if self.measuring.running:
@@ -1218,6 +1273,7 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         self._remember_size()
+        self.ctx.was_here(self._left_at)
         self.shut_down()
         self.ctx.close()
         event.accept()

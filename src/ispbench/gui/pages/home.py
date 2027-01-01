@@ -38,7 +38,9 @@ from ispbench.gui.dns_help import notice_card
 from ispbench.gui.going_card import GoingCard
 from ispbench.gui.home_chart import HomeChart
 from ispbench.gui.isps.lately import today_text
+from ispbench.gui.meanwhile_card import meanwhile_card
 from ispbench.gui.rooms import RoomCombo
+from ispbench.gui.small_drawings import usual_text
 from ispbench.gui.widgets import (
     Card,
     ChoiceTile,
@@ -77,6 +79,7 @@ from ispbench.services import (
     run_verdicts,
     week_cells,
 )
+from ispbench.usual import usual
 from ispbench.watch import service as watching
 from ispbench.watch.state import Status
 
@@ -91,6 +94,7 @@ PARTS = (
     ("rooms", N_("Por cômodo")),
     ("verdicts", N_("Para o que serve")),
     ("next", N_("Próximo passo e novidades")),
+    ("away", N_("Enquanto você esteve fora")),
     ("falls", N_("Quedas dos últimos dias")),
     ("campaign", N_("Campanhas")),
     ("days", N_("O gráfico dos dias")),
@@ -210,6 +214,9 @@ class HomePage(Page):
         what = [shown.name if shown and named else None, last_any.run.room if last_any else None]
         self.add(self._hero(scenario, last_any, " · ".join(w for w in what if w) or None))
         self.add(GoingCard(ctx, self.watch.emit))
+        since = ctx.meanwhile(scenario) if self._shows("away") else None
+        if since is not None:
+            self.add(meanwhile_card(since, self.go.emit, self._seen_it))
         told = news.card(ctx, self.go.emit, self._refresh_here, measured_once=last_any is not None)
         if told is not None:
             self.add(told)
@@ -256,6 +263,11 @@ class HomePage(Page):
         self.body.addStretch(1)
 
     # --- parts ----------------------------------------------------------------------------------
+
+    def _seen_it(self) -> None:
+        self.ctx.came_back("")
+        self.ctx.was_here()
+        self._refresh_here()
 
     def _shows(self, part: str) -> bool:
         return part not in self.ctx.config.home_hidden
@@ -528,7 +540,9 @@ class HomePage(Page):
             each.setToolTip(tr("Acompanha a conexão enquanto durar e explica cada travada."))
             each.clicked.connect(partial(self.follow.emit, kind))
             made.append(each)
-        return row(*made, None, spacing=6)
+        line = row(*made, None, spacing=6)
+        line.setContentsMargins(-10, 0, 0, 0)  # the pictures under the button, not their edge
+        return line
 
     def _hero(self, scenario: Scenario, last: Measured | None, connection: str | None) -> HeroFrame:
         t = self.ctx.tokens
@@ -617,6 +631,10 @@ class HomePage(Page):
             value.setAccessibleName(spoken)
             right.addWidget(value)
             right.addWidget(label(caption, "muted"))
+            if m.download_mbps is not None:
+                normal = usual(self.ctx.db, last.run).get("download_mbps")
+                if normal is not None:
+                    right.addWidget(label(usual_text(normal, "Mbps"), "small"))
             right.addSpacing(10)
             facts = QGridLayout()
             facts.setHorizontalSpacing(22)
@@ -627,7 +645,7 @@ class HomePage(Page):
             right.addLayout(facts)
             right.addSpacing(8)
             details = link(tr("Ver o resultado completo"), lambda: self.open_run.emit(m.run_id))
-            details.setStyleSheet(f"color: {t.accent}; padding: 0; margin-left: -4px;")
+            details.setStyleSheet(f"color: {t.accent}; padding: 0;")
             menu = QMenu()
             menu.addAction(tr("Apagar esta medição"), partial(self._discard, m.run_id))
             others = dots(menu, tr("Mais ações para a última medição"), t, on_dark=True)

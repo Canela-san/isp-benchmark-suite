@@ -49,6 +49,7 @@ from ispbench.gui.widgets import (
     clear_layout,
     dots,
     label,
+    nothing_yet,
     row,
     within_screen,
 )
@@ -157,7 +158,7 @@ class SideDialog(Sheet):
             choice.clicked.connect(partial(self.turn, field, key))
             flow.addWidget(choice)
         if not self.table.names(field):
-            flow.addWidget(label(tr("Nenhuma medição diz isto"), "small"))
+            flow.addWidget(label(tr("Nenhuma medição diz isto"), "small", wrap=False))
 
     def turn(self, field: str, key: str, on: bool | None = None) -> None:
         """One of the values, in or out. None in is the same as all of them."""
@@ -228,15 +229,12 @@ class PanelsDialog(QDialog):
         clear_layout(self.lines)
         items = self.ctx.db.boards.list()
         if not items:
-            self.lines.addWidget(
-                label(
-                    tr(
-                        "Nenhum ainda. Monte um painel do seu jeito e escolha Salvar, Guardar como "
-                        "painel meu."
-                    ),
-                    "muted",
-                )
+            text = tr(
+                "Nenhum ainda. Monte um painel do seu jeito e escolha Salvar, Guardar como "
+                "painel meu."
             )
+            self.lines.addWidget(nothing_yet("bookmark", text, self.ctx.tokens), 1)
+            return
         for place, item in enumerate(items):
             self.lines.addWidget(self._line(place, item, len(items)))
         self.lines.addStretch(1)

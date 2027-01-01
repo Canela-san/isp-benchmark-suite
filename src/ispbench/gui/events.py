@@ -31,6 +31,7 @@ from ispbench.gui.widgets import (
     grid,
     hline,
     label,
+    nothing_yet,
     row,
     within_screen,
 )
@@ -225,15 +226,12 @@ class EventsDialog(QDialog):
                 line.addWidget(small)
             self.lines.addLayout(line)
         if not found:
-            self.lines.addWidget(
-                label(
-                    tr(
-                        "Nenhum ainda. Trocou o roteador, mudou de plano ou o técnico veio? Anote: "
-                        "daqui a um mês é isso que explica o gráfico."
-                    ),
-                    "muted",
-                )
+            text = tr(
+                "Nenhum ainda. Trocou o roteador, mudou de plano ou o técnico veio? Anote: "
+                "daqui a um mês é isso que explica o gráfico."
             )
+            self.lines.addWidget(nothing_yet("flag", text, t), 1)
+            return
         self.lines.addStretch(1)
 
     def _add(self) -> None:

@@ -899,6 +899,10 @@ class HistoryPage(Page):
         """Ids of the picked runs, in the order they are shown."""
         return [run.id for run in self._runs()]
 
+    def shown(self) -> list[Run]:
+        """What is on the list now, with its filters."""
+        return [item.run for item in self.model.rows]
+
     def _runs(self) -> list[Run]:
         chosen = self.table.selectionModel().selectedRows(PICK)
         return [self.model.rows[row].run for row in sorted(index.row() for index in chosen)]

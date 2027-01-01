@@ -281,18 +281,18 @@ def test_the_news_of_a_version(
 ) -> None:  # fmt: skip
     del two_scenarios
     monkeypatch.setattr(updates, "brought_by_the_system", lambda: True)
-    assert not news.has_news(ctx, "0.8.0") and not news.has_news(ctx, "0.10.0")
-    assert news.has_news(ctx, "0.9.1")
+    assert not news.has_news(ctx, "0.9.1") and not news.has_news(ctx, "1.1.0")
+    assert news.has_news(ctx, "1.0.1")
     monkeypatch.setattr(news, "has_news", lambda c, _="": not c.config.news_seen)
     window.home.refresh()
-    assert "Novidades da versão 0.9" in said(window.home)
+    assert "Novidades da versão 1.0" in said(window.home)
     for _, _, _, where in news.NEWS:
         window._go(where)
         assert window.pages.currentWidget() is window.screens[where.partition(":")[0]]
     window.show_screen("home")
     written(window.home, "Entendi")[0].click()
-    assert ctx.config.news_seen == "0.9" and "Novidades" not in said(window.home)
-    assert not news.has_news(ctx, "0.9.0")
+    assert ctx.config.news_seen == "1.0" and "Novidades" not in said(window.home)
+    assert not news.has_news(ctx, "1.0.0")
 
 
 def test_a_newer_version_is_told_to_who_said_yes(
