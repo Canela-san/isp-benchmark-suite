@@ -11,7 +11,6 @@ from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
-    QDialogButtonBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -24,7 +23,7 @@ from PySide6.QtWidgets import (
 
 from ispbench.domain.clock import format_utc
 from ispbench.gui import icons, theme
-from ispbench.gui.widgets import DateBox, button, label, row
+from ispbench.gui.widgets import DateBox, Sheet, button, label, row, within_screen
 from ispbench.i18n import tr
 
 
@@ -57,7 +56,7 @@ class TableDialog(QDialog):
         columns.setStretchLastSection(True)
         # As tall as the rows ask for, up to a comfortable height; as wide as the headers.
         wide = sum(columns.sectionSizeHint(c) for c in range(len(head)))
-        self.resize(max(480, min(900, wide + 80)), min(560, 190 + 34 * max(1, len(rows))))
+        within_screen(self, max(480, min(900, wide + 80)), min(560, 190 + 34 * max(1, len(rows))))
         table.setAccessibleName(title)
         layout.addWidget(table, 1)
         layout.addLayout(row(None, button(tr("Fechar"), on_click=self.reject)))
@@ -87,12 +86,8 @@ def edit_lines(
 ) -> list[str] | None:
     """A short list to write by hand, one in each line. ``problem`` says what is wrong with it, or
     nothing; ``usual`` is what a button brings back."""
-    dialog = QDialog(parent)
-    dialog.setWindowTitle(title)
-    layout = QVBoxLayout(dialog)
-    layout.setContentsMargins(24, 22, 24, 18)
-    layout.setSpacing(12)
-    layout.addWidget(label(title, "h3"))
+    dialog = Sheet(parent, title, level="h3", spacing=12)
+    layout = dialog.body
     layout.addWidget(label(text, "muted"))
     editor = QPlainTextEdit("\n".join(lines))
     editor.setAccessibleName(title)
@@ -121,7 +116,7 @@ def edit_lines(
         "ghost",
         on_click=lambda: editor.setPlainText("\n".join(usual)),
     )
-    layout.addLayout(row(back, None, button(tr("Cancelar"), on_click=dialog.reject), save))
+    dialog.buttons(back, None, button(tr("Cancelar"), on_click=dialog.reject), save)
     accepted = dialog.exec() == QDialog.DialogCode.Accepted
     found = written()
     dialog.deleteLater()
@@ -141,12 +136,8 @@ def ask(
     if the person closed it. ``choices`` are ``(text, kind)``; the last one has the focus, so
     Enter never does something destructive."""
     tokens = theme.current()
-    dialog = QDialog(parent)
-    dialog.setWindowTitle(title)
+    dialog = Sheet(parent, title, width=460, heading="")
     dialog.setAccessibleDescription(text)
-    layout = QVBoxLayout(dialog)
-    layout.setContentsMargins(24, 22, 24, 18)
-    layout.setSpacing(18)
     picture = QLabel()
     picture.setPixmap(icons.pixmap(icon_name, getattr(tokens, tone), 26))
     texts = QVBoxLayout()
@@ -159,25 +150,21 @@ def ask(
     top.setSpacing(16)
     top.addWidget(picture, 0, Qt.AlignmentFlag.AlignTop)
     top.addLayout(texts, 1)
-    layout.addLayout(top)
+    dialog.body.addLayout(top)
     clicked: list[int] = []
 
     def choose(index: int) -> None:
         clicked.append(index)
         dialog.accept()
 
-    line = QHBoxLayout()
-    line.setSpacing(10)
-    line.addStretch(1)
+    dialog.buttons(None)
     for index, (name, kind) in enumerate(choices):
         choice = button(name, kind, on_click=partial(choose, index), tokens=tokens)
         choice.setAutoDefault(True)
-        line.addWidget(choice)
-    layout.addLayout(line)
+        dialog.buttons(choice)
     # Only now the buttons belong to the dialog: focus given before would not stick.
     choice.setDefault(True)
     choice.setFocus()
-    dialog.setMinimumWidth(460)
     dialog.exec()
     dialog.deleteLater()
     return clicked[0] if clicked else None
@@ -187,13 +174,9 @@ def ask_text(
     parent: QWidget, title: str, text: str, value: str, action: str, *, most: int = 60
 ) -> str | None:
     """One thing to write. ``None`` when the person gives up."""
-    dialog = QDialog(parent)
-    dialog.setWindowTitle(title)
+    dialog = Sheet(parent, title, width=440, level="h3", spacing=12)
     dialog.setAccessibleDescription(text)
-    layout = QVBoxLayout(dialog)
-    layout.setContentsMargins(24, 22, 24, 18)
-    layout.setSpacing(12)
-    layout.addWidget(label(title, "h3"))
+    layout = dialog.body
     if text:
         layout.addWidget(label(text, "muted"))
     field = QLineEdit(value)
@@ -203,8 +186,7 @@ def ask_text(
     layout.addWidget(field)
     ok = button(action, "primary", on_click=dialog.accept)
     ok.setDefault(True)
-    layout.addLayout(row(None, button(tr("Cancelar"), on_click=dialog.reject), ok))
-    dialog.setMinimumWidth(420)
+    dialog.buttons(None, button(tr("Cancelar"), on_click=dialog.reject), ok)
     accepted = dialog.exec() == QDialog.DialogCode.Accepted
     written = field.text().strip()
     dialog.deleteLater()
@@ -213,13 +195,9 @@ def ask_text(
 
 def ask_when(parent: QWidget, title: str, text: str, action: str) -> str | None:
     """A moment, in UTC. ``None`` when the person gives up."""
-    dialog = QDialog(parent)
-    dialog.setWindowTitle(title)
+    dialog = Sheet(parent, title, width=440, level="h3", spacing=12)
     dialog.setAccessibleDescription(text)
-    layout = QVBoxLayout(dialog)
-    layout.setContentsMargins(24, 22, 24, 18)
-    layout.setSpacing(12)
-    layout.addWidget(label(title, "h3"))
+    layout = dialog.body
     layout.addWidget(label(text, "muted"))
     when = DateBox(theme.current())
     when.setAccessibleName(title)
@@ -228,8 +206,7 @@ def ask_when(parent: QWidget, title: str, text: str, action: str) -> str | None:
     layout.addWidget(when)
     ok = button(action, "primary", on_click=dialog.accept)
     ok.setDefault(True)
-    layout.addLayout(row(None, button(tr("Cancelar"), on_click=dialog.reject), ok))
-    dialog.setMinimumWidth(440)
+    dialog.buttons(None, button(tr("Cancelar"), on_click=dialog.reject), ok)
     accepted = dialog.exec() == QDialog.DialogCode.Accepted
     moment = datetime.fromtimestamp(when.dateTime().toSecsSinceEpoch(), UTC)
     dialog.deleteLater()
@@ -252,12 +229,8 @@ def confirm_typed(
 ) -> bool:
     """For what cannot be undone: the person types a word to confirm. ``choice`` is something else
     to decide before that."""
-    dialog = QDialog(parent)
-    dialog.setWindowTitle(title)
-    layout = QVBoxLayout(dialog)
-    layout.setContentsMargins(20, 20, 20, 16)
-    layout.setSpacing(10)
-    layout.addWidget(label(title, "h3"))
+    dialog = Sheet(parent, title, width=480, level="h3", spacing=10)
+    layout = dialog.body
     layout.addWidget(label(text))
     if choice is not None:
         layout.addWidget(choice)
@@ -265,19 +238,13 @@ def confirm_typed(
     field = QLineEdit()
     field.setAccessibleName(tr("Palavra de confirmação"))
     layout.addWidget(field)
-    buttons = QDialogButtonBox()
-    ok = buttons.addButton(action, QDialogButtonBox.ButtonRole.AcceptRole)
-    ok.setProperty("kind", "danger")
+    ok = button(action, "danger", on_click=dialog.accept)
     ok.setEnabled(False)
-    buttons.addButton(tr("Cancelar"), QDialogButtonBox.ButtonRole.RejectRole)
     field.textChanged.connect(lambda text: ok.setEnabled(text.strip().lower() == word.lower()))
-    buttons.accepted.connect(dialog.accept)
-    buttons.rejected.connect(dialog.reject)
-    layout.addWidget(buttons)
-    dialog.ensurePolished()
-    dialog.setMinimumWidth(460)
-    dialog.setMinimumHeight(layout.totalHeightForWidth(460))  # what is lost is never cut off
-    return dialog.exec() == QDialog.DialogCode.Accepted
+    dialog.buttons(None, button(tr("Cancelar"), on_click=dialog.reject), ok)
+    accepted = dialog.exec() == QDialog.DialogCode.Accepted
+    dialog.deleteLater()
+    return accepted
 
 
 def inform(parent: QWidget, title: str, text: str, *, error: bool = False) -> None:

@@ -15,6 +15,7 @@ O app mostra quando uma campanha está medindo, e a sua medição espera a vez e
 
 ### Corrigido
 
+- **Letras cortadas ao meio ao criar uma campanha,** numa tela mais baixa do que a janela. Agora nenhuma janela do app espreme os campos: o que não cabe rola, e os botões ficam sempre à vista. Um teste abre todas elas numa tela pequena, nos dois idiomas, e confere cada palavra.
 - **Apagar todos os dados não funcionava para quem tem uma planta desenhada.** O app dizia "Algo deu errado aqui" e não apagava nada.
 - **Atualizar o app no meio de uma medição de campanha** fazia o agendamento terminar com erro no fim. A medição ficava guardada, mas o aviso não saía.
 - Na tela Medindo, por Wi-Fi, a lista de etapas passava da largura da janela e cortava o lado direito.

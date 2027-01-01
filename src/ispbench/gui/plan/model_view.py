@@ -31,7 +31,7 @@ from ispbench.gui.plan.drawing import HeatPicture
 from ispbench.gui.plan.view import View
 from ispbench.gui.plan.volumes import Block, Piece
 from ispbench.gui.theme import Tokens
-from ispbench.gui.widgets import button, label
+from ispbench.gui.widgets import button, label, within_screen
 from ispbench.i18n import tr
 
 SLAB_MM = 220
@@ -316,7 +316,7 @@ class ModelDialog(QDialog):
         super().__init__(parent)
         self.plan, self.heat, self.start = plan, heat, floor_id
         self.setWindowTitle(tr("A casa em 3D"))
-        self.resize(1080, 760)
+        within_screen(self, 1080, 760)
         self.view = ModelView(tokens)
         body = QVBoxLayout(self)
         body.setContentsMargins(0, 0, 0, 0)

@@ -32,6 +32,7 @@ from ispbench.gui.theme import level_color, scenario_color
 from ispbench.gui.widgets import (
     Card,
     Combo,
+    Sheet,
     SpeedBox,
     button,
     column,
@@ -85,17 +86,13 @@ def best_at(found: Found, side: Side) -> list[str]:
     return names
 
 
-class PriceDialog(QDialog):
+class PriceDialog(Sheet):
     """What the plan costs. It stays in this computer."""
 
     def __init__(self, ctx: AppContext, parent: QWidget, scenario: Scenario) -> None:
-        super().__init__(parent)
+        super().__init__(parent, tr("Preço do plano"), width=500)
         self.ctx, self.scenario = ctx, scenario
-        self.setWindowTitle(tr("Preço do plano"))
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 22, 24, 18)
-        layout.setSpacing(14)
-        layout.addWidget(label(tr("Preço do plano"), "h2"))
+        layout = self.body
         layout.addWidget(label(tr(
             "Serve para comparar o que cada operadora custa. Fica só neste computador: não vai "
             "em relatórios nem em arquivos exportados."
@@ -122,11 +119,9 @@ class PriceDialog(QDialog):
         form.addRow(tr("Fidelidade"), self.contract)
         form.addRow(tr("Moeda"), self.symbol)
         layout.addLayout(form)
-        layout.addStretch(1)
         self.save = button(tr("Salvar"), "primary", on_click=self._save)
         self.save.setDefault(True)
-        layout.addLayout(row(None, button(tr("Cancelar"), on_click=self.reject), self.save))
-        self.resize(500, max(layout.totalHeightForWidth(500), layout.sizeHint().height()))
+        self.buttons(None, button(tr("Cancelar"), on_click=self.reject), self.save)
         self.month.setFocus()
 
     def _money(self, name: str, value: float | None) -> SpeedBox:

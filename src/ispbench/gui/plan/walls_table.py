@@ -14,7 +14,7 @@ from ispbench.domain.floorplan import Wall
 from ispbench.gui.plan import names
 from ispbench.gui.plan.draft import Draft
 from ispbench.gui.plan.panel import LengthField
-from ispbench.gui.widgets import Combo, button, label, row
+from ispbench.gui.widgets import Combo, button, label, row, within_screen
 from ispbench.i18n import tr
 
 
@@ -40,7 +40,7 @@ class WallsDialog(QDialog):
         self.table.verticalHeader().hide()
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.table.verticalHeader().setDefaultSectionSize(48)
+        self.table.verticalHeader().setDefaultSectionSize(54)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.currentCellChanged.connect(self._point_at)
         layout.addWidget(self.table, 1)
@@ -49,7 +49,7 @@ class WallsDialog(QDialog):
         close.setAutoDefault(False)
         undo.setAutoDefault(False)
         layout.addLayout(row(undo, None, close))
-        self.resize(860, 560)
+        within_screen(self, 860, 560)
         draft.changed.connect(self.fill)
         self.finished.connect(lambda _: draft.changed.disconnect(self.fill))
         self.fill()

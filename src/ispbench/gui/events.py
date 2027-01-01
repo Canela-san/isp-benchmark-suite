@@ -24,6 +24,7 @@ from ispbench.gui.context import AppContext
 from ispbench.gui.widgets import (
     DateBox,
     NameCombo,
+    Sheet,
     button,
     clear_layout,
     column,
@@ -31,6 +32,7 @@ from ispbench.gui.widgets import (
     hline,
     label,
     row,
+    within_screen,
 )
 from ispbench.i18n import tr
 
@@ -38,7 +40,7 @@ EVERYWHERE = ""
 WIDTH = 580
 
 
-class EventDialog(QDialog):
+class EventDialog(Sheet):
     """What happened, when, and to which scenario."""
 
     def __init__(
@@ -51,16 +53,12 @@ class EventDialog(QDialog):
         title: str = "",
         at: str | None = None,
     ) -> None:
-        super().__init__(parent)
+        name = tr("Mudar o evento") if event else tr("Anotar um evento")
+        super().__init__(parent, name, width=WIDTH)
         self.ctx = ctx
         self.event_noted: Milestone | None = None
         self.old = event
-        name = tr("Mudar o evento") if event else tr("Anotar um evento")
-        self.setWindowTitle(name)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 22, 24, 18)
-        layout.setSpacing(14)
-        layout.addWidget(label(name, "h2"))
+        layout = self.body
         layout.addWidget(
             label(
                 tr(
@@ -115,11 +113,9 @@ class EventDialog(QDialog):
         self.problem = label("", "error")
         self.problem.hide()
         layout.addWidget(self.problem)
-        layout.addStretch(1)
         self.save = button(tr("Salvar"), "primary", on_click=self._save)
         self.save.setDefault(True)
-        layout.addLayout(row(None, button(tr("Cancelar"), on_click=self.reject), self.save))
-        self.resize(WIDTH, max(layout.totalHeightForWidth(WIDTH), layout.sizeHint().height()))
+        self.buttons(None, button(tr("Cancelar"), on_click=self.reject), self.save)
         self._look()
 
     def _look(self) -> None:
@@ -191,7 +187,7 @@ class EventsDialog(QDialog):
         add = button(tr("Anotar um evento"), "primary", icon_name="plus", tokens=ctx.tokens,
                      on_click=self._add)  # fmt: skip
         layout.addLayout(row(add, None, button(tr("Fechar"), on_click=self.accept)))
-        self.resize(640, 440)
+        within_screen(self, 640, 440)
         self.fill()
 
     def fill(self) -> None:

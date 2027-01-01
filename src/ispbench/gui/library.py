@@ -7,14 +7,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from functools import partial
 
-from PySide6.QtWidgets import QDialog, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QWidget
 
 from ispbench.domain import Medium, Scenario
 from ispbench.domain.clock import utc_now
 from ispbench.domain.floorplan import Point
 from ispbench.gui.context import AppContext
 from ispbench.gui.pages.scenario_editor import ScenarioEditor, duplicate
-from ispbench.gui.widgets import NameCombo, button, label, row
+from ispbench.gui.widgets import NameCombo, Sheet, button, label
 from ispbench.i18n import tr, trn
 from ispbench.services import TRASH_DAYS, move_runs, recheck_marks
 from ispbench.services import set_room as set_room_of
@@ -136,20 +136,16 @@ def new_scenario_from(ctx: AppContext, parent: QWidget, scenario: Scenario) -> S
     return editor.result_scenario
 
 
-class MoveDialog(QDialog):
+class MoveDialog(Sheet):
     """To which scenario: one there already is, or a new one made from the current."""
 
     def __init__(self, ctx: AppContext, parent: QWidget, count: int, current: Scenario) -> None:
-        super().__init__(parent)
+        title = trn("Mover {n} medição", "Mover {n} medições", count).format(n=count)
+        super().__init__(parent, title, width=540, level="h3")
         self.ctx = ctx
         self.current = current
         self.chosen: Scenario | None = None
-        title = trn("Mover {n} medição", "Mover {n} medições", count).format(n=count)
-        self.setWindowTitle(title)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 22, 24, 18)
-        layout.setSpacing(14)
-        layout.addWidget(label(title, "h3"))
+        layout = self.body
         layout.addWidget(
             label(
                 tr("Os números não mudam: só passam a contar no cenário que você escolher."),
@@ -170,10 +166,7 @@ class MoveDialog(QDialog):
         )
         self.accept_button = button(tr("Mover"), "primary", on_click=self._accept)
         self.accept_button.setDefault(True)
-        layout.addLayout(
-            row(create, None, button(tr("Cancelar"), on_click=self.reject), self.accept_button)
-        )
-        self.setMinimumWidth(520)
+        self.buttons(create, None, button(tr("Cancelar"), on_click=self.reject), self.accept_button)
 
     def _accept(self) -> None:
         self.chosen = self.ctx.db.scenarios.get(str(self.combo.currentData()))

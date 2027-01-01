@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import importlib
 import sqlite3
+import sys
 from dataclasses import replace
 from datetime import datetime
 from enum import StrEnum
@@ -593,7 +594,10 @@ def run_scheduled(
 def _ready_for_the_end() -> None:
     """Read from the disk now what is only used after measuring. An update of the app in these
     minutes replaces its files, and a part read then would come out broken."""
-    importlib.import_module("_strptime")  # the date of the weekly copies
+    for name in ("_strptime", "glob"):  # the weekly copies
+        importlib.import_module(name)
+    if sys.platform == "win32":
+        importlib.import_module("rich._windows_renderer")  # the old terminal
 
     from ispbench import phone  # noqa: F401 - the notice on the phone
 

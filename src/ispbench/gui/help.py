@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 from ispbench.explore.filters import plain
 from ispbench.gui import desktop, icons
 from ispbench.gui.theme import Tokens
-from ispbench.gui.widgets import HELP, button, clear_layout, label, link, row
+from ispbench.gui.widgets import HELP, button, clear_layout, label, link, row, within_screen
 from ispbench.i18n import N_, language, tr
 
 METHOD = "https://canela-san.github.io/isp-benchmark-suite/metodologia/"
@@ -218,7 +218,7 @@ class HelpDialog(QDialog):
         self.setWindowTitle(tr("Ajuda"))
         self.setModal(False)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.resize(560, 660)
+        within_screen(self, 560, 660)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(24, 20, 24, 18)
         outer.setSpacing(12)

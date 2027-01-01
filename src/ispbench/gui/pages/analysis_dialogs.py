@@ -44,12 +44,14 @@ from ispbench.gui.context import AppContext
 from ispbench.gui.widgets import (
     Card,
     Flow,
+    Sheet,
     button,
     clear_layout,
     dots,
     label,
     row,
-)  # fmt: skip
+    within_screen,
+)
 from ispbench.i18n import N_, tr
 
 
@@ -70,18 +72,18 @@ OWN_ROWS = (
 """What makes most of the lines, each in a line of its own: whose internet, by what, and where."""
 
 
-class SideDialog(QDialog):
+class SideDialog(Sheet):
     """``Operadora A · Cabo``, or ``Operadora B · Wi-Fi 6 · Quarto``: a line made of whose internet
     it is, by what and where, and of any other filter."""
 
     def __init__(self, ctx: AppContext, parent: QWidget, table: Table, side: Side | None) -> None:
-        super().__init__(parent)
+        super().__init__(parent, tr("Uma linha sob medida"), width=600, level="h3", spacing=12)
         self.ctx = ctx
         self.table = table
         self.side: Side | None = side
         self.filters = list(side.filters) if side else []
         self._named = side is not None
-        layout = _dialog(self, tr("Uma linha sob medida"))
+        layout = self.body
         layout.addWidget(label(tr("Escolha o que entra nela. O que ficar sem escolha entra todo."),
                                "muted"))  # fmt: skip
         self.rows: dict[str, Flow] = {}
@@ -103,14 +105,12 @@ class SideDialog(QDialog):
         self.name.setMaxLength(80)
         self.name.textEdited.connect(lambda _: setattr(self, "_named", True))
         layout.addWidget(self.name)
-        layout.addStretch(1)
         self.count = label("", "muted", wrap=False)
         self.done_button = button(tr("Pôr no gráfico"), "primary", on_click=self._done)
         self.done_button.setDefault(True)
-        layout.addLayout(
-            row(self.count, None, button(tr("Cancelar"), on_click=self.reject), self.done_button)
+        self.buttons(
+            self.count, None, button(tr("Cancelar"), on_click=self.reject), self.done_button
         )
-        self.setMinimumSize(600, 440)
         self._fill()
 
     def _fill(self) -> None:
@@ -221,7 +221,7 @@ class PanelsDialog(QDialog):
         area.setWidget(inside)
         layout.addWidget(area, 1)
         layout.addLayout(row(None, button(tr("Fechar"), on_click=self.accept)))
-        self.resize(560, 460)
+        within_screen(self, 560, 460)
         self.fill()
 
     def fill(self) -> None:
@@ -301,8 +301,8 @@ class PanelsDialog(QDialog):
 
     @staticmethod
     def name_and_note(parent: QWidget, name: str, note: str) -> tuple[str, str] | None:
-        dialog = QDialog(parent)
-        layout = _dialog(dialog, tr("Nome e comentário"))
+        dialog = Sheet(parent, tr("Nome e comentário"), width=480, level="h3", spacing=12)
+        layout = dialog.body
         field = QLineEdit(name)
         field.setAccessibleName(tr("Nome"))
         field.setMaxLength(80)
@@ -316,8 +316,7 @@ class PanelsDialog(QDialog):
         layout.addWidget(text)
         save = button(tr("Guardar"), "primary", on_click=dialog.accept)
         save.setDefault(True)
-        layout.addLayout(row(None, button(tr("Cancelar"), on_click=dialog.reject), save))
-        dialog.setMinimumWidth(480)
+        dialog.buttons(None, button(tr("Cancelar"), on_click=dialog.reject), save)
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
         found = field.text().strip(), text.toPlainText().strip()[:400]
         dialog.deleteLater()
@@ -368,7 +367,7 @@ class AssembleDialog(QDialog):
         layout.addLayout(
             row(None, button(tr("Cancelar"), on_click=self.reject), self.web, self.pdf)
         )
-        self.resize(640, 620)
+        within_screen(self, 640, 620)
         self._count()
 
     def _add(self, place: int, name: str, board: Board | str, on: bool) -> None:

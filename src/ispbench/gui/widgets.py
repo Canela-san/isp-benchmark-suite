@@ -6,7 +6,18 @@ from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import Any
 
-from PySide6.QtCore import QLocale, QObject, QPoint, QPointF, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import (
+    QEvent,
+    QLocale,
+    QObject,
+    QPoint,
+    QPointF,
+    QRect,
+    QSize,
+    Qt,
+    QTimer,
+    Signal,
+)
 from PySide6.QtGui import (
     QAccessible,
     QAccessibleAnnouncementEvent,
@@ -18,6 +29,7 @@ from PySide6.QtGui import (
     QPalette,
     QPen,
     QResizeEvent,
+    QShowEvent,
     QTextCharFormat,
     QWheelEvent,
 )
@@ -29,6 +41,7 @@ from PySide6.QtWidgets import (
     QCalendarWidget,
     QComboBox,
     QDateTimeEdit,
+    QDialog,
     QDoubleSpinBox,
     QFrame,
     QGridLayout,
@@ -828,6 +841,119 @@ class Page(QScrollArea):
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 - Qt
         self._arrange_again()
         super().resizeEvent(event)
+
+
+SCREEN_EDGE = 72
+"""What the panel of the desktop and the title of a window take from the screen."""
+
+
+def within_screen(window: QWidget, width: int, height: int) -> None:
+    """The size a window asks for, or what the screen has. A bigger one is cut by the system, and
+    a shorter one squeezes what is inside."""
+    screen = window.screen().availableGeometry()
+    window.resize(min(width, screen.width() - 24), min(height, screen.height() - SCREEN_EDGE))
+
+
+class Sheet(QDialog):
+    """A window to fill in or to answer. The words are never squeezed or cut: it is as tall as they
+    ask for, and where the screen is not, they scroll and the buttons stay in sight.
+
+    What it shows goes in ``body``; the buttons, in ``foot``."""
+
+    def __init__(
+        self, parent: QWidget | None, title: str, *, width: int = 520, level: str = "h2",
+        heading: str | None = None, spacing: int = 14,
+    ) -> None:  # fmt: skip
+        """``heading``: what is written on top when it is not the title; empty for nothing."""
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self._wide = width
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.area = QScrollArea()
+        self.area.setObjectName("plainScroll")
+        self.area.setWidgetResizable(True)
+        self.area.setFrameShape(QFrame.Shape.NoFrame)
+        self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.area.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.holder = QWidget()
+        self.body = QVBoxLayout(self.holder)
+        self.body.setContentsMargins(24, 22, 24, 8)
+        self.body.setSpacing(spacing)
+        self.area.setWidget(self.holder)
+        outer.addWidget(self.area, 1)
+        self._more = hline()
+        """Between the words and the buttons, while there is something below to scroll to."""
+        self._more.hide()
+        outer.addWidget(self._more)
+        bar = self.area.verticalScrollBar()
+        bar.valueChanged.connect(self._say_more)
+        bar.rangeChanged.connect(self._say_more)
+        self.foot = QHBoxLayout()
+        self.foot.setContentsMargins(24, 10, 24, 18)
+        self.foot.setSpacing(10)
+        outer.addLayout(self.foot)
+        text = title if heading is None else heading
+        if text:
+            self.body.addWidget(label(text, level))
+        self.holder.installEventFilter(self)
+        self._fitting = False
+
+    def buttons(self, *items: QWidget | None) -> None:
+        for item in items:
+            if item is None:
+                self.foot.addStretch(1)
+            else:
+                self.foot.addWidget(item)
+
+    def fit(self) -> None:
+        """As tall as the words need now: the notes that come and go change it."""
+        if self._fitting:
+            return
+        self._fitting = True
+        try:
+            self.ensurePolished()
+            screen = self.screen().availableGeometry()
+            most = screen.height() - SCREEN_EDGE
+            foot = self.foot.minimumSize().height()
+            width = max(self._wide, self.foot.minimumSize().width(), self.minimumWidth())
+            width = min(max(width, self.width() if self.isVisible() else 0), screen.width() - 24)
+            self.body.activate()
+            needed = self.body.totalHeightForWidth(width)
+            if needed + foot > most:  # the bar on the side takes its part
+                needed = self.body.totalHeightForWidth(width - self._bar())
+            self.holder.setMinimumHeight(needed)
+            self.setMinimumSize(min(width, self._wide), min(needed + foot, most, 320))
+            wanted = min(needed + foot, most)
+            if not self.isVisible() or wanted > self.height():
+                self.resize(width, wanted)
+        finally:
+            self._fitting = False
+
+    def _say_more(self, *_: object) -> None:
+        bar = self.area.verticalScrollBar()
+        self._more.setVisible(bar.value() < bar.maximum())
+
+    def _bar(self) -> int:
+        return self.area.verticalScrollBar().sizeHint().width()
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 - Qt
+        if watched is self.holder and event.type() is QEvent.Type.LayoutRequest:
+            self.fit()
+        return super().eventFilter(watched, event)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 - Qt
+        super().resizeEvent(event)
+        if not self._fitting and self.isVisible():
+            # Narrower, the words take more lines; wider, fewer.
+            self.holder.setMinimumHeight(
+                self.body.totalHeightForWidth(self.area.viewport().width())
+            )
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 - Qt
+        self.fit()
+        super().showEvent(event)
 
 
 def header(title: str, subtitle: str = "", *actions: QWidget) -> QHBoxLayout:

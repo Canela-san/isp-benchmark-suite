@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QButtonGroup, QDialog, QRadioButton, QScrollArea, 
 from ispbench import textfmt
 from ispbench.domain.clock import parse_utc
 from ispbench.gui.context import AppContext
-from ispbench.gui.widgets import button, label, row
+from ispbench.gui.widgets import button, label, row, within_screen
 from ispbench.i18n import N_, tr
 from ispbench.storage import copies
 from ispbench.storage.copies import Copy, Kind
@@ -74,7 +74,7 @@ class CopiesDialog(QDialog):
         layout.addLayout(
             row(None, button(tr("Cancelar"), on_click=self.reject), self.accept_button)
         )
-        self.resize(540, self.sizeHint().height())
+        within_screen(self, 540, self.sizeHint().height())
 
     @property
     def chosen(self) -> Copy | None:

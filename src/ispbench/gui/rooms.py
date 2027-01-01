@@ -7,12 +7,12 @@ from collections.abc import Sequence
 from functools import partial
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QDialog, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QLineEdit, QWidget
 
 from ispbench.domain import Scenario
 from ispbench.domain.floorplan import MAX_NAME
 from ispbench.gui.context import AppContext
-from ispbench.gui.widgets import NameCombo, button, grid, label, row
+from ispbench.gui.widgets import NameCombo, Sheet, button, grid
 from ispbench.i18n import N_, tr
 from ispbench.services import clean_room, known_rooms
 
@@ -30,20 +30,16 @@ NEW = "\0new"
 """No room has this name."""
 
 
-class RoomDialog(QDialog):
+class RoomDialog(Sheet):
     """Which room: a click on one already known or on a common one, or its name in writing."""
 
     def __init__(
         self, parent: QWidget, title: str, known: Sequence[str], *, can_clear: bool = False
     ) -> None:
-        super().__init__(parent)
+        super().__init__(parent, title, level="h3")
         self.known = list(known)
         self.room: str | None = None
-        self.setWindowTitle(title)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 22, 24, 18)
-        layout.setSpacing(14)
-        layout.addWidget(label(title, "h3"))
+        layout = self.body
         taken = {name.casefold() for name in known}
         others = [name for name in map(tr, COMMON) if name.casefold() not in taken]
         names = [*known, *others][: max(8, len(known))]
@@ -64,10 +60,7 @@ class RoomDialog(QDialog):
         self.accept_button.setEnabled(False)
         clear = button(tr("Tirar o cômodo"), on_click=partial(self._choose, None))
         clear.setVisible(can_clear)
-        layout.addLayout(
-            row(clear, None, button(tr("Cancelar"), on_click=self.reject), self.accept_button)
-        )
-        self.setMinimumWidth(520)
+        self.buttons(clear, None, button(tr("Cancelar"), on_click=self.reject), self.accept_button)
         self.name.setFocus()
 
     def _typed(self, text: str) -> None:

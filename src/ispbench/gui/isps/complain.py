@@ -11,13 +11,11 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
     QDateEdit,
-    QDialog,
     QFormLayout,
     QLabel,
     QLineEdit,
     QMenu,
     QPlainTextEdit,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -34,6 +32,7 @@ from ispbench.gui.widgets import (
     Card,
     Combo,
     DateBox,
+    Sheet,
     button,
     column,
     dots,
@@ -44,20 +43,17 @@ from ispbench.gui.widgets import (
 from ispbench.i18n import language, tr
 
 
-class ContactDialog(QDialog):
+class ContactDialog(Sheet):
     """Who, when, by which way, and what came out of it."""
 
     def __init__(self, ctx: AppContext, parent: QWidget, scenario_id: str,
                  old: Contact | None = None, who: str = "isp") -> None:  # fmt: skip
-        super().__init__(parent)
+        super().__init__(
+            parent, tr("Mudar o contato") if old else tr("Anotar um contato"), width=560
+        )
         self.ctx, self.scenario_id, self.old = ctx, scenario_id, old
         self.made: Contact | None = None
-        name = tr("Mudar o contato") if old else tr("Anotar um contato")
-        self.setWindowTitle(name)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 22, 24, 18)
-        layout.setSpacing(14)
-        layout.addWidget(label(name, "h2"))
+        layout = self.body
         layout.addWidget(label(tr(
             "Fica só neste computador, e entra no relatório da reclamação quando você pedir."
         ), "muted"))  # fmt: skip
@@ -105,11 +101,9 @@ class ContactDialog(QDialog):
         form.addRow("", row(self.promised, self.until, None))
         form.addRow("", self.solved)
         layout.addLayout(form)
-        layout.addStretch(1)
         self.save = button(tr("Salvar"), "primary", on_click=self._save)
         self.save.setDefault(True)
-        layout.addLayout(row(None, button(tr("Cancelar"), on_click=self.reject), self.save))
-        self.resize(560, max(layout.totalHeightForWidth(560), layout.sizeHint().height()))
+        self.buttons(None, button(tr("Cancelar"), on_click=self.reject), self.save)
 
     def _combo(self, name: str, options: Sequence[tuple[str, str]], now: str) -> Combo:
         combo = Combo()

@@ -11,11 +11,9 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
-    QDialog,
     QFormLayout,
     QLineEdit,
     QRadioButton,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -26,7 +24,7 @@ from ispbench.domain import Campaign, Profile, Scenario
 from ispbench.gui import dialogs
 from ispbench.gui.context import AppContext
 from ispbench.gui.rooms import RoomCombo
-from ispbench.gui.widgets import Card, Combo, NameCombo, button, grid, label, row
+from ispbench.gui.widgets import Card, Combo, NameCombo, Sheet, button, grid, label
 from ispbench.i18n import N_, tr, trn
 
 LENGTHS = (3, 7, 14, 30, 90, None)
@@ -36,7 +34,7 @@ PROFILE_TEXT = (
 )
 
 
-class CampaignEditor(QDialog):
+class CampaignEditor(Sheet):
     def __init__(
         self,
         ctx: AppContext,
@@ -45,16 +43,12 @@ class CampaignEditor(QDialog):
         *,
         campaign: Campaign | None = None,
     ) -> None:
-        super().__init__(parent)
+        title = tr("Nova campanha") if campaign is None else tr("Editar campanha")
+        super().__init__(parent, title, width=560)
         self.ctx = ctx
         self.campaign = campaign
         self.created: Campaign | None = None
-        title = tr("Nova campanha") if campaign is None else tr("Editar campanha")
-        self.setWindowTitle(title)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 22, 24, 18)
-        layout.setSpacing(14)
-        layout.addWidget(label(title, "h2"))
+        layout = self.body
         layout.addWidget(
             label(
                 tr(
@@ -163,9 +157,8 @@ class CampaignEditor(QDialog):
         )
         self.start.setDefault(True)
         self.error = label("", "error")
-        layout.addLayout(
-            row(self.error, None, button(tr("Cancelar"), on_click=self.reject), self.start)
-        )
+        self.foot.addWidget(self.error, 1)  # beside the button that it stops
+        self.buttons(button(tr("Cancelar"), on_click=self.reject), self.start)
 
         self.templates.buttonToggled.connect(self._template_chosen)
         self.times.textChanged.connect(self._times_changed)
@@ -177,18 +170,7 @@ class CampaignEditor(QDialog):
                 option.setChecked(True)
         if campaign is not None:
             self._show(campaign)
-        self.resize(560, self.sizeHint().height())
-        self._grow()
-
-    def _grow(self) -> None:
-        """As tall as the words need: the fields are the first to be squeezed when they do not
-        fit, and the notes about the cost come and go."""
-        layout = self.layout()
-        if layout is not None:
-            layout.activate()
-            needed = layout.totalHeightForWidth(self.width())
-            if needed > self.height():
-                self.resize(self.width(), needed)
+        self.fit()
 
     # --- choices --------------------------------------------------------------------------------
 
@@ -300,7 +282,6 @@ class CampaignEditor(QDialog):
         limit = service.speed_limit_text(wanted, provider, links)
         self.limit.setText(limit or "")
         self.limit.setVisible(limit is not None)
-        self._grow()
 
     @staticmethod
     def _usual_title(scenario: Scenario, times: Sequence[str]) -> str:

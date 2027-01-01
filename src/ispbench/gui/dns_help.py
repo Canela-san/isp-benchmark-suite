@@ -9,13 +9,13 @@ from collections.abc import Callable, Sequence
 from functools import partial
 
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPaintEvent, QShowEvent
-from PySide6.QtWidgets import QDialog, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPaintEvent
+from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from ispbench.analysis.dns_advice import DnsAdvice
 from ispbench.gui import icons
 from ispbench.gui.theme import Tokens
-from ispbench.gui.widgets import Card, button, column, grid, label, link, row
+from ispbench.gui.widgets import Card, Sheet, button, column, grid, label, link, row
 from ispbench.i18n import N_, tr
 
 ADDRESSES = {
@@ -137,20 +137,15 @@ def notice_card(
     return card
 
 
-class HowToDialog(QDialog):
+class HowToDialog(Sheet):
     """The addresses to copy and where to paste them: for the whole house, or only here."""
 
     def __init__(
         self, tokens: Tokens, name: str, address: str, parent: QWidget, platform: str = sys.platform
     ) -> None:
-        super().__init__(parent)
         title = tr("Trocar o DNS para o {name}").format(name=name)
-        self.setWindowTitle(title)
-        self.setMinimumWidth(700)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(26, 24, 26, 18)
-        layout.setSpacing(14)
-        layout.addWidget(label(title, "h2"))
+        super().__init__(parent, title, width=720)
+        layout = self.body
         layout.addWidget(label(tr("É de graça, leva poucos minutos e dá para desfazer."), "muted"))
         addresses = grid(2, 10)
         kinds = (N_("Principal"), N_("Reserva"), N_("Principal, IPv6"), N_("Reserva, IPv6"))
@@ -209,18 +204,9 @@ class HowToDialog(QDialog):
             notes.add(label(f"•  {text}", "small"))
         layout.addWidget(notes)
         close = button(tr("Fechar"), "primary", on_click=self.accept)
-        layout.addLayout(row(None, close))
+        self.buttons(None, close)
         close.setDefault(True)
         close.setFocus()
-
-    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 - Qt
-        # Qt sizes a window as if its long texts did not wrap, and would cut them.
-        layout = self.layout()
-        if layout is not None:
-            width = max(self.width(), self.minimumWidth())
-            self.setMinimumHeight(layout.totalHeightForWidth(width))
-            self.adjustSize()
-        super().showEvent(event)
 
     def _copy(self, value: str) -> None:
         QGuiApplication.clipboard().setText(value)

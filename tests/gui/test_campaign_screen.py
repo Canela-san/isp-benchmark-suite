@@ -124,6 +124,7 @@ def test_every_half_hour_in_one_click(
     editor._describe()
     assert editor.limit.isVisible() and "M-Lab" in editor.limit.text()
     # The note made the window taller, instead of squeezing the fields.
+    QApplication.processEvents()
     assert editor.length.height() >= editor.length.sizeHint().height()
     assert editor.times.height() >= editor.times.sizeHint().height()
     editor.times.setText(", ".join([*plan.TIMES[48], "08:10"]))

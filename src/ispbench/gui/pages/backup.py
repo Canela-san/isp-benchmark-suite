@@ -13,10 +13,8 @@ from PySide6.QtCore import QCoreApplication, QObject, QStandardPaths, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
-    QDialog,
     QFileDialog,
     QRadioButton,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -33,6 +31,7 @@ from ispbench.gui.widgets import (
     CARD_MARGINS,
     Card,
     PathLabel,
+    Sheet,
     button,
     column,
     hline,
@@ -61,20 +60,17 @@ def in_words(inside: Inside) -> str:
     )
 
 
-class BackupDialog(QDialog):
+class BackupDialog(Sheet):
     """What a backup has, and what to do with it."""
 
     JOIN, REPLACE, PLANS = range(3)
 
     def __init__(self, parent: QWidget, opened: Opened, here: Inside) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(tr("Abrir backup"))
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 22, 24, 18)
-        layout.setSpacing(12)
         made = opened.inside.made_at
         when = textfmt.when(parse_utc(made).astimezone(), year=True) if made else opened.path.name
-        layout.addWidget(label(tr("Backup de {when}").format(when=when), "h2"))
+        super().__init__(parent, tr("Abrir backup"), spacing=12,
+                         heading=tr("Backup de {when}").format(when=when))  # fmt: skip
+        layout = self.body
         layout.addWidget(label(tr("Tem {what}.").format(what=in_words(opened.inside))))
         layout.addWidget(label(tr("Aqui há {what}.").format(what=in_words(here)), "muted"))
         layout.addSpacing(4)
@@ -108,14 +104,10 @@ class BackupDialog(QDialog):
         first = self.REPLACE if empty else self.JOIN
         self.group.button(first).setChecked(True)
         self._changed()
-        layout.addStretch(1)
-        layout.addLayout(row(
+        self.buttons(
             None, button(tr("Cancelar"), on_click=self.reject),
             button(tr("Continuar"), "primary", on_click=self.accept),
-        ))  # fmt: skip
-        self.ensurePolished()
-        self.setMinimumWidth(520)
-        self.setMinimumHeight(layout.totalHeightForWidth(520))
+        )  # fmt: skip
 
     def _changed(self, *_: object) -> None:
         self.settings.setEnabled(self.way == self.REPLACE)

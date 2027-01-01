@@ -25,6 +25,7 @@ from ispbench.gui.widgets import (
     link,
     row,
     tabular,
+    within_screen,
 )
 from ispbench.i18n import N_, tr, trn
 
@@ -196,7 +197,7 @@ class AirDialog(QDialog):
                "e com que força chegam."), "small",
         ))  # fmt: skip
         self.body.addStretch(1)
-        self.resize(WIDTH, 780)
+        within_screen(self, WIDTH, 780)
         self.look()
 
     def _walk_card(self) -> Card:

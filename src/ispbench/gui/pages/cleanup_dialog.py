@@ -4,24 +4,20 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from PySide6.QtWidgets import QCheckBox, QDialog, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QWidget
 
 from ispbench import textfmt
 from ispbench.analysis.cleanup import Suspect
-from ispbench.gui.widgets import button, label, link, row
+from ispbench.gui.widgets import Sheet, button, label, link
 from ispbench.i18n import tr
 
 
-class CleanupDialog(QDialog):
+class CleanupDialog(Sheet):
     def __init__(self, parent: QWidget, found: Sequence[Suspect]) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(tr("Medições a rever"))
+        super().__init__(parent, tr("Medições a rever"), width=540, spacing=8)
         self.keep = False
         """The person looked, and they are fine as they are."""
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 22, 24, 18)
-        layout.setSpacing(8)
-        layout.addWidget(label(tr("Medições a rever"), "h2"))
+        layout = self.body
         layout.addWidget(label(tr(
             "Algo além da internet pode ter pesado nestas. As desconsideradas continuam no "
             "histórico, mas saem das médias e das comparações."
@@ -37,14 +33,10 @@ class CleanupDialog(QDialog):
             hint = label(tr(suspect.text), "small")
             hint.setContentsMargins(26, 0, 0, 6)
             layout.addWidget(hint)
-        layout.addStretch(1)
         self.go = button(tr("Desconsiderar"), "primary", on_click=self.accept)
-        layout.addLayout(row(link(tr("Deixar todas como estão"), self._as_they_are), None,
-                             button(tr("Cancelar"), on_click=self.reject), self.go))  # fmt: skip
+        self.buttons(link(tr("Deixar todas como estão"), self._as_they_are), None,
+                     button(tr("Cancelar"), on_click=self.reject), self.go)  # fmt: skip
         self._changed()
-        self.ensurePolished()
-        self.setMinimumWidth(540)
-        self.setMinimumHeight(layout.totalHeightForWidth(540))
 
     def _changed(self, *_: object) -> None:
         self.go.setEnabled(bool(self.chosen))
