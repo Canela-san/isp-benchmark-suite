@@ -34,6 +34,7 @@ from ispbench.analysis.metrics import HIGHER_IS_BETTER, LABELS, RunMetrics
 from ispbench.analysis.periods import LABELS as PERIOD_LABELS
 from ispbench.analysis.periods import Period, distance, dominant, period_of, shares
 from ispbench.analysis.student import both_tails, t_point
+from ispbench.calm import breathe
 from ispbench.i18n import N_, tr, trn
 
 ALPHA = 0.05
@@ -310,6 +311,7 @@ RARE = frozenset({"stability", "loss_pct", "max_loss_burst", "micro_per_min", "o
 def sample(points: Points, metric: str = "") -> Sample:
     """One number for each day: the median of its runs, or the mean of what only goes wrong now
     and then (``RARE``)."""
+    breathe()
     by_day: dict[Hashable, list[float]] = defaultdict(list)
     for day, value in points:
         by_day[day].append(value)
@@ -338,6 +340,7 @@ def _error(a: Sample, b: Sample) -> tuple[float, float]:
 
 def _chance(a: Sample, b: Sample) -> float:
     """How often two equal sides would come out at least this far apart."""
+    breathe()
     if min(len(a.days), len(b.days)) < MIN_DAYS:
         return 1.0
     error, freedom = _error(a, b)
@@ -385,6 +388,7 @@ def compare_metric(
 
 
 def judge(metric: str, a: Sample, b: Sample, alpha: float = ALPHA) -> MetricComparison:
+    breathe()
     value_a, value_b = a.value, b.value
     found = MetricComparison(
         metric, a.runs, b.runs, len(a.days), len(b.days), _rounded(value_a), _rounded(value_b)

@@ -14,7 +14,11 @@ from PySide6.QtCore import QAbstractEventDispatcher, QObject
 from ispbench import calm
 
 SLICE_S = 0.001
-"""How often a calculation that waits looks again, and how long it may keep Python for itself."""
+"""How often a calculation that waits looks again."""
+SWITCH_S = SLICE_S if sys.platform == "win32" else 0.0002
+"""How long a calculation may keep Python for itself once the window asks for it. The window lets go
+of it at nearly every call to Qt or to the database, hundreds of times for a screen, and waits this
+much each time. Windows counts such waits in whole milliseconds."""
 LONGEST_S = 0.25
 """A window busy for longer than this is waiting for something, maybe for the calculation itself."""
 
@@ -37,7 +41,7 @@ class ScreenFirst(QObject):
             loop.awake.connect(self._awake)
             loop.aboutToBlock.connect(self._rest)
         self._before = sys.getswitchinterval()
-        sys.setswitchinterval(SLICE_S)
+        sys.setswitchinterval(SWITCH_S)
         calm.set_hold(self._hold)
 
     def _awake(self) -> None:

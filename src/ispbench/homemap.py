@@ -26,6 +26,7 @@ from ispbench.analysis.heatmap import (
 from ispbench.analysis.materials import weight
 from ispbench.analysis.stability import stability
 from ispbench.analysis.verdicts import Rule, aggregates, builtin_thresholds, evaluate
+from ispbench.calm import unhurried
 from ispbench.domain import FloorPlan, Medium, RunStatus
 from ispbench.domain import plan_edit as edit
 from ispbench.domain import plan_shapes as shapes
@@ -163,7 +164,7 @@ def places(plan: FloorPlan, items: Sequence[Measured]) -> tuple[list[Place], dic
     tiles: dict[tuple[str, int, int], list[int]] = defaultdict(list)
     """The groups by where they are, so that each spot is only compared with the ones around it."""
     by_room: dict[str, list[Measured]] = defaultdict(list)
-    for item in items:
+    for item in unhurried(items, 256):
         run = item.run
         if run.iface_kind is not Medium.WIFI:
             continue

@@ -19,6 +19,7 @@ from itertools import batched
 from typing import Any
 
 from ispbench.analysis.metrics import FORMULAS, RunMetrics, local_time, run_metrics
+from ispbench.calm import breathe, unhurried
 from ispbench.domain import Medium, Profile, Run, RunBundle
 from ispbench.domain.clock import format_utc
 from ispbench.environment import signal_of
@@ -108,6 +109,7 @@ def _load(texts: dict[str, str]) -> dict[str, Known]:
     place = KEPT.index("services")
     found: dict[str, Known] = {}
     for batch in batched(texts.items(), BATCH, strict=False):
+        breathe()
         rows = json.loads(f"[{','.join(text for _, text in batch)}]")
         for (run_id, _), (numbers, seen) in zip(batch, rows, strict=True):
             numbers[place] = tuple((name, ms) for name, ms in numbers[place])
@@ -176,7 +178,7 @@ def with_numbers(db: Database, runs: Sequence[Run]) -> list[Measured]:
         summarize(db, [run_id for run_id in missing if run_id not in found])
     ready: dict[str, Measured] = db.ready
     items = []
-    for run in runs:
+    for run in unhurried(runs):
         numbers = known.get(run.id)
         if numbers is None:
             continue  # deleted for good since the list was read

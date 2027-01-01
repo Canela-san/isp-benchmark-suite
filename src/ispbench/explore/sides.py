@@ -20,6 +20,7 @@ from ispbench.analysis.compare import (
 )
 from ispbench.analysis.periods import Period, period_of
 from ispbench.analysis.stats import percentile
+from ispbench.calm import breathe
 from ispbench.domain import Scenario
 from ispbench.explore import fields
 from ispbench.explore.board import (
@@ -73,10 +74,12 @@ class Chosen:
 
     def values(self, metric: str) -> list[tuple[int, float]]:
         """``(row, value)`` of the runs that measured it."""
+        breathe()
         column = self.table.numbers(metric)
         return [(i, v) for i in self.rows if (v := column[i]) is not None]
 
     def points(self, metric: str) -> Points:
+        breathe()
         if metric in LAN_METRICS:
             return self.values(metric)
         days, column = self.table.days, self.table.numbers(metric)

@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import threading
 import time
+from datetime import timedelta
 
 from ispbench import calm
 from ispbench.analysis.heatmap import NEAR_SPOTS, Ground, Sample, gathered, heat, left_out
+from ispbench.explore import Board, Chart, View
+from ispbench.explore.answer import answer
 from tests.homes import draw_home
+from tests.unit.test_explore import START, item, table_of
 
 
 def test_nobody_waits_without_a_screen() -> None:
@@ -54,3 +58,25 @@ def test_thousands_of_spots_cost_as_much_as_dozens() -> None:
         assert len(left_out(ground, spots)) <= 48
     painted = heat(ground, spots)
     assert all(-85.0 <= v <= -40.0 for v in painted.values if v is not None)
+
+
+def test_the_analysis_stops_as_it_goes_through_the_runs() -> None:
+    """Every two hundred of them or less, in each thing it reads; counted, and not timed."""
+    items = [
+        item(side, START + timedelta(hours=n), download_mbps=300.0 + n % 40, latency_ms=12.0)
+        for side in "ab"
+        for n in range(1000)
+    ]
+    stops = 0
+
+    def hold() -> None:
+        nonlocal stops
+        stops += 1
+
+    views = (View(Chart.DAY, metric="stability"), View(Chart.DAY, metric="latency_ms"))
+    calm.set_hold(hold)
+    try:
+        answer(table_of(items), Board("x", split="scenario", views=views, even=False))
+    finally:
+        calm.set_hold(None)
+    assert stops > len(items) // 200

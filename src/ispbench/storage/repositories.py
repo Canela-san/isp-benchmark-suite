@@ -11,6 +11,7 @@ from dataclasses import replace
 from enum import StrEnum
 from typing import Any
 
+from ispbench.calm import unhurried
 from ispbench.domain.backdrop import Backdrop, Placing, read_placing
 from ispbench.domain.clock import utc_now
 from ispbench.domain.enums import (
@@ -47,6 +48,7 @@ from ispbench.domain.models import (
 )
 from ispbench.storage import packing
 from ispbench.storage.transactions import transaction
+from ispbench.storage.whole_list import lines
 
 BATCH = 400
 """Rows asked for at once: SQLite takes at least 999 parameters in one query."""
@@ -506,12 +508,13 @@ class RunRepository:
     )  # fmt: skip
     _LISTED_NAMES = tuple(c for c in _RUN_COLUMNS if c != "context_json")
     _LISTED = ", ".join(_LISTED_NAMES)
+    _LINE = f"json_array({_LISTED})"
     """For lists: all a run says but its context, read when someone looks (``StoredContext``)."""
     _WHOLE = f"{_LISTED}, context_json"
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
-        self._kept: dict[str, tuple[tuple[Any, ...], Run]] = {}
+        self._kept: dict[str, tuple[str, Run]] = {}
         self._lists: dict[str | None, tuple[str | None, list[Run]]] = {}
         """By scenario (``None``: all of them), the runs since a moment, newest first."""
         self._lists_at = (0, 0)
@@ -652,11 +655,10 @@ class RunRepository:
 
         return StoredContext(read)
 
-    def _run_from_row(self, row: sqlite3.Row) -> Run:
+    def _run_from_row(self, row: sqlite3.Row | builtins.list[Any]) -> Run:
         """A row of ``_LISTED`` or ``_WHOLE``. By position: asking a row for 40 columns by name is
         most of the time a year of runs takes to load."""
         values = dict(zip(self._LISTED_NAMES, row, strict=False))
-        whole = len(row) > len(self._LISTED_NAMES) and "context_json" in row.keys()  # noqa: SIM118
         x, y = values.pop("spot_x"), values.pop("spot_y")
         flags, medium, standard = values["flags"], values["iface_kind"], values["wifi_standard"]
         values["profile"] = Profile(values["profile"])
@@ -669,7 +671,10 @@ class RunRepository:
         tags = values["tags"]
         values["tags"] = () if tags == "[]" else tuple(json.loads(tags))
         values["flags"] = () if flags == "[]" else tuple(json.loads(flags))
-        context = json.loads(row["context_json"]) if whole else self._context(values["id"])
+        if isinstance(row, sqlite3.Row) and "context_json" in row.keys():  # noqa: SIM118
+            context = json.loads(row["context_json"])
+        else:
+            context = self._context(values["id"])
         return Run(**values, context=context)
 
     def get(self, run_id: str) -> Run | None:
@@ -832,7 +837,6 @@ class RunRepository:
         ignored: bool = True,
         medium: Medium | None = None,
     ) -> list[Run]:
-        query = f"SELECT {self._LISTED} FROM run"  # noqa: S608 - fixed column names
         params: list[Any] = []
         where = ["deleted_at IS NULL"]
         if not ignored:
@@ -849,24 +853,26 @@ class RunRepository:
         for profile in skip:
             where.append("profile <> ?")
             params.append(str(profile))
-        query += " WHERE " + " AND ".join(where)
+        query = "FROM run WHERE " + " AND ".join(where)
         query += (
             " ORDER BY started_at DESC, id DESC" if newest_first else " ORDER BY started_at, id"
         )
         if limit is not None:
             query += " LIMIT ?"
             params.append(limit)
-        return [self._again(row) for row in self._conn.execute(query, params)]
+        return [
+            self._again(line) for line in unhurried(lines(self._conn, self._LINE, query, params))
+        ]
 
-    def _again(self, row: sqlite3.Row) -> Run:
-        """The run of a row of ``_LISTED``, the same object as last time when nothing in the row
-        changed: every screen lists the same thousands of them again and again."""
-        values = tuple(row)
-        kept = self._kept.get(values[0])
-        if kept is not None and kept[0] == values:
+    def _again(self, line: str) -> Run:
+        """The run of a ``_LINE``, the same object as last time when nothing in it changed: every
+        screen lists the same thousands of them again and again."""
+        run_id = line[2 : line.index('"', 2)]  # ["the id",…
+        kept = self._kept.get(run_id)
+        if kept is not None and kept[0] == line:
             return kept[1]
-        run = self._run_from_row(row)
-        self._kept[values[0]] = (values, run)
+        run = self._run_from_row(json.loads(line))
+        self._kept[run_id] = (line, run)
         return run
 
     def newest(self, most: int) -> builtins.list[str]:
@@ -879,7 +885,8 @@ class RunRepository:
 
     def listed(self, run_ids: Sequence[str]) -> builtins.list[Run]:
         """These runs as ``select`` gives them, in any order."""
-        return [self._again(row) for row in self._in("run", "id", run_ids, self._LISTED)]
+        rest = f"FROM run WHERE id IN ({', '.join('?' * len(run_ids))}) ORDER BY rowid"
+        return [self._again(line) for line in lines(self._conn, self._LINE, rest, run_ids)]
 
     def find(self, prefix: str) -> list[Run]:
         """Runs whose id starts with ``prefix`` (the command line accepts short ids)."""
@@ -985,7 +992,7 @@ class RunRepository:
                 if r["samples"] is not None
             }
         found: dict[str, list[LatencySeries]] = defaultdict(list)
-        for row in rows:
+        for row in unhurried(rows):
             found[row["run_id"]].append(
                 LatencySeries(
                     target_id=row["target_id"],
@@ -1111,23 +1118,17 @@ class RunRepository:
         """What ``run_summary`` has for the runs, only when made by these formulas."""
         ids = list(run_ids)
         found: dict[str, str] = {}
+        line, rest = "run_id || char(9) || data_json", "FROM run_summary WHERE formulas = ?"
         if len(ids) > WHOLE_TABLE:
             wanted = set(ids)
-            rows = self._conn.execute(
-                "SELECT run_id, data_json FROM run_summary WHERE formulas = ?", (formulas,)
-            )
-            return {r[0]: r[1] for r in rows if r[0] in wanted}
+            pairs = (text.split("\t", 1) for text in lines(self._conn, line, rest, (formulas,)))
+            return {run_id: data for run_id, data in pairs if run_id in wanted}
         for start in range(0, len(ids), BATCH):
             batch = ids[start : start + BATCH]
-            marks = ", ".join("?" * len(batch))
-            found.update(
-                (r[0], r[1])
-                for r in self._conn.execute(
-                    f"SELECT run_id, data_json FROM run_summary WHERE run_id IN ({marks}) "  # noqa: S608
-                    "AND formulas = ?",
-                    (*batch, formulas),
-                )
-            )
+            these = f"{rest} AND run_id IN ({', '.join('?' * len(batch))})"
+            for text in lines(self._conn, line, these, (formulas, *batch)):
+                run_id, data = text.split("\t", 1)
+                found[run_id] = data
         return found
 
     def without_summary(self, formulas: int, most: int) -> builtins.list[str]:
@@ -1205,11 +1206,10 @@ class RunRepository:
     def spots(self, plan_id: str) -> dict[str, tuple[str | None, tuple[float, float]]]:
         """The floor and the place of every run made on a plan, the ones in the trash included:
         they may come back."""
-        rows = self._conn.execute(
-            "SELECT id, floor, spot_x, spot_y FROM run WHERE plan_id = ? AND spot_x IS NOT NULL",
-            (plan_id,),
-        )
-        return {str(r["id"]): (r["floor"], (r["spot_x"], r["spot_y"])) for r in rows}
+        rest = "FROM run WHERE plan_id = ? AND spot_x IS NOT NULL"
+        rows = map(json.loads, lines(self._conn, "json_array(id, floor, spot_x, spot_y)", rest,
+                                     (plan_id,)))  # fmt: skip
+        return {run_id: (floor, (x, y)) for run_id, floor, x, y in rows}
 
     def move_spots(self, places: Mapping[str, tuple[float, float]]) -> None:
         """The home was corrected, and what was measured in it goes along."""

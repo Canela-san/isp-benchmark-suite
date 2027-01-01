@@ -26,6 +26,7 @@ from ispbench.analysis.heatmap import heat
 from ispbench.analysis.stats import percentile
 from ispbench.analysis.student import t_point
 from ispbench.analysis.verdicts import Verdict, builtin_thresholds, verdicts
+from ispbench.calm import breathe
 from ispbench.domain import Medium, Outage, WatchSpan
 from ispbench.domain import flags as run_flags
 from ispbench.domain.clock import parse_utc
@@ -172,6 +173,7 @@ class Maker:
             title = tr("{metric} ao longo do dia").format(metric=metric.title)
         elif not view.title and view.chart not in WITHOUT_METRIC:
             title = f"{tr(name)}: {metric.title}"
+        breathe()
         found = ChartAnswer(view, title, tr(question), [])
         found.by_wifi = metric.by_wifi and view.chart not in WITHOUT_METRIC
         found.parts = self._parts(view, sides)
@@ -343,6 +345,7 @@ class Maker:
         cells = {}
         items = [self.table.items[i] for i in rows]
         for item in steadiness.ITEMS:
+            breathe()
             found = [v for m in items if (v := item.read(m.metrics)) is not None]
             if found:
                 worth = statistics.fmean(item.score(v) for v in found)

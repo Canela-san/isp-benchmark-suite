@@ -13,6 +13,7 @@ from itertools import compress
 from operator import and_
 from typing import Any
 
+from ispbench.calm import breathe
 from ispbench.domain import (
     Campaign,
     Computer,
@@ -86,6 +87,7 @@ class Table:
     # --- columns --------------------------------------------------------------------------------
 
     def _fill(self, name: str) -> None:
+        breathe()
         found = fields.named(name)
         keys, names = found.read(self)
         self._columns[name] = keys
@@ -127,6 +129,7 @@ class Table:
         key = (wanted, int(time.time() // LATER_S) if wanted.field == WHEN else 0)
         found = self._masks.get(key)
         if found is None:
+            breathe()
             if len(self._masks) > 400:
                 self._masks.clear()
             found = int.from_bytes(bytes(passes(self, wanted)), "little")

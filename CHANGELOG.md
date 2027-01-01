@@ -29,7 +29,9 @@ A versão 1.0.0, em construção. O app mostra quando uma campanha está medindo
   - a primeira vez em cada tela não espera mais: o app prepara todas no tempo livre, sem atrapalhar quem está usando nem uma medição;
   - a busca do Histórico não trava mais a digitação (eram 220 ms por letra);
   - relatórios, exportações, importações e imagens são feitos à parte: a janela continua respondendo (gerar um relatório com mapas a segurava por 2 segundos);
-  - no Linux, a janela não para mais por um décimo de segundo enquanto o mapa ou uma análise faz contas.
+  - no Linux, a janela não para mais por um décimo de segundo enquanto o mapa ou uma análise faz contas;
+  - quando chega uma medição nova durante uma análise, o Início se refaz em 0,3 s, e não em mais de 1 s;
+  - marcar todas as medições do Histórico responde na hora.
 - Links, números e botões alinhados com o texto em todas as telas, e as listas vazias dizem por onde começar.
 
 ### Removido

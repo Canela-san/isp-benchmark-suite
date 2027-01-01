@@ -904,8 +904,13 @@ class HistoryPage(Page):
         return [item.run for item in self.model.rows]
 
     def _runs(self) -> list[Run]:
-        chosen = self.table.selectionModel().selectedRows(PICK)
-        return [self.model.rows[row].run for row in sorted(index.row() for index in chosen)]
+        # By stretches: an index for each of thousands of rows was a tenth of a second each time.
+        picked = {
+            row
+            for stretch in self.table.selectionModel().selection().toList()
+            for row in range(stretch.top(), stretch.bottom() + 1)
+        }
+        return [self.model.rows[row].run for row in sorted(picked)]
 
     def _pick(self, run_ids: set[str]) -> None:
         places = self.model.places() if run_ids else {}

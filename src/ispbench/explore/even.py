@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from ispbench import textfmt
 from ispbench.analysis.compare import MIN_DAYS, lowered
+from ispbench.calm import breathe
 from ispbench.explore import fields
 from ispbench.explore.table import Table
 from ispbench.i18n import N_, tr
@@ -139,6 +140,7 @@ def hour_effect(hours: Sequence[int], sides: Sequence[Sequence[tuple[int, float]
     ``(row, value)`` of each. Returns the 24 of them."""
     totals: dict[int, list[float]] = defaultdict(list)
     for points in sides:
+        breathe()
         by_hour: dict[int, list[float]] = defaultdict(list)
         for row, value in points:
             by_hour[hours[row]].append(value)

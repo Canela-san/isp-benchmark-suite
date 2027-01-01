@@ -34,4 +34,5 @@ Três causas somavam:
 - Com 6 mil medições, num notebook comum: arrastar um móvel leva 6 ms por quadro e uma parede, 20. Sair da edição devolve a janela em 28 ms, e o mapa aparece em menos de 0,3 s.
 - O erro típico que o mapa informa pode mudar um pouco em relação à 0.8.0, para melhor.
 - Uma conta nova que demore precisa chamar `breathe()`. Sem isso, ela funciona, mas a janela engasga enquanto ela roda.
+- **Em 1º de janeiro de 2027,** uma bateria com 6 mil medições achou três pontos em que a regra não valia. As listas vinham do banco linha por linha, e a cada linha a janela disputava o Python com a conta ao lado: agora vêm numa resposta só (`storage/whole_list.py`). A Análise não chamava `breathe()` em lugar nenhum, e seguia por até 345 ms sem ceder a vez; o maior trecho passou a 48 ms. E a conta passou a devolver o Python em 0,2 ms, e não em 1. Com uma análise rodando sem parar, o Início se refaz em 0,3 s depois de uma medição nova. Antes, levava mais de 1 s.
 - O banco passa para a versão 8, que inclui um índice das medições feitas em cada planta.

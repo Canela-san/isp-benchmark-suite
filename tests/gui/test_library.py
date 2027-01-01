@@ -79,6 +79,18 @@ def click(qtbot: QtBot, page: HistoryPage, row: int, column: int) -> None:
 # --- picking --------------------------------------------------------------------------------------
 
 
+def test_marking_all_and_some(history: HistoryPage) -> None:
+    """In the order of the list, whichever the stretches they are in."""
+    shown = [run.id for run in history.shown()]
+    history.table.selectAll()
+    assert history.selected() == shown
+    some = [shown[i] for i in (0, 2, 3, 7, 9)]
+    history.pick(some[::-1])
+    assert history.selected() == some
+    history.table.clearSelection()
+    assert history.selected() == []
+
+
 def test_the_boxes_add_up(qtbot: QtBot, history: HistoryPage) -> None:
     assert history.count.text() == "10 medições"
     assert not any(b.isVisible() for b in history.tools.values())

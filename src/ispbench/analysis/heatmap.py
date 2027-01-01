@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 from ispbench.analysis.materials import WALL_M, weight
-from ispbench.calm import breathe
+from ispbench.calm import breathe, unhurried
 from ispbench.domain import plan_shapes as shapes
 from ispbench.domain.floorplan import Floor, FloorPlan, Point, bounds, to_m, to_mm
 from ispbench.domain.furniture import IN_THE_WAY
@@ -404,6 +404,8 @@ class Ground:
         found: list[tuple[int, int]] = []
         near = self._near
         for so_far in range(most + 1):
+            if so_far % 4 == 0:
+                breathe()
             for index in rings[so_far]:
                 if index < 0:
                     found.append((-1 - index, so_far))
@@ -560,7 +562,8 @@ def heat(ground: Ground, samples: Sequence[Sample]) -> Heat:
     reach = ground.reach(known)
     numbers = [s.value for s in known]
     totals, weights, nearest = [0.0] * size, [0.0] * size, [_FAR] * size
-    for cell, spot, way in zip(reach.cells, reach.spots, reach.ways, strict=True):
+    heard = zip(reach.cells, reach.spots, reach.ways, strict=True)
+    for cell, spot, way in unhurried(heard, 8192):
         share = table[way]
         totals[cell] += share * numbers[spot]
         weights[cell] += share

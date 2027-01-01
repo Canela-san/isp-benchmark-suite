@@ -13,6 +13,7 @@ from ispbench.analysis import compare
 from ispbench.analysis.ceiling import PORT
 from ispbench.analysis.emodel import call_mos
 from ispbench.analysis.metrics import HIGHER_IS_BETTER, LABELS
+from ispbench.calm import unhurried
 from ispbench.domain import Medium, Scenario
 from ispbench.explore.filters import plain
 from ispbench.i18n import N_, tr
@@ -258,12 +259,15 @@ def find(text: str) -> Metric | None:
 def column(table: Table, key: str) -> list[float | None]:
     if key.startswith(SERVICE):
         wanted = key.removeprefix(SERVICE)
-        return [next((v for n, v in m.metrics.services if n == wanted), None) for m in table.items]
+        return [
+            next((v for n, v in m.metrics.services if n == wanted), None)
+            for m in unhurried(table.items)
+        ]
     read = CATALOG[key].read
     if read is None:
         get = attrgetter(key)
-        return [get(m.metrics) for m in table.items]
-    return [read(m, table.scenario(i)) for i, m in enumerate(table.items)]
+        return [get(m.metrics) for m in unhurried(table.items, 1024)]
+    return [read(m, table.scenario(i)) for i, m in enumerate(unhurried(table.items))]
 
 
 def services(table: Table) -> list[str]:
