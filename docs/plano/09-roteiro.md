@@ -349,11 +349,22 @@ Já saíram da 0.9.0 e foram para [depois da 1.0](#depois-da-10), para a versão
 **Tamanho:** M
 
 - Beta com amigos e parentes de **operadoras diferentes**, o que também gera as primeiras comparações reais entre operadoras.
-- Correções a partir do retorno. Nenhuma função nova no beta. Antes dele, ainda entram ideias novas na série 0.9.
+- Correções a partir do retorno. Nenhuma função nova no beta. Antes dele ainda entram ideias novas, direto na 1.0.0.
 - **A 1.0.0 conta como a primeira versão.** Ela abre os dados da 0.9, e só: saíram as migrações antigas, o `import-legacy` e os formatos anteriores. Quem tem dados de antes passa pela 0.9.1, e o app diz como ([ADR 0027](../adr/0027-de-onde-a-1-0-parte.md)).
 - Publicação na Microsoft Store.
 
 **Pronto quando:** a lista de verificação de lançamento está completa e a 1.0 está publicada nos dois canais.
+
+**Situação em 1º de janeiro de 2027: em construção no `main`, sem lançamento.** Já está pronto:
+
+- acompanhar qualquer medição, também a da campanha, e deixar o clique na fila ([ADR 0026](../adr/0026-acompanhar-qualquer-medicao.md));
+- aviso de versão nova em todas as telas;
+- dados a partir da 0.9 ([ADR 0027](../adr/0027-de-onde-a-1-0-parte.md));
+- abertura mais rápida ([ADR 0028](../adr/0028-ler-quando-precisa.md)), e relatórios, imagens e exportações feitos sem segurar a janela ([ADR 0029](../adr/0029-arquivos-longe-da-janela.md));
+- o normal de cada conexão, o que houve enquanto a pessoa esteve fora, andar entre medições e mandar um resultado;
+- uma bateria com uso aleatório da janela e da linha de comando, que achou quedas e frases cortadas, já corrigidas.
+
+Falta: as ideias que ainda vão entrar, o beta com outras pessoas, o ícone perto do relógio testado em desktops de verdade, e o cadastro na Microsoft Store.
 
 ## Depois da 1.0
 

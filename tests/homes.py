@@ -88,6 +88,8 @@ def measure_at(
         return list(await asyncio.gather(*runs))
 
     start = datetime.now(UTC) - timedelta(hours=hours)
+    # All in the same hour: the analysis leaves out the hours that only some of the rooms have.
+    start = start.replace(minute=min(start.minute, 59 - 2 * len(places)))
     return [
         replace(b, run=replace(b.run, started_at=format_utc(start + timedelta(minutes=2 * i))))
         for i, b in enumerate(asyncio.run(every()))

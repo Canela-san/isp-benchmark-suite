@@ -21,6 +21,8 @@ class SteadyPlot(Plot):
     ROW = 62.0
     CELL = 98.0
     """The least width of a column."""
+    SCORE = 250.0
+    """The least width of the score and its bar."""
     LINE = 23.0
 
     @property
@@ -30,12 +32,22 @@ class SteadyPlot(Plot):
 
     # --- where things go ------------------------------------------------------------------------
 
-    def _names(self, width: float) -> float:
+    def _longest(self) -> float:
+        """What the names need, with the mark before them and the space after."""
         longest = max(
             (max(self._wide(g.name, 13, 600), self._wide(self._note(g), 11))
              for g in self.steady.groups), default=0.0,
         )  # fmt: skip
-        return min(max(longest + 32, 150.0), 0.24 * width)
+        return longest + 32
+
+    def _names(self, width: float) -> float:
+        return min(max(self._longest(), 150.0), 0.24 * width)
+
+    def _column(self) -> float:
+        """As wide as the longest of what goes in the columns."""
+        titles = [self._wide(title, 11, 600) + 10 for title, _ in self.steady.items]
+        cells = [self._wide(c.text, 12, 600) + 25 for g in self.steady.groups for c in g.cells if c]
+        return max([self.CELL, *titles, *cells])
 
     @staticmethod
     def _note(group: Steady.Group) -> str:
@@ -54,7 +66,7 @@ class SteadyPlot(Plot):
         return QFontMetricsF(font).horizontalAdvance(text)
 
     def _in_columns(self, width: float) -> bool:
-        return width >= self._names(width) + 250 + self.CELL * len(self.steady.items)
+        return width >= self._names(width) + self.SCORE + self._column() * len(self.steady.items)
 
     def _cells(self, group: Steady.Group, width: float) -> list[tuple[float, int, int]]:
         """Without room for columns: ``(x, line, which)`` of each thing, in as many lines as it
@@ -93,7 +105,8 @@ class SteadyPlot(Plot):
     def _columns(self, look: Look, width: float) -> None:
         steady, t = self.steady, look.t
         names = self._names(width)
-        score = max(250.0, 0.30 * width)
+        room = width - names - self._column() * len(steady.items)
+        score = max(self.SCORE, min(0.30 * width, room))
         left = names + score
         wide = (width - left) / max(1, len(steady.items))
         for place, (title, _) in enumerate(steady.items):
@@ -120,7 +133,7 @@ class SteadyPlot(Plot):
             if index:
                 look.pen(t.chart_grid)
                 look.painter.drawLine(QPointF(0, y), QPointF(width, y))
-            half = min(0.42 * width, 230.0)
+            half = min(max(min(0.42 * width, 230.0), self._longest()), 0.55 * width)
             self._name(look, group, 0, y + 10, half - 12)
             self._score(look, group, index, QRectF(half, y + 8, width - half - 4, 40))
             for x, line, place in self._cells(group, width):

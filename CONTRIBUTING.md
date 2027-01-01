@@ -59,7 +59,7 @@ Os pacotes do Windows só saem no Windows: o MSIX da Store (`packaging/windows/m
 
 ## Lançar uma versão
 
-1. Atualize `__version__` em `src/ispbench/__init__.py` (sempre três números) e o `CHANGELOG.md`.
+1. Atualize `__version__` em `src/ispbench/__init__.py` (sempre três números) e o `CHANGELOG.md`. Só na hora de lançar: o site é montado a partir do `main` e mostra esse número.
 2. CI verde no `main`.
 3. Rode o workflow **Pacotes** à mão no `main` (`gh workflow run packages.yml`): só assim, ou numa tag, ele também monta e testa o pacote da Store. Espere passar.
 4. Crie a tag anotada e envie: `git tag -a v0.2.0 -m "ISP Bench 0.2.0"` e `git push origin v0.2.0`.

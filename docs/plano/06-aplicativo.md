@@ -70,6 +70,8 @@ Os esboços abaixo mostram conteúdo e hierarquia, não o visual final.
 
 Com mais de uma conexão ligada, uma linha abaixo do botão diz por onde o teste vai medir: todas, uma depois da outra, ou só uma. Quando o cenário já foi medido por mais de uma, blocos lado a lado mostram a velocidade e o ping de cada, e o que vem abaixo (veredictos, avisos, gráficos) é da conexão escolhida ali.
 
+Cada número diz também se ele é o de sempre: uma faixa pequena mostra entre que valores ficam as medições parecidas (mesma conexão, mesmo cenário) e onde a de agora caiu. Depois de algumas horas fora, um cartão conta o que houve nesse tempo: quantas medições, quedas e o que mudou.
+
 A linha **Onde** diz em que cômodo o computador está; o app lembra do último. Com mais de um cômodo medido, "Por cômodo" mostra cada um em blocos, do mais rápido ao mais lento, com "Casa toda" na frente.
 
 ### Mapa
@@ -111,6 +113,8 @@ Abre com uma frase de resumo ("Sua conexão está boa para tudo, exceto jogos à
 - onde está o gargalo, usando os trechos da [metodologia](03-metodologia.md#31-separar-os-trechos-da-conexão): "a latência já sobe entre o computador e o roteador: o problema parece ser o Wi-Fi";
 - avisos da medição (outros programas usando a rede, VPN, banda diferente da do cenário);
 - campo para título e notas da medição.
+
+**Anterior** e **Próxima** (ou as setas do teclado) andam pela lista de onde se veio, com os filtros dela. Em **Mais**, o resultado vira texto ou imagem para mandar a alguém; nem um nem outro leva o nome da casa ou do cômodo.
 
 ### Cenários
 

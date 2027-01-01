@@ -4,6 +4,7 @@ and nothing, and what the mouse finds in them."""
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -22,10 +23,10 @@ from ispbench import i18n
 from ispbench.domain import Medium
 from ispbench.explore import Board, Chart, Table, View, load
 from ispbench.explore.answer import Answer, answer
-from ispbench.explore.data import Curve, Curves
+from ispbench.explore.data import Curve, Curves, Steady
 from ispbench.explore.sides import COLORS
 from ispbench.explore.table import speed_samples
-from ispbench.gui import palette
+from ispbench.gui import fonts, palette
 from ispbench.gui.plots import CurvesPlot, Plot, paper, plot_for
 from ispbench.gui.plots.base import log_ticks, nice_ticks, tick_text
 from ispbench.gui.plots.curves import time_ticks
@@ -333,12 +334,10 @@ def test_the_mouse_over_a_chart_not_drawn_yet_or_with_nothing(qtbot: QtBot, whol
                 over(plot)
 
 
-@pytest.mark.parametrize("code", ["pt_BR", "en"])
-def test_no_chart_cuts_its_words(
-    example_path: Path, code: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """In the widths of the app, with the names and the texts of two ISPs and of four rooms."""
-    cut = set()
+@pytest.fixture
+def cut(qapp: QApplication, monkeypatch: pytest.MonkeyPatch) -> Iterator[set[tuple[str, str]]]:
+    """What the charts drawn in the test had to shorten, in the letters of the app."""
+    found: set[tuple[str, str]] = set()
 
     class Watched(QFontMetricsF):
         def elidedText(  # noqa: N802 - Qt
@@ -346,10 +345,38 @@ def test_no_chart_cuts_its_words(
         ) -> str:
             shown = super().elidedText(text, mode, width, flags)
             if shown != text:
-                cut.add((text, shown))
+                found.add((text, shown))
             return shown
 
     monkeypatch.setattr("ispbench.gui.plots.base.QFontMetricsF", Watched)
+    before = qapp.font()
+    qapp.setFont(fonts.load() or before)
+    yield found
+    qapp.setFont(before)
+
+
+@pytest.mark.parametrize("code", ["pt_BR", "en"])
+@pytest.mark.parametrize("runs", [7, 1234])
+def test_stability_at_every_width(
+    example_path: Path, code: str, runs: int, cut: set[tuple[str, str]]
+) -> None:
+    """Columns when they fit, one thing under the other when not: never columns too narrow."""
+    i18n.set_language(code)
+    with Database.open(example_path) as db:
+        board = Board("Tudo", split="isp", views=(View(Chart.STABILITY),), even=False)
+        (chart,) = answer(load(db), board).charts
+    data = chart.parts[0].data
+    assert isinstance(data, Steady)
+    groups = [replace(g, runs=runs, unsteady=runs - 1) for g in data.groups]
+    plot = plot_for(LIGHT, replace(data, groups=groups), chart.view, list(COLORS), chart.scale)
+    for width in range(420, 1500, 20):
+        drawn(plot, width)
+        assert not cut, width
+
+
+@pytest.mark.parametrize("code", ["pt_BR", "en"])
+def test_no_chart_cuts_its_words(example_path: Path, code: str, cut: set[tuple[str, str]]) -> None:
+    """In the widths of the app, with the names and the texts of two ISPs and of four rooms."""
     i18n.set_language(code)
     with Database.open(example_path) as db:
         table = load(db)

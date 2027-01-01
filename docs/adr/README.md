@@ -32,3 +32,4 @@ Cada arquivo registra uma decisão importante: o contexto, o que foi decidido, a
 | [0026](0026-acompanhar-qualquer-medicao.md) | Toda medição conta o que está fazendo, num arquivo ao lado da trava | aceita |
 | [0027](0027-de-onde-a-1-0-parte.md) | A 1.0 parte dos dados da 0.9 | aceita |
 | [0028](0028-ler-quando-precisa.md) | Os módulos são lidos quando precisam, e a tela se prepara no tempo livre | aceita |
+| [0029](0029-arquivos-longe-da-janela.md) | Arquivos são feitos longe da janela, e só o desenho volta a ela | aceita |

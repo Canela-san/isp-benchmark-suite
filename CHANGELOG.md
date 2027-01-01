@@ -4,7 +4,7 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
-O app mostra quando uma campanha está medindo, e a sua medição espera a vez em vez de ser recusada.
+A versão 1.0.0, em construção. O app mostra quando uma campanha está medindo, diz o que é normal na sua conexão, responde mais rápido e perdeu várias quedas.
 
 > **Vem de uma versão até a 0.8?** Abra o app uma vez com a [0.9.1](https://github.com/Canela-san/isp-benchmark-suite/releases/tag/v0.9.1) antes de atualizar. Quem já usa a 0.9 não precisa fazer nada.
 
@@ -22,7 +22,7 @@ O app mostra quando uma campanha está medindo, e a sua medição espera a vez e
 - **Ir e voltar sem o mouse.** Numa medição, as setas ← e → passam para a anterior e a próxima, respeitando o filtro do Histórico. Alt+← ou o botão lateral do mouse voltam para a tela de antes, e Ctrl+T testa de qualquer lugar.
 - No terminal, `ispbench run` diz desde quando há outra medição e como esperar a vez (`--wait`).
 
-### Mudou
+### Mudado
 
 - **O app ficou mais leve e mais rápido,** medido com 6 mil medições no banco:
   - abre em 0,85 s, em vez de 1,04 s, e o terminal responde na metade do tempo;
@@ -30,7 +30,6 @@ O app mostra quando uma campanha está medindo, e a sua medição espera a vez e
   - a busca do Histórico não trava mais a digitação (eram 220 ms por letra);
   - relatórios, exportações, importações e imagens são feitos à parte: a janela continua respondendo (gerar um relatório com mapas a segurava por 2 segundos);
   - no Linux, a janela não para mais por um décimo de segundo enquanto o mapa ou uma análise faz contas.
-
 - Links, números e botões alinhados com o texto em todas as telas, e as listas vazias dizem por onde começar.
 
 ### Removido
