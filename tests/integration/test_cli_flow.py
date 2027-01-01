@@ -266,3 +266,21 @@ def test_the_computer_gets_a_name(tmp_path: Path, capsys: pytest.CaptureFixture[
     assert code == 0, out
     code, out = run_cli(capsys, "computer", "--db", db)
     assert code == 0 and "PC do escritório" in out
+
+
+def test_what_the_disk_refuses_is_said_in_a_sentence(
+    example_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A folder that cannot be made, a file that is no database, a number out of the calendar."""
+    wall = tmp_path / "arquivo"
+    wall.write_text("não sou uma pasta nem um banco de dados", encoding="utf-8")
+    db = ["--db", str(example_path)]
+    for args in (
+        ["report", str(wall / "x.html"), *db],
+        ["export", str(wall / "x.ispbench"), *db],
+        ["history", "--db", str(wall)],
+        ["campaign", "pause", "--hours", "1e12"],
+    ):
+        assert main(args) != 0
+        said = capsys.readouterr().err
+        assert said.strip() and "Traceback" not in said, args

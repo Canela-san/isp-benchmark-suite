@@ -230,14 +230,13 @@ class SettingsPage(Page):
         """Scroll to a part, for who asked for it here or in another screen."""
         if self.looked_for:
             self.search.clear()
-        card = self.sections.get(key)
-        if card is None:
-            return
 
         def go() -> None:
-            self.verticalScrollBar().setValue(card.mapTo(self.content, QPoint(0, 0)).y() - 24)
+            card = self.sections.get(key)  # the screen may have been drawn again meanwhile
+            if card is not None and self.content.isAncestorOf(card):
+                self.verticalScrollBar().setValue(card.mapTo(self.content, QPoint(0, 0)).y() - 24)
 
-        QTimer.singleShot(0, card, go)
+        QTimer.singleShot(0, self, go)
 
     # --- sections -------------------------------------------------------------------------------
 
@@ -757,7 +756,7 @@ class SettingsPage(Page):
     def _export(self) -> None:
         from datetime import datetime
 
-        from ispbench.exchange.ispbench_file import ExportOptions, export_file
+        from ispbench.exchange.ispbench_file import ExportOptions, ExportReport, export_file
 
         default = (
             Path(self._documents() or Path.home())
@@ -771,22 +770,24 @@ class SettingsPage(Page):
         target = Path(chosen)
         if target.suffix != ".ispbench":
             target = target.with_suffix(".ispbench")
-        try:
-            result = export_file(
-                self.ctx.db, target, ExportOptions(trim_route_hops=self.ctx.config.trim_route_hops)
-            )
-        except (OSError, ValueError) as exc:
-            dialogs.inform(self, tr("Não deu para exportar"), escape(str(exc)), error=True)
-            return
-        self.ctx.say(
-            tr("{runs} de {scenarios} em {path}").format(
-                runs=textfmt.runs(result.runs), path=result.path.name,
-                scenarios=trn("{n} cenário", "{n} cenários", result.scenarios).format(
-                    n=result.scenarios
+        options = ExportOptions(trim_route_hops=self.ctx.config.trim_route_hops)
+
+        def done(result: ExportReport) -> None:
+            self.ctx.say(
+                tr("{runs} de {scenarios} em {path}").format(
+                    runs=textfmt.runs(result.runs), path=result.path.name,
+                    scenarios=trn("{n} cenário", "{n} cenários", result.scenarios).format(
+                        n=result.scenarios
+                    ),
                 ),
-            ),
-            tr("Abrir a pasta"), lambda: desktop.open_path(result.path.parent),
-        )  # fmt: skip
+                tr("Abrir a pasta"), lambda: desktop.open_path(result.path.parent),
+            )  # fmt: skip
+
+        def failed(why: str) -> None:
+            dialogs.inform(self, tr("Não deu para exportar"), escape(why), error=True)
+
+        self.ctx.say(tr("Exportando…"))
+        self.ctx.chores.add(lambda db: export_file(db, target, options), done, failed)
 
     def _import(self) -> None:
         if self.busy():
@@ -799,33 +800,36 @@ class SettingsPage(Page):
 
     def bring(self, path: Path) -> None:
         """Import a file of the app, or say why not. A backup asks what to do with it."""
-        from ispbench.exchange.ispbench_file import InvalidExportError, import_file
+        from ispbench.exchange.ispbench_file import ImportReport, import_file
 
         if self.busy():
             return
         if archive.is_archive(path):
             self.backups.open(path)
             return
-        try:
-            result = import_file(self.ctx.db, path)
-        except (InvalidExportError, OSError, ValueError) as exc:
+
+        def done(result: ImportReport) -> None:
+            self.ctx.data_changed.emit()
+            self.ctx.say(
+                tr(
+                    "{runs} medições novas ({existing} já existiam), {scenarios} cenários novos."
+                ).format(
+                    runs=result.runs_added,
+                    existing=result.runs_existing,
+                    scenarios=len(result.scenarios_added),
+                )
+            )
+
+        def failed(why: str) -> None:
             dialogs.inform(
                 self,
                 tr("Arquivo recusado"),
-                tr("Nada foi importado: {reason}").format(reason=escape(str(exc))),
+                tr("Nada foi importado: {reason}").format(reason=escape(why)),
                 error=True,
             )
-            return
-        self.ctx.data_changed.emit()
-        self.ctx.say(
-            tr(
-                "{runs} medições novas ({existing} já existiam), {scenarios} cenários novos."
-            ).format(
-                runs=result.runs_added,
-                existing=result.runs_existing,
-                scenarios=len(result.scenarios_added),
-            )
-        )
+
+        self.ctx.say(tr("Importando…"))
+        self.ctx.chores.add(lambda db: import_file(db, path), done, failed)
 
     def busy(self) -> bool:
         """What replaces or erases data waits for a run that is about to write its own."""
@@ -883,6 +887,7 @@ class SettingsPage(Page):
             first,
         ):
             return
+        self.ctx.chores.settle()
         if not self.backups.settled():
             self.ctx.say(tr("Nada foi apagado, porque o backup não deu certo."))
             return

@@ -300,6 +300,8 @@ def test_every_screen_shows_all_its_words(
         other.show_screen(key)
         if key == "compare":
             settle(other)
+        if key == "isps":  # its numbers come from another thread
+            assert other.isps.away.wait()
         for _ in range(5):
             QApplication.processEvents()
         problems += [f"{key}: {p}" for p in cut(other)]

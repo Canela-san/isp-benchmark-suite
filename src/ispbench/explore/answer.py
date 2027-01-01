@@ -112,8 +112,8 @@ class Answer:
 
 
 def _headline(answer: Answer) -> tuple[str, str]:
-    sides = answer.sides
-    if not any(s.rows for s in sides):
+    sides = [s for s in answer.sides if s.rows]  # a line may have nothing with these filters
+    if not sides:
         return "", ""
     if len(sides) < 2:
         return _alone(sides[0]), ""

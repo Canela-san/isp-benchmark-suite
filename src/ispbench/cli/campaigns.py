@@ -295,7 +295,9 @@ def campaign_pause(
     query: OptionalQuery = None,
     hours: Annotated[
         float | None,
-        typer.Option("--hours", help="Todas voltam sozinhas depois deste tempo.", min=0.1),
+        typer.Option(
+            "--hours", help="Todas voltam sozinhas depois deste tempo.", min=0.1, max=24 * 365
+        ),
     ] = None,
     until_tomorrow: Annotated[
         bool, typer.Option("--until-tomorrow", help="Todas voltam sozinhas amanhã de manhã.")

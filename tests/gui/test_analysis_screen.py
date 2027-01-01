@@ -569,6 +569,7 @@ def test_everything_can_be_taken_out(
     takeaway.save_card(window.ctx, page, found)
     takeaway.save_data(window.ctx, page, found)
     takeaway.save_board_file(window.ctx, page, found)
+    page.ctx.chores.settle()
     made = {p.name: p for p in saved_as.iterdir() if p.is_file()}
     assert {p.suffix for p in made.values()} == {".pdf", ".png", ".html", ".csv", ".json"}
     chart = made["download-ao-longo-do-dia.csv"].read_text("utf-8-sig")
@@ -586,6 +587,7 @@ def test_everything_can_be_taken_out(
 
 def test_the_picture_has_the_theme_of_the_window(page: AnalysisPage, saved_as: Path) -> None:
     page._chart_asked(1, "image")
+    page.ctx.chores.settle()
     image = QImage(str(saved_as / "download-ao-longo-do-dia.png"))
     assert image.pixelColor(3, 3).name().upper() == LIGHT.surface
 

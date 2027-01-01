@@ -623,3 +623,15 @@ def test_who_is_steadier_is_only_said_when_it_is_known() -> None:
     assert findings._steadiest(_steady(("Sala", 95, 2, 9), ("Quarto", 93, 2, 9))) == (
         "Todos são parecidos: muito estável."
     )
+
+
+def test_a_line_with_nothing_in_it_does_not_stop_the_analysis() -> None:
+    """Two lines were asked for, and with these filters only one of them has something to say."""
+    items = [item("a", START + timedelta(days=n), download_mbps=500.0 + n) for n in range(6)]
+    full = Side("Tudo", (), "#123456")
+    empty = Side("Cozinha", (Filter("room", ("Cozinha",)),), "#654321")
+    alone = answer(table_of(items), Board(sides=(full,), views=EVERY)).headline
+    for sides in ((full, empty), (empty, full), (empty, full, empty)):
+        found = answer(table_of(items), Board(sides=sides, views=EVERY))
+        assert found.headline == alone != "" and found.comparisons == []
+    assert answer(table_of(items), Board(sides=(empty, empty), views=EVERY)).headline == ""

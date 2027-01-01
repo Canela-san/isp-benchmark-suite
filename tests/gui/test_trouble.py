@@ -9,7 +9,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QEvent
+from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout
 from pytestqt.qtbot import QtBot
 
 from ispbench import paths
@@ -17,6 +18,7 @@ from ispbench.config import Config
 from ispbench.gui import dialogs, recover, theme, trouble
 from ispbench.gui.context import AppContext
 from ispbench.gui.main_window import MainWindow
+from ispbench.gui.widgets import Page, clear_layout
 from ispbench.storage import (
     Database,
     SchemaTooNewError,
@@ -182,3 +184,22 @@ def test_data_of_another_app_and_a_full_disk(
     clicks.extend(["Tentar de novo", "Fechar"])
     assert recover.open_data(full, tmp_path / "x.db") is None
     assert len(tries) == 2 and "disk is full" in told[-1]
+
+
+def test_a_piece_drawn_again_does_not_get_its_old_cards_back(qtbot: QtBot) -> None:
+    """The window changes of size between the piece being drawn again and Qt throwing the old one
+    away. With the old cards back in the old grid, the app fell."""
+    page = Page()
+    qtbot.addWidget(page)
+    inside = QVBoxLayout()
+    page.add(inside)
+    page.resize(900, 600)
+    page.show()
+    old = page.flow([QLabel("um cartão") for _ in range(4)], most=3)
+    inside.addLayout(old)
+    assert old.count() == 4
+    clear_layout(inside)
+    page.resize(700, 600)
+    assert old.count() == 0
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    page.resize(800, 600)

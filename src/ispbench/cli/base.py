@@ -6,14 +6,18 @@ field names of the data format.
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import json
+import os
+import sqlite3
 import sys
 from pathlib import Path
 from typing import Annotated, Any
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 from typer.main import get_command
 
@@ -200,4 +204,15 @@ def main(argv: list[str] | None = None) -> int:
     except CliError as exc:
         errors.print(tr("[red]Erro:[/] {exc}").format(exc=exc))
         return exc.code
+    except BrokenPipeError:  # who was reading had enough, like ``| head``
+        with contextlib.suppress(OSError):
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 1
+    except OSError as exc:  # a folder that is not there, a disk that is full
+        errors.print(tr("[red]Erro:[/] {exc}").format(exc=escape(str(exc))))
+        return 1
+    except sqlite3.DatabaseError as exc:
+        why = escape(str(exc))
+        errors.print(tr("[red]Erro:[/] o banco de dados não respondeu: {why}").format(why=why))
+        return 1
     return 0

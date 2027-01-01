@@ -361,6 +361,8 @@ class Plot(QWidget):
             self.update()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt
+        if self._still is None:
+            return  # not drawn yet, or about to be drawn again: nothing is where it was
         place = event.position()
         self._point(self.spot_at(place.x(), place.y()))
         if self.spot is None:

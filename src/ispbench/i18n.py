@@ -20,6 +20,7 @@ import locale
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import cache
 from importlib import resources
 
@@ -28,6 +29,9 @@ LANGUAGES = {"pt_BR": "Português (Brasil)", "en": "English"}
 """Code and name of each language, each in its own language."""
 
 _current = SOURCE
+_for_now: ContextVar[str | None] = ContextVar("language", default=None)
+"""Another one for a moment, only for who asked: a report being made in another thread does not
+change the language of the window."""
 
 
 def N_(text: str) -> str:  # noqa: N802 - the usual name of the gettext marker
@@ -49,9 +53,10 @@ def _catalog(code: str) -> dict[str, str]:
 
 def tr(text: str) -> str:
     """The text in the current language."""
-    if _current == SOURCE:
+    code = _for_now.get() or _current
+    if code == SOURCE:
         return text
-    return _catalog(_current).get(text, text)
+    return _catalog(code).get(text, text)
 
 
 def trn(singular: str, plural: str, n: float) -> str:
@@ -60,7 +65,7 @@ def trn(singular: str, plural: str, n: float) -> str:
 
 
 def language() -> str:
-    return _current
+    return _for_now.get() or _current
 
 
 def set_language(code: str) -> str:
@@ -98,13 +103,11 @@ def system_language() -> str:
 @contextmanager
 def using(code: str) -> Iterator[None]:
     """Another language for a moment (the report is always in Portuguese, for now)."""
-    global _current
-    previous = _current
-    _current = normalize(code)
+    before = _for_now.set(normalize(code))
     try:
         yield
     finally:
-        _current = previous
+        _for_now.reset(before)
 
 
 __all__ = [

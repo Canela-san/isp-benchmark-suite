@@ -107,3 +107,24 @@ def test_medium_text() -> None:
     i18n.set_language("en")
     assert labels.medium_text(Medium.ETHERNET) == "Ethernet"
     assert labels.medium_text(Medium.WIFI, None, 2.4) == "Wi-Fi 2.4 GHz"
+
+
+def test_another_language_for_a_moment_is_only_for_who_asked() -> None:
+    """A report made in another thread does not change the language of the window."""
+    import threading
+
+    inside, leave, seen = threading.Event(), threading.Event(), []
+
+    def report() -> None:
+        with i18n.using("en"):
+            seen.append(i18n.tr("Configurações"))
+            inside.set()
+            leave.wait(5)
+
+    made = threading.Thread(target=report)
+    made.start()
+    assert inside.wait(5)
+    assert i18n.tr("Configurações") == "Configurações" and i18n.language() == "pt_BR"
+    leave.set()
+    made.join()
+    assert seen == ["Settings"]

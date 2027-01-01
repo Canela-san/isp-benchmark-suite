@@ -305,3 +305,28 @@ def test_nothing_measured_makes_empty_files(qtbot: QtBot, tmp_path: Path) -> Non
     paper.write_pdf([nothing], tmp_path / "vazio.pdf")
     assert "Vazio" in paper.page([nothing])
     assert paper.share_card(nothing).width() == 1200
+
+
+def test_the_mouse_over_a_chart_not_drawn_yet_or_with_nothing(qtbot: QtBot, whole: Answer) -> None:
+    """A chart is under the mouse as soon as it is made, before the first time it is drawn."""
+    nothing = answer(table_of([]), Board("Vazio", views=EVERY))
+
+    def over(plot: Plot) -> None:
+        for x in range(0, plot.width(), 90):
+            for y in range(0, plot.height(), 40):
+                place = QPointF(x, y)
+                QApplication.sendEvent(plot, QMouseEvent(
+                    QEvent.Type.MouseMove, place, place, Qt.MouseButton.NoButton,
+                    Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+                ))  # fmt: skip
+
+    for found in (whole, nothing):
+        for chart in found.charts:
+            for part in chart.parts:
+                plot = plot_for(LIGHT, part.data, chart.view, list(COLORS), chart.scale)
+                qtbot.addWidget(plot)
+                plot.resize(520, plot.height_at(520))
+                over(plot)
+                assert plot.spot is None
+                plot.grab()
+                over(plot)

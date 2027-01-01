@@ -860,8 +860,13 @@ class Page(QScrollArea):
         return min(self.most, room)
 
     def _arrange_again(self) -> None:
-        # A piece of a screen may be drawn again by itself, and take its layout along.
-        self._fits = [(part, arrange) for part, arrange in self._fits if isValid(part)]
+        # A piece of a screen may be drawn again by itself, and take its layout along. Until Qt
+        # throws it away it is still there, but out of the screen: putting the old cards back in it
+        # would leave it with cards that are gone, and the app would fall when it goes too.
+        self._fits = [
+            (part, arrange) for part, arrange in self._fits
+            if isValid(part) and not (isinstance(part, QLayout) and part.parent() is None)
+        ]  # fmt: skip
         for _, arrange in self._fits:
             arrange(self._room())
 

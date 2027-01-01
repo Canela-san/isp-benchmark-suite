@@ -63,7 +63,7 @@ from ispbench.gui.rooms import RoomCombo
 from ispbench.gui.run_card import run_picture, run_text
 from ispbench.gui.small_drawings import UsualStrip, usual_text
 from ispbench.gui.tags import TagsLine
-from ispbench.gui.takeaway import ask_path, save_picture, write
+from ispbench.gui.takeaway import ask_path, write_picture
 from ispbench.gui.timeline import CutStrip
 from ispbench.gui.widgets import (
     CARD_MARGINS,
@@ -370,7 +370,7 @@ class RunPage(Page):
             path = ask_path(self, tr("Salvar imagem"), tr("resultado"), kinds)
             if path is not None:
                 picture = run_picture(item, self.scenario)
-                write(self.ctx, self, path, partial(save_picture, picture), show=True)
+                write_picture(self.ctx, self, path, picture, show=True)
 
     def _where(self, run: Run, scenario: Scenario, together: list[str]) -> QHBoxLayout:
         """In which room it was: easy to forget to change before a test, so easy to change after.

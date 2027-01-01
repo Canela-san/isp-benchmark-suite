@@ -58,6 +58,7 @@ from ispbench.gui.plan.spot_run import SpotRun
 from ispbench.gui.plan.tools import all_tools
 from ispbench.gui.plan.view import View
 from ispbench.gui.plan.walls_table import WallsDialog
+from ispbench.gui.takeaway import write_picture
 from ispbench.gui.theme import LIGHT
 from ispbench.gui.widgets import Card, Page, button, column, empty_state, label, link
 from ispbench.gui.widgets import row as in_row
@@ -1562,10 +1563,10 @@ class MapPage(QWidget):
         path, kind = asked
         if path.suffix.lower() == ".svg" or kind == drawing:
             path, data = path.with_suffix(".svg"), output.svg(figures[0])
+            self._keep(path, lambda: path.write_bytes(data))
         else:
             made = output.picture(figures[0], clear=kind == clear)
-            path, data = path.with_suffix(".png"), output.png(made)
-        self._keep(path, lambda: path.write_bytes(data))
+            write_picture(self.ctx, self, path.with_suffix(".png"), made)
 
     def _copy_picture(self) -> None:
         figures = self._figures()

@@ -32,8 +32,8 @@ Com 6 mil medições, antes e depois, neste computador de teste:
 | | Antes | Depois |
 |---|---|---|
 | Abrir o app instalado | 1,04 s | 0,85 s |
-| `ispbench --version`, instalado | 0,80 s | 0,38 s |
-| Abrir o Histórico pela primeira vez | 340 ms | menos de 100 ms |
+| `ispbench --version`, instalado | 0,80 s | 0,43 s |
+| Abrir o Histórico pela primeira vez | 340 ms | 110 ms |
 | Cada letra na busca do Histórico | 220 ms | menos de 1 ms, e a lista 0,1 s depois |
 | Maior parada enquanto o mapa recalcula | 150 ms | 30 ms |
 

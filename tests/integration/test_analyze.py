@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import csv
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -83,3 +86,18 @@ def test_what_it_does_not_know_is_said(example_path: Path, tmp_path: Path) -> No
     assert "use .html" in run(example_path, "--out", str(tmp_path / "x.docx"), code=1)
     listed = run(example_path, "--list")
     assert all(panel.title in listed for panel in READY)
+
+
+def test_drawings_without_a_display(example_path: Path, tmp_path: Path) -> None:
+    """By SSH there is no screen, and some desktops choose a platform for every program."""
+    pytest.importorskip("PySide6")
+    target = tmp_path / "sem-tela.png"
+    bare = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
+    done = subprocess.run(  # noqa: S603 - our own program
+        [sys.executable, "-m", "ispbench", "analyze", "isps", "--db", str(example_path),
+         "--out", str(target)],
+        env={**bare, "QT_QPA_PLATFORM": "wayland;xcb"}, capture_output=True, text=True, timeout=60,
+        check=False,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    assert target.read_bytes().startswith(b"\x89PNG")

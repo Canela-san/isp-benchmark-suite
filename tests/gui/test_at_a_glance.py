@@ -235,6 +235,7 @@ def test_a_result_in_words_and_as_a_picture(
     monkeypatch.setattr("ispbench.gui.pages.run.ask_path", lambda *_: target)
     monkeypatch.setattr(takeaway.desktop, "open_path", lambda _: True)
     window.run_page._share(bundle, "file")
+    ctx.chores.settle()
     assert target.read_bytes().startswith(b"\x89PNG")
 
 

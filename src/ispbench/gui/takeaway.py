@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QStandardPaths
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtWidgets import QFileDialog, QWidget
 
 from ispbench.explore import export
@@ -56,21 +56,34 @@ def write(ctx: AppContext, parent: QWidget, path: Path, save: Callable[[Path], o
     except OSError as exc:
         dialogs.inform(parent, tr("Não deu para guardar"), str(exc), error=True)
         return False
+    _written(ctx, path, show=show)
+    return True
+
+
+def _written(ctx: AppContext, path: Path, *, show: bool) -> None:
     if show and desktop.open_path(path):
         ctx.say(tr("Guardado em {path}").format(path=path))
     else:
         ctx.say(tr("Guardado em {path}").format(path=path), tr("Abrir"),
                 lambda: desktop.open_path(path))  # fmt: skip
-    return True
 
 
 def _text(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8", newline="")
 
 
-def save_picture(image: object, path: Path) -> None:
-    if not image.save(str(path)):  # type: ignore[attr-defined]
-        raise OSError(tr("Não deu para escrever em {path}").format(path=path))
+def write_picture(ctx: AppContext, parent: QWidget, path: Path, image: QImage, *,
+                  show: bool = False) -> None:  # fmt: skip
+    """Squeezing a big picture takes a second, which the window does not have to wait for."""
+
+    def work(_: object) -> None:
+        if not image.save(str(path)):
+            raise OSError(tr("Não deu para escrever em {path}").format(path=path))
+
+    def failed(why: str) -> None:
+        dialogs.inform(parent, tr("Não deu para guardar"), why, error=True)
+
+    ctx.chores.add(work, lambda _: _written(ctx, path, show=show), failed)
 
 
 # --- one chart ------------------------------------------------------------------------------------
@@ -94,13 +107,12 @@ def save_chart(ctx: AppContext, parent: QWidget, answer: Answer, chart: ChartAns
     if path is None:
         return
 
-    def save(target: Path) -> None:
-        if target.suffix.lower() == ".svg":
-            target.write_bytes(paper.chart_svg(answer, chart, ctx.tokens))
-        else:
-            save_picture(paper.chart_picture(answer, chart, ctx.tokens), target)
-
-    write(ctx, parent, path, save)
+    if path.suffix.lower() == ".svg":
+        write(
+            ctx, parent, path, lambda p: p.write_bytes(paper.chart_svg(answer, chart, ctx.tokens))
+        )
+    else:
+        write_picture(ctx, parent, path, paper.chart_picture(answer, chart, ctx.tokens))
 
 
 def save_chart_data(ctx: AppContext, parent: QWidget, chart: ChartAnswer) -> None:
@@ -136,8 +148,7 @@ def save_board_picture(ctx: AppContext, parent: QWidget, answer: Answer,
                        tokens: Tokens | None = None) -> None:  # fmt: skip
     path = ask_path(parent, tr("Guardar imagem"), _name(answer), ((tr("Imagem PNG"), ".png"),))
     if path is not None:
-        picture = paper.board_picture(answer, tokens or ctx.tokens)
-        write(ctx, parent, path, lambda p: save_picture(picture, p))
+        write_picture(ctx, parent, path, paper.board_picture(answer, tokens or ctx.tokens))
 
 
 def copy_board(ctx: AppContext, answer: Answer) -> None:
@@ -149,9 +160,7 @@ def save_card(ctx: AppContext, parent: QWidget, answer: Answer) -> None:
     path = ask_path(parent, tr("Cartão para compartilhar"), _name(answer),
                     ((tr("Imagem PNG"), ".png"),))  # fmt: skip
     if path is not None:
-        write(
-            ctx, parent, path, lambda p: save_picture(paper.share_card(answer, LIGHT), p), show=True
-        )
+        write_picture(ctx, parent, path, paper.share_card(answer, LIGHT), show=True)
 
 
 def save_data(ctx: AppContext, parent: QWidget, answer: Answer) -> None:

@@ -23,6 +23,7 @@ from ispbench.detect import Provider
 from ispbench.domain import Computer, Scenario
 from ispbench.domain.clock import utc_now
 from ispbench.gui import threads
+from ispbench.gui.chores import Chores
 from ispbench.gui.connected import Connected
 from ispbench.gui.going import Going
 from ispbench.gui.theme import Tokens
@@ -98,6 +99,8 @@ class AppContext(QObject):
         self.going.ended.connect(lambda _: self.data_changed.emit())
         with contextlib.suppress(sqlite3.OperationalError):
             empty_old_trash(self.db)  # a run being saved right now is no reason not to open
+        self.chores = Chores(db_path, self)
+        """Files that take a while, made while the window stays free."""
         self._rooms: dict[str, str | None] = {}
         self.away_since = "" if example else settings.seen_at
         """When the person was last here, while what happened since is still to be told."""
@@ -327,6 +330,7 @@ class AppContext(QObject):
         self._closing.set()
         if self._tidying is not None:
             self._tidying.join(timeout=5)
+        self.chores.close()
         self.db.close()
         if not self.damaged:
             with contextlib.suppress(OSError):

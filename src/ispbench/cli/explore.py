@@ -332,7 +332,9 @@ def _write(found: Answer, path: Path, *, dark: bool) -> None:
         if kind == ".csv":
             path.write_text("\ufeff" + export.runs_csv(found), encoding="utf-8", newline="")
             return
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # no window, not even a display
+        # No window, not even a display: by SSH or from a timer there is none. Some desktops already
+        # choose one for every program, and with none to open, Qt ends ours on the spot.
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
         try:
             from PySide6.QtWidgets import QApplication
         except ImportError as exc:

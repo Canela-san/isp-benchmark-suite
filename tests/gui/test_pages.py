@@ -172,9 +172,11 @@ def test_export_then_import(
         getOpenFileName=(str(target.with_suffix(".ispbench")), ""),
     )
     window.settings._export()
+    window.ctx.chores.settle()
     assert target.with_suffix(".ispbench").exists()
     assert window.toast.text.text() == "10 medições de 2 cenários em backup.ispbench"
     window.settings._import()
+    window.ctx.chores.settle()
     said = "0 medições novas (10 já existiam), 0 cenários novos."
     assert window.toast.text.text() == said and not answers.told
 
@@ -187,6 +189,7 @@ def test_a_damaged_file_is_refused(
     bad.write_bytes(b"not a zip")
     fake_files(monkeypatch, getOpenFileName=(str(bad), ""))
     window.settings._import()
+    window.ctx.chores.settle()
     assert answers.told[-1][0] == "Arquivo recusado"
     assert ctx.db.scenarios.count() == 0
 

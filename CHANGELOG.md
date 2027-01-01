@@ -28,6 +28,7 @@ O app mostra quando uma campanha está medindo, e a sua medição espera a vez e
   - abre em 0,85 s, em vez de 1,04 s, e o terminal responde na metade do tempo;
   - a primeira vez em cada tela não espera mais: o app prepara todas no tempo livre, sem atrapalhar quem está usando nem uma medição;
   - a busca do Histórico não trava mais a digitação (eram 220 ms por letra);
+  - relatórios, exportações, importações e imagens são feitos à parte: a janela continua respondendo (gerar um relatório com mapas a segurava por 2 segundos);
   - no Linux, a janela não para mais por um décimo de segundo enquanto o mapa ou uma análise faz contas.
 
 - Links, números e botões alinhados com o texto em todas as telas, e as listas vazias dizem por onde começar.
@@ -41,6 +42,10 @@ O app mostra quando uma campanha está medindo, e a sua medição espera a vez e
 
 - **Letras cortadas ao meio ao criar uma campanha,** numa tela mais baixa do que a janela. Agora nenhuma janela do app espreme os campos: o que não cabe rola, e os botões ficam sempre à vista. Um teste abre todas elas numa tela pequena, nos dois idiomas, e confere cada palavra.
 - **O app podia fechar sozinho** ao trocar de tema ou de idioma, ou ao sair, com alguma resposta ainda a caminho (a procura de versão nova, a leitura da rede).
+- **O app podia fechar sozinho** também ao mudar o tamanho da janela logo depois de trocar de aba ou de medição.
+- **A Análise parava com erro** quando uma das duas linhas não tinha nenhuma medição naquele filtro.
+- Passar o mouse num gráfico que acabava de aparecer podia dar erro.
+- No terminal, `ispbench analyze --out` não gravava desenhos sem uma tela aberta (por SSH, por exemplo) em áreas de trabalho como o COSMIC. E uma pasta proibida, um disco cheio ou um banco danificado agora dão uma frase, e não um erro técnico.
 - **Apagar todos os dados não funcionava para quem tem uma planta desenhada.** O app dizia "Algo deu errado aqui" e não apagava nada.
 - **Atualizar o app no meio de uma medição de campanha** fazia o agendamento terminar com erro no fim. A medição ficava guardada, mas o aviso não saía.
 - Em Cenários, com a janela estreita, o segundo cartão passava da borda.

@@ -174,6 +174,7 @@ def test_a_file_dropped_on_the_window(two: MainWindow, tmp_path: Path) -> None:
     where, keys = QPointF(400, 400), Qt.KeyboardModifier.NoModifier
     drop = QDropEvent(where, Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton, keys)
     two.dropEvent(drop)
+    two.ctx.chores.settle()
     brought = two.ctx.db.scenarios.get(there.id)
     assert brought == there.to_share() and brought.price_month is None
 
@@ -256,6 +257,7 @@ def test_complaining(two: MainWindow, monkeypatch: pytest.MonkeyPatch, tmp_path:
     monkeypatch.setattr("ispbench.gui.reports.desktop.open_path", lambda *_: True)
     assert page.found is not None and page.found.active is not None and page.found.news
     page._report(page.found.active, page.found.news, ctx.db.contacts.list(active.id))
+    ctx.chores.settle()
     text = file.read_text(encoding="utf-8")
     assert "2026-77" in text and "Reclamação sobre a internet" in text
     page._forget_contact(ctx.db.contacts.list()[0])
