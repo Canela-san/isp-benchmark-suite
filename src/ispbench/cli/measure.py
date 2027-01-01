@@ -16,6 +16,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -44,6 +45,7 @@ from ispbench.lan.protocol import LanError
 from ispbench.measured import summarize, tidy
 from ispbench.runner.awake import awake
 from ispbench.runner.connections import AUTO, NoSuchConnectionError, pick
+from ispbench.runner.live import Broadcast
 from ispbench.runner.lock import RunInProgressError, RunLock
 from ispbench.runner.profiles import PROFILES, ProfileSpec
 from ispbench.runner.toolkit import Toolkit
@@ -404,7 +406,8 @@ def run(
         lock = RunLock(lock_path(db_path), wait_s=wait)
         lock.acquire()
     except RunInProgressError as exc:
-        raise CliError(str(exc), code=3) from exc
+        hint = tr("Para esperar a vez, use --wait 900")
+        raise CliError(f"{exc}. {hint}", code=3) from exc
     try:
         with Database.open(db_path) as db:
             target = resolve_scenario(db, scenario, create_default=True)
@@ -432,6 +435,7 @@ def run(
                 control=control,
                 against=against,
                 links=links,
+                lock=lock,
             )
     except NoSuchConnectionError as exc:
         raise CliError(str(exc)) from exc
@@ -495,11 +499,13 @@ def measure(
     against: tuple[str | None, str] | None = None,
     links: Sequence[Link | None] = (None,),
     no_speed: str | None = None,
+    lock: RunLock | None = None,
 ) -> list[RunBundle]:
     """Run, save and show one measurement, or one for each of ``links``, in order. Interrupted, it
     saves what it has and exits 130. ``against`` is the partner computer of a test of the home
     network: its address, or ``None`` to look for it, and its code. ``no_speed``: why ``spec`` came
-    without the speed test, to keep with the run."""
+    without the speed test, to keep with the run. ``lock``: the one this run holds, beside which it
+    tells what it is doing to whoever wants to follow (``ispbench.runner.live``)."""
     from ispbench.cli.lan import partner_session
     from ispbench.lan.measure import LanRunner
     from ispbench.runner.core import Runner
@@ -533,6 +539,27 @@ def measure(
 
         def sink(event: dict[str, Any]) -> None:
             return None
+
+    live: Broadcast | None = None
+    if lock is not None:
+        campaign = db.campaigns.get(campaign_id) if campaign_id else None
+        told = live = Broadcast(
+            lock,
+            {
+                "campaign_id": campaign_id,
+                "campaign": campaign.title if campaign else None,
+                "scenario_id": scenario.id,
+                "scenario": scenario.title,
+                "room": room,
+                "profile": str(spec.profile),
+                "legs": len(links),
+            },
+        )
+        show = sink
+
+        def sink(event: dict[str, Any]) -> None:
+            show(event)
+            told.tell(event)
 
     options: dict[str, Any] = {
         "trigger": Trigger.SCHEDULED if campaign_id else Trigger.MANUAL,
@@ -573,6 +600,8 @@ def measure(
         loop, task = asyncio.get_running_loop(), asyncio.current_task()
         if control:
             _watch_stdin(loop, task)
+        if live is not None and task is not None:
+            live.when_asked_to_stop(partial(loop.call_soon_threadsafe, task.cancel))
         if task is not None:
             # Signing out or shutting down ends a scheduled run: keep what it measured.
             with contextlib.suppress(NotImplementedError, RuntimeError, ValueError):
@@ -600,7 +629,7 @@ def measure(
 
     start = time.monotonic()
     try:
-        with contextlib.nullcontext() if simulate else awake():
+        with contextlib.nullcontext() if simulate else awake(), live or contextlib.nullcontext():
             if view is not None:
                 with Live(view, console=console, refresh_per_second=4, transient=True):
                     run_through(work())

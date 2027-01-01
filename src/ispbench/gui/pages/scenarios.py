@@ -194,7 +194,7 @@ class ScenariosPage(Page):
         ).format(n=thrown)
 
     def delete(self, scenario: Scenario, runs: int) -> None:
-        if self.ctx.measuring():
+        if self.ctx.measuring() or self.ctx.going.on:
             dialogs.inform(
                 self,
                 tr("Uma medição está em andamento"),

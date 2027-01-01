@@ -45,6 +45,8 @@ from ispbench.domain.models import Arranged
 from ispbench.environment import connection_of
 from ispbench.gui import dialogs, icons, motion, news
 from ispbench.gui.context import AppContext
+from ispbench.gui.going import Over
+from ispbench.gui.measure import BUSY, failure_text
 from ispbench.gui.pages.home import HomePage
 from ispbench.gui.pages.measuring import MeasuringPage
 from ispbench.gui.toast import Toast
@@ -128,6 +130,19 @@ class MainWindow(QMainWindow):
         self.measuring = MeasuringPage(ctx)
         self.measuring.done.connect(self._measured)
         self.measuring.failed.connect(self._measure_failed)
+        self.measuring.late.connect(self._too_late)
+        self.measuring.instead.connect(self._instead)
+        self.measuring.given_up.connect(self._give_up_turn)
+        self._turn: str | None = None
+        """What the person asked to measure, when somebody else was measuring: it is next."""
+        self._closed = False
+        ctx.going.began.connect(self._other_began)
+        ctx.going.told.connect(self.measuring.hear)
+        ctx.going.moved.connect(self._other_moved)
+        ctx.going.ended.connect(self._other_ended)
+        if ctx.going.on:  # it began with the window that this one replaces
+            self.measuring.follow()
+            self.measuring.hear(ctx.going.story())
         ctx.measuring = lambda: any(self._running(key) for key in ("measuring", "lan", "map"))
         self.toast = Toast(self)
         ctx.said.connect(self.toast.say)
@@ -209,6 +224,7 @@ class MainWindow(QMainWindow):
         self.home.open_isps.connect(self._open_isps)
         self.home.follow.connect(self.follow)
         self.home.go.connect(self._go)
+        self.home.watch.connect(self.watch)
         self.home.compare_sides.connect(self._compare_pair)
         self.home.compare_rooms.connect(self._compare_rooms)
         self._think = QTimer(self, singleShot=True, interval=THINK_MS)
@@ -317,6 +333,7 @@ class MainWindow(QMainWindow):
         page.open_run.connect(lambda run_id: self.open_run(run_id, "detail"))
         page.create_scenario.connect(self._create_scenario)
         page.open_rules.connect(self._show_rules)
+        page.watch.connect(self.watch)
         return page
 
     @cached_property
@@ -760,26 +777,32 @@ class MainWindow(QMainWindow):
         self._open_settings("campaigns")
 
     def _show_live(self, key: str) -> None:
-        """The sidebar's way back to a run that is going, or to a result that just came out."""
-        running = self.measuring.running
-        if running:
-            self.live.setText("  " + tr("Medindo… ver"))
+        """The sidebar's way back to a run that is going, whoever started it, or to a result that
+        just came out."""
+        going, text, tip = self.ctx.going, "", ""
+        where: str | None = None
+        if self.measuring.running:
+            text, where = tr("Medindo… ver"), "measuring"
         elif self.ready is not None:
-            self.live.setText("  " + tr("Resultado pronto: ver"))
+            text = tr("Resultado pronto: ver")
+        elif going.on:
+            campaign = going.about is not None and going.about.campaign_id is not None
+            text = tr("Campanha medindo") if campaign else tr("Medindo… ver")
+            tip, where = f"{going.who()}. {going.doing()}", "measuring"
         elif self._running("sitting"):
-            self.live.setText("  " + tr("Acompanhando… ver"))
-        self.live.setAccessibleName(self.live.text().strip())
-        following = self._running("sitting") and key != "sitting"
-        self.live.setVisible(
-            (running and key != "measuring") or self.ready is not None or following
-        )
+            text, where = tr("Acompanhando… ver"), "sitting"
+        self.live.setText(f"  {text}")
+        self.live.setAccessibleName(text)
+        self.live.setToolTip(tip or text)
+        self.live.setVisible(bool(text) and where != key)
 
     def _live_clicked(self) -> None:
-        if self.ready is None:
-            self.show_screen("measuring" if self.measuring.running else "sitting")
-            return
-        run_id, mode = self.ready
-        self.open_run(run_id, mode)
+        if self.ready is not None and not self.measuring.running:
+            self.open_run(*self.ready)
+        elif self.measuring.running or self.ctx.going.on:
+            self.watch()
+        else:
+            self.show_screen("sitting")
 
     def place(self) -> tuple[str, ...]:
         """Where the person is, for the window that replaces this one."""
@@ -793,6 +816,8 @@ class MainWindow(QMainWindow):
     def take_over(self, old: MainWindow) -> None:
         """Continue from the window this one replaces."""
         self.ready = old.ready
+        self._turn = old._turn
+        self.measuring.wait_turn(self._turn is not None)
         self.go_to(old.place())
 
     def go_to(self, place: tuple[str, ...]) -> None:
@@ -878,7 +903,9 @@ class MainWindow(QMainWindow):
             self.ctx.set_active(scenario.id)
         self.start_measurement(purpose)
 
-    def start_measurement(self, purpose: str = "test") -> None:
+    def start_measurement(self, purpose: str = "test", *, show: bool = True) -> None:
+        """``show``: go to the screen of the run. Not when the person is elsewhere and it is the
+        turn of theirs."""
         if self.measuring.running:
             self.show_screen("measuring")
             return
@@ -887,6 +914,9 @@ class MainWindow(QMainWindow):
                 self.show_screen(key)
                 return
         self.ready = None
+        if self.ctx.going.look():
+            self._wait_turn(purpose)
+            return
         scenario = self.ctx.active_scenario()
         if scenario is None:
             from ispbench.gui.pages.scenarios import edit_scenario
@@ -906,7 +936,10 @@ class MainWindow(QMainWindow):
             dialogs.inform(self, tr("A medição não começou"), str(exc), error=True)
             return
         self.home.refresh()
-        self.show_screen("measuring")
+        if show:
+            self.show_screen("measuring")
+        else:
+            self._show_live(self._current())
 
     def _measured(self, run_id: str, status: str, purpose: str) -> None:
         self.ctx.data_changed.emit()
@@ -922,7 +955,7 @@ class MainWindow(QMainWindow):
             else:
                 # Busy elsewhere, perhaps writing: say it is ready instead of changing the screen.
                 self.ready = (run_id, mode)
-        self._show_live(self.place()[0])
+        self._show_live(self._current())
         announce(self, tr("A medição terminou."))
         self.measurement_over.emit()
 
@@ -930,9 +963,76 @@ class MainWindow(QMainWindow):
         self.home.refresh()
         if self.pages.currentWidget() is self.measuring:
             self.show_screen("home")
-        self._show_live(self.place()[0])
+        self._show_live(self._current())
         dialogs.inform(self, tr("A medição não aconteceu"), message, error=True)
         self.measurement_over.emit()
+
+    # --- the run of somebody else ---------------------------------------------------------------
+
+    def watch(self) -> None:
+        """Follow what is being measured now, by whoever it is."""
+        self.show_screen("measuring" if self.measuring.running or self.ctx.going.on else "home")
+
+    def _other_began(self) -> None:
+        self.measuring.follow()
+        self._show_live(self._current())
+
+    def _other_moved(self) -> None:
+        self._show_live(self._current())
+
+    def _wait_turn(self, purpose: str) -> None:
+        self._turn = purpose
+        self.show_screen("measuring")
+        self.measuring.wait_turn(True)
+
+    def _give_up_turn(self) -> None:
+        self._turn = None
+        self.measuring.wait_turn(False)
+
+    def _instead(self) -> None:
+        """The campaign loses this moment; what it measured until now is kept."""
+        self.measuring.cancel()
+
+    def _too_late(self, purpose: str) -> None:
+        """Somebody else began in the same second: wait for the turn instead of an error."""
+        self.home.refresh()
+        if self.ctx.going.look():
+            self._wait_turn(purpose)
+        else:
+            self._measure_failed(failure_text(BUSY, ""))
+
+    def _other_ended(self, over: Over) -> None:
+        if self._closed:
+            return  # the turn of the person went to the window that replaced this one
+        here = self.pages.currentWidget() is self.measuring and not self.measuring.running
+        self.measuring.over()
+        purpose, self._turn = self._turn, None
+        if purpose is not None:
+            self.start_measurement(purpose, show=here)
+            return
+        known = over.run_id is not None and self.ctx.db.runs.exists(over.run_id)
+        if here and known and over.run_id is not None:
+            self._run_origin = "home"
+            self.show_screen("run" if self.run_page.show_run(over.run_id, "result") else "home")
+        elif here:
+            self.show_screen("home")
+        self._show_live(self._current())
+        if not here or not known:
+            self._tell_ended(over, known=known)
+        announce(self, tr("A medição terminou."))
+        self.measurement_over.emit()
+
+    def _tell_ended(self, over: Over, *, known: bool) -> None:
+        campaign = over.about.campaign
+        if over.run_id is None or not known:
+            self.ctx.say(tr("A medição em andamento parou antes do fim."))
+            return
+        text = (
+            tr("A campanha “{title}” terminou de medir.").format(title=campaign)
+            if campaign
+            else tr("A medição terminou.")
+        )
+        self.ctx.say(text, tr("Ver o resultado"), partial(self.open_run, over.run_id, "result"))
 
     # --- assistant ------------------------------------------------------------------------------
 
@@ -963,6 +1063,7 @@ class MainWindow(QMainWindow):
     def shut_down(self) -> None:
         """This window goes away (closed, or replaced by one in another language)."""
         self._think.stop()
+        self._closed = True
         for page in self.made.values():
             end = getattr(page, "shut_down", None)
             if end is not None:

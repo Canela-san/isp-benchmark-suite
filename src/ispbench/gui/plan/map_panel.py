@@ -192,11 +192,15 @@ class Standing:
     again: bool = False
     walking: str = ""
     """``2 de 9``, on the guided walk."""
+    waiting: bool = False
+    """Somebody else is measuring, and this place is next."""
 
 
 class MapPanel(QScrollArea):
     measure = Signal()
     cancel = Signal()
+    instead = Signal()
+    """End the run of somebody else, and measure here now."""
     see = Signal()
     care = Signal()
     """What else can be done with the place chosen."""
@@ -243,6 +247,10 @@ class MapPanel(QScrollArea):
         self.go = button(tr("Medir aqui"), "primary", icon_name="map-pin", tokens=t,
                          on_click=self.measure.emit)  # fmt: skip
         self.cancel_button = button(tr("Cancelar"), on_click=self.cancel.emit)
+        self.instead_button = button(tr("Medir agora"), "primary", on_click=self.instead.emit)
+        self.instead_button.setToolTip(
+            tr("Interrompe esta medição e começa a sua. O que ela já mediu fica guardado.")
+        )
         self.see_link = link(tr("Abrir a última"), self.see.emit)
         self.care_link = link(tr("Mais"), self.care.emit)
         self.care_link.setAccessibleName(tr("O que fazer com este ponto"))
@@ -257,6 +265,7 @@ class MapPanel(QScrollArea):
         card.add(self.place_text)
         card.add(self.progress)
         card.add(self.go)
+        card.add(self.instead_button)
         card.add(self.cancel_button)
         card.add(row(self.see_link, self.care_link, self.skip_link, self.stop_link, None,
                      spacing=14))  # fmt: skip
@@ -334,6 +343,7 @@ class MapPanel(QScrollArea):
         self.place_text.setText(now.text)
         self.progress.setVisible(now.busy)
         self.cancel_button.setVisible(now.busy)
+        self.instead_button.setVisible(now.waiting)
         self.go.setVisible(not now.busy)
         self.go.setEnabled(now.can)
         self.go.setText(" " + (tr("Medir de novo") if now.again else tr("Medir aqui")))

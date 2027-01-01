@@ -53,6 +53,7 @@ from ispbench.gui.widgets import (
     row,
 )
 from ispbench.i18n import LANGUAGES, N_, tr, trn
+from ispbench.runner import live
 from ispbench.services import chosen_services
 from ispbench.storage import archive
 from ispbench.targets import DEFAULT_SERVICES, MOST_SERVICES, parse_service
@@ -856,7 +857,7 @@ class SettingsPage(Page):
 
     def busy(self) -> bool:
         """What replaces or erases data waits for a run that is about to write its own."""
-        if self.ctx.measuring():
+        if self.ctx.measuring() or self.ctx.going.look():
             dialogs.inform(
                 self,
                 tr("Uma medição está em andamento"),
@@ -876,6 +877,13 @@ class SettingsPage(Page):
             else tr("Manter as {n} plantas da casa").format(n=len(plans))
         )
         keep.setChecked(True)  # hours of drawing: they only go when the person says so
+        kept = bool(plans)
+
+        def choose(on: bool) -> None:
+            nonlocal kept
+            kept = on
+
+        keep.toggled.connect(choose)  # the box itself goes away with the window of the question
         first = QWidget()
         first.setLayout(
             column(
@@ -906,12 +914,12 @@ class SettingsPage(Page):
         if not self.backups.settled():
             self.ctx.say(tr("Nada foi apagado, porque o backup não deu certo."))
             return
-        kept = bool(plans) and keep.isChecked()
         self.ctx.unschedule()
         self.ctx.db.erase_all(keep_plans=kept)
         self.ctx.plan_drafts.clear()
         # Copies made before each database upgrade hold the same measurements.
         shutil.rmtree(self.ctx.db_path.parent / "backups", ignore_errors=True)
+        live.forget(self.ctx.db_path.with_name("run.lock"))
         self.ctx.set_active(None)
         self.ctx.data_changed.emit()
         self.ctx.say(

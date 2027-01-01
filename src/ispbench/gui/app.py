@@ -209,6 +209,8 @@ def main(argv: list[str] | None = None) -> int:
     app.setQuitOnLastWindowClosed(False)  # the window says when it is over: there is the tray
     tray = Tray(lambda: ctx)
 
+    tray.listen(ctx)
+
     def build(geometry: bytes | None = None) -> MainWindow:
         window = MainWindow(ctx)
         window.stays = lambda: tray.shown
@@ -275,6 +277,7 @@ def main(argv: list[str] | None = None) -> int:
             build(geometry).take_over(old)
         else:
             before, ctx = ctx, other
+            tray.listen(ctx)
             build(geometry)
             before.close()
         old.deleteLater()
@@ -304,6 +307,7 @@ def main(argv: list[str] | None = None) -> int:
 
     tray.open_window.connect(lambda: bring_to_front(""))
     tray.test.connect(lambda: from_tray(lambda w: w.start_measurement("test")))
+    tray.watch.connect(lambda: from_tray(lambda w: w.watch()))
     tray.follow.connect(lambda kind: from_tray(lambda w: w.follow(kind)))
     tray.leave.connect(lambda: state["window"].leave())
     app.aboutToQuit.connect(tray.close)

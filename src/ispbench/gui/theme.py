@@ -750,6 +750,10 @@ def stylesheet(t: Tokens) -> str:
     }}
     QProgressBar::chunk {{ background: {t.accent}; border-radius: 4px; }}
     QFrame[role="card"] QProgressBar {{ background: {t.surface_alt}; }}
+    QFrame[role="noticeBar"] QProgressBar {{
+        background: {t.surface}; min-height: 6px; max-height: 6px; border-radius: 3px;
+    }}
+    QFrame[role="noticeBar"] QProgressBar::chunk {{ border-radius: 3px; }}
 
     /* scrolling */
     QScrollArea {{ border: none; background: transparent; }}

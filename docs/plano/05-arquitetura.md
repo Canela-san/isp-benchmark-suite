@@ -58,7 +58,7 @@ Regras da arquitetura:
 1. **O núcleo não importa Qt.** Ele é testado sem tela e usado igualmente pela linha de comando, pela interface e por servidores sem monitor (um Raspberry Pi medindo 24 horas por dia, por exemplo).
 2. **A interface nunca mede.** Para medir, ela inicia um processo `ispbench run --scenario <id> --profile standard --progress json` e lê os eventos de progresso, um JSON por linha. Agendamentos usam o mesmo comando. Assim existe um único caminho de medição, a interface continua leve durante o teste e um erro na medição não derruba a janela.
 3. **Só o processo de medição grava medições.** A interface lê. O SQLite em modo WAL permite ler enquanto outro processo escreve.
-4. **Uma medição por vez:** arquivo de trava com PID e horário, e detecção de trava abandonada (processo que morreu).
+4. **Uma medição por vez:** arquivo de trava com PID e horário, e detecção de trava abandonada (processo que morreu). Quem mede conta cada passo em `run.live`, ao lado da trava, e o app acompanha até as medições que não começou ([ADR 0026](../adr/0026-acompanhar-qualquer-medicao.md)).
 5. **Assíncrono por dentro:** cada fase é uma corrotina `asyncio`; as sondas são disparadas em horários exatos do relógio do loop.
 6. **Diferenças entre sistemas ficam isoladas** em adaptadores com a mesma interface (`typing.Protocol`): `IcmpBackend`, `WifiInfoProvider`, `SchedulerBackend`. Cada um tem implementação Linux, Windows e uma falsa, usada nos testes.
 7. **Erros viram dados:** exceções de domínio (`ProbeTimeout`, `ProviderUnavailable`) são convertidas em estado e mensagem no resultado, nunca em zero.

@@ -80,6 +80,12 @@ QUESTIONS = (
            "pontos. A escolha fica guardada."),
         N_("esconder poluído")),
     # --- campaigns and outages
+    Question(("home", "campaigns", "map"), N_("Por que a minha medição precisa esperar?"),
+        N_("O computador mede uma coisa de cada vez, senão uma atrapalha a outra. Quando uma "
+           "campanha está medindo, o app mostra quanto falta, e a sua começa sozinha em seguida. "
+           "Com pressa, clique em Medir agora. Com o cabo e o Wi-Fi ligados, a campanha pode medir "
+           "pelos dois, e aí leva uns 8 minutos."),
+        N_("ocupado andamento fila espera interromper")),
     Question(("campaigns",), N_("O app precisa ficar aberto para a campanha medir?"),
         N_("Não. O computador precisa estar ligado e com você conectado à sua conta. Se ele estava "
            "desligado na hora, mede uma vez quando voltar e segue dali.")),

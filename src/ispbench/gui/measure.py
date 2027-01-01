@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 import threading
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,13 @@ from PySide6.QtCore import QObject, Signal
 from ispbench.domain import Profile
 from ispbench.i18n import tr
 from ispbench.launch import cli_command
+from ispbench.runner.lock import STARTED_BY
+
+THIS_APP = uuid.uuid4().hex
+"""Goes with the runs started from here, to tell them from the ones of a campaign, of the command
+line or of an app that closed (``ispbench.gui.going``)."""
+BUSY = 3
+"""How the command line ends when another run holds the turn."""
 
 
 def run_arguments(
@@ -67,7 +75,7 @@ def run_arguments(
 
 def failure_text(code: int, errors: str) -> str:
     """Why a run did not even start."""
-    if code == 3:
+    if code == BUSY:
         return tr(
             "Outra medição já está em andamento neste computador (talvez uma agendada). "
             "Espere ela terminar e tente de novo."
@@ -103,7 +111,8 @@ class MeasureProcess(QObject):
             )
         else:
             kwargs["start_new_session"] = True
-        environment = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+        environment = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1",
+                           **{STARTED_BY: THIS_APP})  # fmt: skip
         self.run_id = None
         self.status = None
         self._process = subprocess.Popen(  # noqa: S603 - our own executable, fixed arguments

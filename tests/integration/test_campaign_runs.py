@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
+import threading
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -23,6 +27,8 @@ from ispbench.domain import (
 )
 from ispbench.domain.clock import utc_now
 from ispbench.runner.core import Runner
+from ispbench.runner.live import Listener
+from ispbench.runner.lock import RunLock
 from ispbench.storage import Database
 from tests.factories import make_scenario
 
@@ -304,3 +310,75 @@ def test_pause_edit_and_rules_from_the_command_line(
     assert main([*rules, "--quiet", "não", "--month-gb", "0", "--no-wait-when-busy"]) == 0
     assert "as campanhas medem sempre" in capsys.readouterr().out
     assert main([*rules, "--quiet", "cedo"]) != 0
+
+
+def test_the_app_follows_it_and_may_end_it(
+    tmp_path: Path, scheduler: MemoryScheduler, told: list[str]
+) -> None:
+    """Somebody wants to measure now. For the system it ends well, and what it measured is kept."""
+    path = tmp_path / "a.db"
+    campaign = prepare(path, room="Sala")
+    listener = Listener(path.with_name("run.lock"))
+    heard: list[dict[str, Any]] = []
+    done = threading.Event()
+
+    def app() -> None:
+        while not done.wait(0.02):
+            heard.extend(listener.poll().events)
+            if any(e["event"] == "latency" for e in heard):
+                listener.ask_to_stop()
+
+    reader = threading.Thread(target=app)
+    reader.start()
+    try:
+        assert fire(campaign, path, "--time-scale", "0.5") == 0
+    finally:
+        done.set()
+        reader.join()
+    heard.extend(listener.poll().events)
+    about = heard[0]
+    assert (about["campaign"], about["room"], about["legs"]) == ("Semana", "Sala", 1)
+    assert heard[-1]["event"] == "finished" and heard[-1]["status"] == "cancelled"
+    with Database.open(path) as db:
+        (run,) = db.runs.select()
+        assert (run.id, run.status) == (heard[-1]["run_id"], RunStatus.CANCELLED)
+
+
+def test_nothing_is_read_from_the_disk_after_measuring(tmp_path: Path) -> None:
+    """An update of the app in the middle of a run replaces its files: a part read for the first
+    time then comes out broken, as happened when 0.9.1 was installed."""
+    path = tmp_path / "a.db"
+    campaign = prepare(path)
+    code = (
+        "import sys; from ispbench.cli import main, campaigns\n"
+        "measure, before = campaigns.measure, set()\n"
+        "def watched(*a, **k):\n"
+        "    found = measure(*a, **k); before.update(sys.modules); return found\n"
+        "campaigns.measure = watched; code = main(sys.argv[1:])\n"
+        "print('late:', sorted(set(sys.modules) - before)); raise SystemExit(code)\n"
+    )
+    done = subprocess.run(  # noqa: S603 - our own interpreter
+        [sys.executable, "-c", code, "run", "--campaign", campaign.id, "--simulate",
+         "--time-scale", "0.01", "--progress", "none", "--db", str(path)],
+        capture_output=True, text=True, encoding="utf-8", timeout=100, check=False,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    assert "late: []" in done.stdout
+
+
+def test_the_title_is_written_as_it_is(
+    tmp_path: Path, scheduler: MemoryScheduler, told: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "a.db"
+    assert fire(prepare(path, title="[Casa] :house:"), path) == 0
+    assert "[Casa] :house:" in capsys.readouterr().out
+
+
+def test_by_hand_in_the_middle_of_another(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "a.db"
+    with RunLock(path.with_name("run.lock")):
+        assert main(["run", "--simulate", "--db", str(path)]) == 3
+    said = " ".join(capsys.readouterr().err.split())
+    assert "já há uma medição em andamento, desde as" in said and "--wait 900" in said

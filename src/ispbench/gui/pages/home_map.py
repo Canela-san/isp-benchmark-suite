@@ -133,7 +133,12 @@ class MapPage(QWidget):
         self.desk.changed.connect(self._tried)
         self._by_cable = 0
         """Runs of the rooms that are not on the map, for having been made by the cable."""
+        self._turn = False
+        """Somebody else is measuring, like a campaign, and this place is next."""
         ctx.connected.changed.connect(self._say)
+        for signal in (ctx.going.began, ctx.going.moved):
+            signal.connect(self._say)
+        ctx.going.ended.connect(self._my_turn)
         self._build()
         self._look_again = QTimer(self, interval=LOOK_MS)
         self._look_again.timeout.connect(self._look_at_connections)
@@ -233,6 +238,7 @@ class MapPage(QWidget):
         self.properties.asked_table.connect(self._walls_table)
         side.measure.connect(self.measure)
         side.cancel.connect(self._cancel)
+        side.instead.connect(self._instead)
         side.see.connect(self._see_last)
         side.care.connect(self._care)
         side.walk.connect(self.guide)
@@ -1213,6 +1219,7 @@ class MapPage(QWidget):
         """The card beside the map: where the computer is and what to do next."""
         if self.mode != "map" or self.draft is None or self.closed:
             return
+        going = self.ctx.going
         busy, here, place = self.running, self.canvas.here, self._here()
         elsewhere, off = not busy and self.ctx.measuring(), self._off_wifi()
         wait = OFF_WIFI_MS if off else LOOK_MS
@@ -1244,6 +1251,16 @@ class MapPage(QWidget):
             now.text = why if place is None else f"{now.text}. {why}"
         if elsewhere:
             now.text = tr("Outra medição está em andamento. Espere ela terminar.")
+        elif self._turn and going.on:
+            now.busy = now.waiting = busy = True
+            now.name = tr("Em seguida: {room}").format(room=room)
+            now.text = f"{going.who()}. {going.doing()}."
+            self.side.progress.setValue(round(1000 * going.pace.part))
+        elif going.on and now.can:
+            now.text = " ".join((
+                f"{going.who()}: {going.left()}.",
+                tr("Pode clicar em Medir: a sua começa quando ela terminar."),
+            ))  # fmt: skip
         if not busy:
             now.text = f"{self._note} {now.text}".strip()
         self.side.show_standing(now)
@@ -1281,6 +1298,11 @@ class MapPage(QWidget):
         ctx, scenario, here, draft = self.ctx, self.scenario, self.canvas.here, self.draft
         if scenario is None or here is None or draft is None or ctx.measuring() or self._off_wifi():
             return
+        if ctx.going.look():
+            self._turn = True
+            self.side.instead_button.setEnabled(True)
+            self._say()
+            return
         room = self._room_here()
         self._note = ""
         arguments = run_arguments(
@@ -1314,7 +1336,21 @@ class MapPage(QWidget):
             part.setEnabled(not busy)
         self.side.cancel_button.setEnabled(True)
 
+    def _my_turn(self, _: object) -> None:
+        turn, self._turn = self._turn, False
+        if turn and not self.closed:
+            self.measure()
+        self._say()
+
+    def _instead(self) -> None:
+        self.side.instead_button.setEnabled(False)
+        self.ctx.going.stop()
+
     def _cancel(self) -> None:
+        if self._turn:
+            self._turn = False
+            self._say()
+            return
         self.side.cancel_button.setEnabled(False)
         self.measuring.cancel()
 
@@ -1322,6 +1358,10 @@ class MapPage(QWidget):
         self.canvas.set_busy(False)
         self._lock(False)
         self._note = why
+        refused = not worked and self.measuring.process.status is None
+        if refused and self.ctx.going.look():
+            self._turn, self._note = True, ""  # a campaign began in the same second
+            self.side.instead_button.setEnabled(True)
         if worked:
             self._note = tr("Pronto. Leve o computador ao próximo lugar e clique nele.")
             if self.walk:

@@ -25,6 +25,7 @@ def available() -> bool:
 class Tray(QObject):
     open_window = Signal()
     test = Signal()
+    watch = Signal()
     follow = Signal(str)
     leave = Signal()
 
@@ -32,6 +33,7 @@ class Tray(QObject):
         """``ctx``: the one of now, that changes with the example data."""
         super().__init__(QApplication.instance())
         self._ctx = ctx
+        self._marked = False
         self.icon = QSystemTrayIcon(icons.app_icon(), self)
         self.menu = QMenu()
         self.menu.aboutToShow.connect(self.fill)
@@ -52,11 +54,13 @@ class Tray(QObject):
 
     def fill(self) -> None:
         ctx = self._ctx()
-        self.icon.setToolTip(f"ISP Bench\n{self.last()}".strip())
+        self.say()
         self.menu.clear()
         said = QAction(self.last() or tr("Nenhuma medição ainda"), self.menu)
         said.setEnabled(False)
         self.menu.addAction(said)
+        if ctx.going.on or ctx.measuring():
+            self.menu.addAction(tr("Acompanhar a medição em andamento"), self.watch.emit)
         self.menu.addSeparator()
         self.menu.addAction(tr("Abrir o ISP Bench"), self.open_window.emit)
         able = ctx.active_scenario() is not None and not ctx.measuring()
@@ -75,6 +79,21 @@ class Tray(QObject):
             self.menu.addAction(tr("Pausar as campanhas por 1 hora"), self._pause_an_hour)
         self.menu.addSeparator()
         self.menu.addAction(tr("Sair"), self.leave.emit)
+
+    def say(self, *_: object) -> None:
+        """The icon itself says that something is being measured, whoever asked for it."""
+        going = self._ctx().going
+        now = f"{going.who()}\n{going.doing()}" if going.on else self.last()
+        self.icon.setToolTip(f"ISP Bench\n{now}".strip())
+        if going.on != self._marked:
+            self._marked = going.on
+            self.icon.setIcon(icons.measuring_icon() if going.on else icons.app_icon())
+
+    def listen(self, ctx: AppContext) -> None:
+        """``ctx`` is another one with the example data."""
+        for signal in (ctx.going.began, ctx.going.moved, ctx.going.ended):
+            signal.connect(self.say)
+        self.say()
 
     def _pause_an_hour(self) -> None:
         self._pause(courtesy.for_hours(datetime.now(UTC), 1))

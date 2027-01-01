@@ -22,6 +22,7 @@ from ispbench.campaigns.schedule import MemoryScheduler, Scheduler, SchedulerErr
 from ispbench.detect import Provider
 from ispbench.domain import Computer, Scenario
 from ispbench.gui.connected import Connected
+from ispbench.gui.going import Going
 from ispbench.gui.theme import Tokens
 from ispbench.gui.toast import Said
 from ispbench.i18n import tr
@@ -87,6 +88,9 @@ class AppContext(QObject):
         """What was done to each plan since the app opened: leaving the screen loses nothing."""
         self.measuring: Callable[[], bool] = lambda: False
         """Whether this window is measuring; the main window says."""
+        self.going = Going(db_path.with_name("run.lock"), self)
+        """What somebody else is measuring, like a campaign."""
+        self.going.ended.connect(lambda _: self.data_changed.emit())
         with contextlib.suppress(sqlite3.OperationalError):
             empty_old_trash(self.db)  # a run being saved right now is no reason not to open
         self._rooms: dict[str, str | None] = {}
@@ -289,6 +293,7 @@ class AppContext(QObject):
     def close(self) -> None:
         self.closing.emit()
         self._watch.stop()
+        self.going.close()
         self.connected.close()
         self._closing.set()
         if self._tidying is not None:

@@ -35,6 +35,7 @@ from ispbench.gui.cable_card import cable_notice
 from ispbench.gui.connected import LOOK_MS
 from ispbench.gui.context import AppContext
 from ispbench.gui.dns_help import notice_card
+from ispbench.gui.going_card import GoingCard
 from ispbench.gui.home_chart import HomeChart
 from ispbench.gui.isps.lately import today_text
 from ispbench.gui.rooms import RoomCombo
@@ -149,6 +150,8 @@ class HomePage(Page):
     see_example = Signal()
     discarded = Signal(str)
     """The last run went to the trash."""
+    watch = Signal()
+    """Follow the run that somebody else, like a campaign, is doing now."""
 
     def __init__(self, ctx: AppContext, *, running: Callable[[], bool]) -> None:
         super().__init__()
@@ -206,6 +209,7 @@ class HomePage(Page):
         named = shown is not None and (several or medium is not None)
         what = [shown.name if shown and named else None, last_any.run.room if last_any else None]
         self.add(self._hero(scenario, last_any, " · ".join(w for w in what if w) or None))
+        self.add(GoingCard(ctx, self.watch.emit))
         told = news.card(ctx, self.go.emit, self._refresh_here, measured_once=last_any is not None)
         if told is not None:
             self.add(told)

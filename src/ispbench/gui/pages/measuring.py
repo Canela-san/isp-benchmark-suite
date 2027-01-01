@@ -1,21 +1,23 @@
-"""Medindo: the run as it happens, read from the events of ``ispbench run --progress json``."""
+"""Medindo: the run as it happens. Of this window, read from the events of ``ispbench run --progress
+json``; of a campaign, or of another terminal, from what it tells (``ispbench.gui.going``)."""
 
 from __future__ import annotations
 
-import time
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import QHBoxLayout, QProgressBar, QVBoxLayout
 
 from ispbench import textfmt
 from ispbench.domain import Profile, Scenario, WifiStandard
 from ispbench.gui import charts
 from ispbench.gui.context import AppContext
-from ispbench.gui.measure import MeasureProcess, failure_text, run_arguments
-from ispbench.gui.widgets import Card, HeroFrame, Page, announce, button, label, tabular
+from ispbench.gui.measure import BUSY, MeasureProcess, failure_text, run_arguments
+from ispbench.gui.widgets import Card, HeroFrame, Page, announce, button, label, row, tabular
 from ispbench.i18n import N_, tr
 from ispbench.labels import STANDARD_LABELS
+from ispbench.runner.live import Pace
 from ispbench.services import band_text, signal_word
 
 STEPS = {
@@ -29,6 +31,8 @@ STEPS = {
     "services": N_("Serviços"),
     "surroundings": N_("Redes em volta"),
 }
+APART = "&nbsp;&nbsp;&nbsp; "
+"""Between two steps. The last space lets the line break, in a window that is not wide."""
 PHASE_TO_STEP = {**{step: step for step in STEPS}, "stability": "idle"}
 STATUS_TEXT = {
     "ok": N_("concluída"),
@@ -42,6 +46,12 @@ class MeasuringPage(Page):
     done = Signal(str, str, str)
     """Run id, status and purpose (``test`` or ``diagnosis``)."""
     failed = Signal(str)
+    late = Signal(str)
+    """Somebody else took the turn first. The purpose of the run that did not begin."""
+    instead = Signal()
+    """End the run on the screen, and measure for the person now."""
+    given_up = Signal()
+    """The person no longer wants to measure after the run on the screen."""
 
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
@@ -51,8 +61,13 @@ class MeasuringPage(Page):
         self.process.ended.connect(self._on_ended)
         self.purpose = "test"
         self.scenario: Scenario | None = None
-        self._started = 0.0
-        self._planned = 60.0
+        self.following = False
+        """The run on the screen is of somebody else."""
+        self.pace = Pace()
+        self._quiet = False
+        """Taking in many events at once: only what is left at the end is drawn."""
+        self._shown = "latency"
+        self._now = "—"
         self._phase = "prepare"
         self._done_steps: set[str] = set()
         self._probes: dict[str, list[tuple[float, float | None]]] = {}
@@ -62,7 +77,6 @@ class MeasuringPage(Page):
         self._run_id: str | None = None
         self._status: str | None = None
         self._on_wifi = False
-        self._legs = 1
         self._names: list[str] = []
         self._timer = QTimer(self)
         self._timer.setInterval(250)
@@ -117,6 +131,25 @@ class MeasuringPage(Page):
         layout.addWidget(self.time_left)
         self.add(hero)
 
+        self.turn = Card(role="noticeBar", margins=(20, 14, 20, 14))
+        self.turn_text = label(tr("A sua medição começa sozinha quando esta terminar."), "strong")
+        self.turn_note = label("", "small")
+        self.instead_button = button(tr("Medir agora"), "primary", on_click=self._instead)
+        self.instead_button.setToolTip(
+            tr("Interrompe esta medição e começa a sua. O que ela já mediu fica guardado.")
+        )
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        words.addWidget(self.turn_text)
+        words.addWidget(self.turn_note)
+        line = row(
+            button(tr("Desistir da minha"), on_click=self.given_up.emit), self.instead_button
+        )
+        line.insertLayout(0, words, 1)
+        self.turn.add(self.fold(line, inside=40))
+        self.turn.hide()
+        self.add(self.turn)
+
         card = Card()
         self.chart_title = label(tr("Ao vivo"), "h3")
         card.add(self.chart_title)
@@ -138,9 +171,8 @@ class MeasuringPage(Page):
         info = Card(role="quiet", margins=(16, 12, 16, 12))
         self.context_line = label("", wrap=True)
         info.add(self.context_line)
-        info.add(
-            label(tr("Dica: durante o teste, evite usar a internet em outros aparelhos."), "small")
-        )
+        self.tip = label("", "small")
+        info.add(self.tip)
         self.add(info)
         self.body.addStretch(1)
 
@@ -160,20 +192,16 @@ class MeasuringPage(Page):
         ctx = self.ctx
         self.scenario = scenario
         self.purpose = purpose
-        self.profile = profile
-        self._planned = 75.0 if profile is Profile.QUICK else 260.0
-        self._run_id = None
-        self._status = None
-        self._legs = legs
-        self._names = []
-        self._new_leg()
-        self.legs_line.hide()
+        self._begin(profile, legs)
+        self.following = False
+        self.wait_turn(False)
         self.kicker.setText(
             tr("Descobrindo o que está lento") if purpose == "diagnosis" else tr("Medindo")
         )
         self.heading.setText(f"{scenario.title} · {room}" if room else scenario.title)
-        self.cancel_button.setEnabled(True)
         self.cancel_button.setText(tr("Cancelar"))
+        self.cancel_button.setToolTip("")
+        self.tip.setText(tr("Dica: durante o teste, evite usar a internet em outros aparelhos."))
         arguments = run_arguments(
             scenario_id=scenario.id,
             profile=profile,
@@ -187,9 +215,90 @@ class MeasuringPage(Page):
         self.process.start(arguments)
         self._timer.start()
 
+    def _begin(self, profile: Profile, legs: int) -> None:
+        self.profile = profile
+        self.pace = Pace(planned_s=75.0 if profile is Profile.QUICK else 260.0, legs=legs)
+        self._run_id = self._status = None
+        self._names = []
+        self._new_leg()
+        self.legs_line.hide()
+        self.cancel_button.setEnabled(True)
+
+    def follow(self) -> None:
+        """Show the run of somebody else from now on. What it tells arrives by ``hear``."""
+        about = self.ctx.going.about
+        if about is None or self.running:
+            return
+        self.scenario = self.ctx.db.scenarios.get(about.scenario_id)
+        self.purpose = "test"
+        profile = Profile(about.profile) if about.profile in set(Profile) else Profile.STANDARD
+        self._begin(profile, about.legs)
+        self.following = True
+        self.kicker.setText(self.ctx.going.who())
+        self.heading.setText(" · ".join(x for x in (about.scenario, about.room) if x))
+        self.cancel_button.setText(tr("Interromper"))
+        self.cancel_button.setToolTip(
+            tr("O que já foi medido fica guardado. A campanha continua no próximo horário.")
+            if about.campaign_id else tr("O que já foi medido fica guardado.")
+        )  # fmt: skip
+        self.tip.setText(
+            tr("Vai medir à vontade? Em Campanhas dá para pausar todas por 1 hora.")
+            if about.campaign_id
+            else tr("Dica: durante o teste, evite usar a internet em outros aparelhos.")
+        )
+        self._timer.start()
+
+    def hear(self, events: list[dict[str, Any]]) -> None:
+        """What the run being followed told. Hours of it may come at once, when the app opens in
+        the middle: everything is taken in, and only how it is now is drawn."""
+        if not self.following:
+            return
+        self._quiet = True
+        try:
+            for event in events:
+                self._on_event(event)
+        finally:
+            self._quiet = False
+        if self.isVisible():
+            self._draw()
+
+    def over(self) -> None:
+        """The run being followed ended."""
+        self.following = False
+        self._timer.stop()
+        self.wait_turn(False)
+
+    def wait_turn(self, waiting: bool) -> None:
+        """Whether the person's own run begins when this one ends."""
+        self.turn.setVisible(waiting)
+        self.cancel_button.setHidden(waiting)  # "Medir agora" is what ends it then
+        if waiting:
+            self.instead_button.setEnabled(True)
+            self._tick()
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 - Qt
+        super().showEvent(event)
+        if self.following:
+            self._draw()
+            self._tick()
+
+    def _draw(self) -> None:
+        self._render_steps()
+        self.value.setText(self._now)
+        if self._shown == "latency":
+            self._chart_latency()
+        else:
+            self._chart_speed(self._shown)
+        self._facts()
+
+    def _say(self, value: str) -> None:
+        self._now = value
+        if not self._quiet:
+            self.value.setText(value)
+
     def _new_leg(self) -> None:
         """A run starts from nothing: the first one, or the next connection of the same test."""
-        self._started = time.monotonic()
+        self._shown = "latency"
         self._phase = "prepare"
         self._done_steps = set()
         self._probes = {}
@@ -197,7 +306,7 @@ class MeasuringPage(Page):
         self._last = {}
         self._lost = 0
         self._on_wifi = False
-        self.value.setText("—")
+        self._say("—")
         self.caption.setText(tr("Preparando: vendo a conexão e escolhendo o servidor…"))
         self.context_line.setText(tr("Lendo a conexão deste computador…"))
         self.facts.setText("")
@@ -207,7 +316,6 @@ class MeasuringPage(Page):
 
     def _next_connection(self, event: dict[str, Any]) -> None:
         t = self.ctx.tokens
-        self._legs = int(event.get("of") or 1)
         self._names.append(tr(str(event.get("name") or "")))
         self._new_leg()
         now = len(self._names)
@@ -216,17 +324,24 @@ class MeasuringPage(Page):
         parts.append(
             f"<span style='color:{t.accent}; font-weight:700'>●&nbsp;{self._names[-1]}</span>"
         )
-        count = tr("conexão {n} de {total}").format(n=now, total=self._legs)
+        count = tr("conexão {n} de {total}").format(n=now, total=self.pace.legs)
         parts.append(f"<span style='color:{t.sidebar_muted}'>{count}</span>")
-        self.legs_line.setText("&nbsp;&nbsp;&nbsp;&nbsp;".join(parts))
+        self.legs_line.setText(APART.join(parts))
         self.legs_line.setAccessibleName(f"{self._names[-1]}, {count}")
         self.legs_line.show()
+
+    def _instead(self) -> None:
+        self.instead_button.setEnabled(False)
+        self.instead.emit()
 
     def cancel(self) -> None:
         self.cancel_button.setEnabled(False)
         self.cancel_button.setText(tr("Cancelando…"))
         self.caption.setText(tr("Interrompendo; o que já foi medido fica guardado."))
-        self.process.cancel()
+        if self.following:
+            self.ctx.going.stop()
+        else:
+            self.process.cancel()
 
     def _steps_for_profile(self) -> list[str]:
         steps = ["prepare", "idle", "download", "upload", "dns"]
@@ -240,6 +355,8 @@ class MeasuringPage(Page):
         return steps
 
     def _render_steps(self) -> None:
+        if self._quiet:
+            return
         t = self.ctx.tokens
         parts = []
         current = PHASE_TO_STEP.get(self._phase)
@@ -253,7 +370,7 @@ class MeasuringPage(Page):
                 )
             else:
                 parts.append(f"<span style='color:{t.sidebar_muted}'>○&nbsp;{name}</span>")
-        self.steps.setText("&nbsp;&nbsp;&nbsp;&nbsp;".join(parts))
+        self.steps.setText(APART.join(parts))
         done = [tr(STEPS[s]) for s in self._steps_for_profile() if s in self._done_steps]
         now = tr(STEPS[current]) if current else ""
         self.steps.setAccessibleDescription(
@@ -263,10 +380,10 @@ class MeasuringPage(Page):
     def _on_event(self, event: dict[str, Any]) -> None:
         kind = event.get("event")
         seconds = event.get("t_ms", 0) / 1000
+        self.pace.hear(event)
         if kind == "connection_started":
             self._next_connection(event)
         elif kind == "run_started":
-            self._planned = float(event.get("planned_s") or self._planned)
             self._run_id = self._run_id or event.get("run_id")
         elif kind == "phase_started":
             phase = str(event.get("phase"))
@@ -274,6 +391,13 @@ class MeasuringPage(Page):
                 self._phase = phase
                 self._render_steps()
                 self._phase_caption(phase)
+        elif kind == "waiting":
+            self.caption.setText(
+                tr("Esperando a internet deste computador ficar livre: {speed} em uso").format(
+                    speed=textfmt.mbps(event.get("mbps"))
+                )
+            )
+            self._say("—")
         elif kind == "phase_finished":
             step = PHASE_TO_STEP.get(str(event.get("phase")))
             if step:
@@ -294,14 +418,14 @@ class MeasuringPage(Page):
                 ):
                     self._show_latency(rtt)
             elif target == "dns-system" and self._phase == "dns":
-                self.value.setText(textfmt.ms(rtt) if rtt is not None else tr("sem resposta"))
+                self._say(textfmt.ms(rtt) if rtt is not None else tr("sem resposta"))
             self._facts()
         elif kind == "throughput":
             direction = str(event.get("direction"))
             mbps = event.get("mbps")
             if direction in self._speed:
                 self._speed[direction].append((seconds, mbps))
-                self.value.setText(textfmt.mbps(mbps))
+                self._say(textfmt.mbps(mbps))
                 self._chart_speed(direction)
         elif kind == "context":
             self._show_context(event)
@@ -331,26 +455,33 @@ class MeasuringPage(Page):
             "surroundings": tr("Contando as redes Wi-Fi em volta…"),
         }
         self.caption.setText(captions.get(phase, ""))
-        announce(self, self.caption.text())
+        if not self._quiet:
+            announce(self, self.caption.text())
         if phase in ("download", "upload", "dns", "route", "services", "surroundings"):
-            self.value.setText("—")
+            self._say("—")
         if phase in ("download", "upload"):
             self._chart_speed(phase)
         elif phase in ("idle", "stability", "micro"):
-            self.chart.unit = "ms"
-            self.chart_title.setText(tr("Latência até a internet"))
-            self.chart.set_series(
-                [charts.Series(tr("Latência"), list(self._latency), self.ctx.tokens.chart_main)]
-            )
+            self._chart_latency()
 
     def _show_latency(self, rtt: float | None) -> None:
-        self.value.setText(textfmt.ms(rtt) if rtt is not None else tr("sem resposta"))
+        self._say(textfmt.ms(rtt) if rtt is not None else tr("sem resposta"))
+        self._chart_latency()
+
+    def _chart_latency(self) -> None:
+        self._shown = "latency"
+        if self._quiet:
+            return
+        self.chart_title.setText(tr("Latência até a internet"))
         self.chart.unit = "ms"
         self.chart.set_series(
             [charts.Series(tr("Latência"), list(self._latency), self.ctx.tokens.chart_main)]
         )
 
     def _chart_speed(self, direction: str) -> None:
+        self._shown = direction
+        if self._quiet:
+            return
         t = self.ctx.tokens
         self.chart.unit = "Mbps"
         self.chart_title.setText(tr("Velocidade"))
@@ -366,6 +497,8 @@ class MeasuringPage(Page):
         self.chart.set_series(series)
 
     def _facts(self) -> None:
+        if self._quiet:
+            return
         parts = [
             tr("Roteador {value}").format(value=textfmt.ms(self._last.get("gateway"))),
             tr("Internet {value}").format(value=textfmt.ms(self._last.get("cloudflare"))),
@@ -415,17 +548,15 @@ class MeasuringPage(Page):
             )
 
     def _tick(self) -> None:
-        before = max(0, len(self._names) - 1) * self._planned
-        elapsed = before + min(self._planned, time.monotonic() - self._started)
-        total = self._planned * self._legs
-        self.bar.setValue(round(min(0.98, elapsed / max(1.0, total)) * 1000))
-        left = max(0.0, total - elapsed)
-        if left > 2:
-            self.time_left.setText(
-                tr("Cerca de {time} restantes").format(time=textfmt.seconds(left))
-            )
-        else:
-            self.time_left.setText(tr("Terminando…"))
+        self.bar.setValue(round(self.pace.part * 1000))
+        left = self.pace.left_s
+        text = (
+            tr("Cerca de {time} restantes").format(time=textfmt.seconds(left))
+            if left > 2
+            else tr("Terminando…")
+        )
+        self.time_left.setText(text)
+        self.turn_note.setText(f"{text}.".replace("….", "…"))
 
     def _on_ended(self, code: int, errors: str) -> None:
         self._timer.stop()
@@ -434,5 +565,8 @@ class MeasuringPage(Page):
         status = self._status or self.process.status
         if run_id and status:
             self.done.emit(run_id, status, self.purpose)
+            return
+        if code == BUSY:
+            self.late.emit(self.purpose)
             return
         self.failed.emit(failure_text(code, errors))

@@ -7,27 +7,34 @@ The file also says who holds it, for the message the second run shows.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
 import time
+import uuid
 from pathlib import Path
 from types import TracebackType
 from typing import IO, Self
 
 from ispbench import paths
-from ispbench.domain.clock import utc_now
+from ispbench.domain.clock import parse_utc, utc_now
 from ispbench.i18n import tr
+from ispbench.textfmt import clock
+
+STARTED_BY = "ISPBENCH_STARTED_BY"
+"""In the environment of a run that the app starts: which app. It hears that one directly."""
 
 
 class RunInProgressError(RuntimeError):
     def __init__(self, holder: dict[str, object]) -> None:
         self.holder = holder
-        pid = holder.get("pid", "?")
-        since = holder.get("started_at", "?")
+        since = "?"
+        with contextlib.suppress(ValueError):
+            since = clock(parse_utc(str(holder.get("started_at"))).astimezone())
         super().__init__(
-            tr("já há uma medição em andamento (processo {pid}, desde {since})").format(
-                pid=pid, since=since
+            tr("já há uma medição em andamento, desde as {since} (processo {pid})").format(
+                pid=holder.get("pid", "?"), since=since
             )
         )
 
@@ -68,6 +75,8 @@ class RunLock:
         self.path = path or paths.data_dir() / "run.lock"
         self.wait_s = wait_s
         self._handle: IO[str] | None = None
+        self.key = ""
+        """Which run this one is, while it holds the lock."""
 
     def holder(self) -> dict[str, object]:
         try:
@@ -78,6 +87,21 @@ class RunLock:
         except OSError, ValueError:
             return {}
         return data if isinstance(data, dict) else {}
+
+    def standing(self) -> dict[str, object] | None:
+        """Who is measuring now, or nothing. A process that died leaves its name in the file, so
+        the lock itself has the last word."""
+        holder = self.holder()
+        if not holder:
+            return None
+        try:
+            with self.path.open("r+", encoding="utf-8") as handle:
+                if _try_lock(handle):
+                    _unlock(handle)
+                    return None
+        except OSError:
+            return None
+        return holder
 
     def acquire(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -91,7 +115,14 @@ class RunLock:
         # Byte 0 is the locked byte on Windows; the details follow it.
         handle.seek(0)
         handle.truncate()
-        handle.write(" " + json.dumps({"pid": os.getpid(), "started_at": utc_now()}))
+        self.key = uuid.uuid4().hex
+        mine = {
+            "pid": os.getpid(),
+            "started_at": utc_now(),
+            "by": os.environ.get(STARTED_BY),
+            "key": self.key,
+        }
+        handle.write(" " + json.dumps(mine))
         handle.flush()
         self._handle = handle
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import importlib
 import sqlite3
 from dataclasses import replace
 from datetime import datetime
@@ -528,6 +529,7 @@ def run_scheduled(
         scenario = db.scenarios.get(campaign.scenario_id)
         if scenario is None:
             return
+        _ready_for_the_end()
         toolkit = make_toolkit(provider, simulate=simulate, sim_preset=sim_preset)
         context = service.wait_for_network(
             toolkit.context, wait_s=0.0 if simulate else service.NETWORK_WAIT_S
@@ -571,7 +573,10 @@ def run_scheduled(
                 simulate=simulate,
                 links=links,
                 no_speed=no_speed,
+                lock=lock,
             )
+        except typer.Exit:
+            return  # somebody asked it to end, or the session closed: what was measured is kept
         finally:
             lock.release()
         with contextlib.suppress(OSError, sqlite3.Error):
@@ -585,6 +590,14 @@ def run_scheduled(
         )
 
 
+def _ready_for_the_end() -> None:
+    """Read from the disk now what is only used after measuring. An update of the app in these
+    minutes replaces its files, and a part read then would come out broken."""
+    importlib.import_module("_strptime")  # the date of the weekly copies
+
+    from ispbench import phone  # noqa: F401 - the notice on the phone
+
+
 def _forget(campaign_id: str) -> None:
     try:
         system_scheduler().remove(campaign_id)
@@ -595,6 +608,7 @@ def _forget(campaign_id: str) -> None:
 def _tell(message: service.Message | None, wanted: str, *, ending: bool = False) -> None:
     if message is None:
         return
-    console.print(f"{message.title}. {message.text}")
+    # As it is: what the person wrote in the title is not formatting.
+    console.print(f"{message.title}. {message.text}", markup=False, emoji=False)
     if wanted == "all" or (wanted == "problems" and (message.problem or ending)):
         tell(message.title, message.text)

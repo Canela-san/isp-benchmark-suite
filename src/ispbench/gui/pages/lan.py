@@ -17,7 +17,7 @@ from ispbench.analysis.metrics import RunMetrics, run_metrics
 from ispbench.domain import Direction, Profile, RunStatus, Scenario
 from ispbench.gui import charts
 from ispbench.gui.context import AppContext
-from ispbench.gui.measure import MeasureProcess, run_arguments
+from ispbench.gui.measure import BUSY, MeasureProcess, run_arguments
 from ispbench.gui.rooms import RoomCombo
 from ispbench.gui.theme import scenario_color
 from ispbench.gui.widgets import (
@@ -83,6 +83,10 @@ class LanPage(Page):
         self.background = _Background()
         self.background.partners.connect(self._partners_found)
         self.background.connection.connect(self._connection_seen)
+        self._held: Scenario | None = None
+        """The round that waits for somebody else to finish measuring."""
+        ctx.going.moved.connect(self._other_moved)
+        ctx.going.ended.connect(self._other_ended)
         self.server = MeasureProcess()
         self.server.progress.connect(self._server_event)
         self.server.ended.connect(self._server_ended)
@@ -396,6 +400,16 @@ class LanPage(Page):
         self.background.look()
         self._check.start()
 
+    def _other_moved(self, *_: object) -> None:
+        """A campaign measures in the middle of the rounds: this one waits for it."""
+        if self._held is not None:
+            self.round_note.setText(f"{self.ctx.going.doing()}.")
+
+    def _other_ended(self, _: object) -> None:
+        held, self._held = self._held, None
+        if held is not None and self.plan:
+            self._measure(held)
+
     def _connection_seen(self, context: NetContext | None) -> None:
         if self.closed or not self.running or self.process.running:
             return
@@ -435,6 +449,13 @@ class LanPage(Page):
     def _measure(self, scenario: Scenario) -> None:
         self.go.hide()
         self._mbps = None
+        if self.ctx.going.look():
+            self._held = scenario
+            self.round_text.setText(
+                tr("{who}. Esta rodada começa em seguida.").format(who=self.ctx.going.who())
+            )
+            self._other_moved()
+            return
         self.round_text.setText(tr("Medindo contra o parceiro…"))
         self.round_note.setText("")
         arguments = run_arguments(
@@ -460,6 +481,9 @@ class LanPage(Page):
     def _run_ended(self, code: int, errors: str) -> None:
         if self.closed or not self.plan:
             return  # stopped by the person
+        if code == BUSY and self.ctx.going.look():
+            self._measure(self.plan[self.position])  # somebody else began in the same second
+            return
         run_id = self.process.run_id
         bundle = self.ctx.db.runs.bundle(run_id, samples=False) if run_id else None
         if bundle is None or bundle.run.status is not RunStatus.OK:
@@ -484,6 +508,7 @@ class LanPage(Page):
 
     def _end(self) -> None:
         self._check.stop()
+        self._held = None
         self.plan = []
         self.position = 0
         self.stop_button.hide()

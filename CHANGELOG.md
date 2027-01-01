@@ -4,6 +4,23 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
+O app mostra quando uma campanha está medindo, e a sua medição espera a vez em vez de ser recusada.
+
+### Adicionado
+
+- **Saber quando há uma medição em andamento,** mesmo a de uma campanha, a do terminal ou a que ficou rodando depois de fechar a janela. O aviso aparece no Início, no menu, no cartão da campanha e no ícone perto do relógio, com a etapa e quanto falta.
+- **Acompanhar ao vivo.** Clique em Acompanhar e veja os números, as etapas e o gráfico, como numa medição sua. Quando acaba, o resultado abre. Dá para começar a acompanhar no meio: o que já passou aparece junto.
+- **A sua medição entra na fila.** Testar agora, Está lento agora?, Medir aqui (no Mapa) e as rodadas da Rede local não dão mais erro durante uma campanha: começam sozinhas quando ela termina. Com pressa, **Medir agora** interrompe a da campanha, que guarda o que já mediu e continua no próximo horário.
+- No terminal, `ispbench run` diz desde quando há outra medição e como esperar a vez (`--wait`).
+
+### Corrigido
+
+- **Apagar todos os dados não funcionava para quem tem uma planta desenhada.** O app dizia "Algo deu errado aqui" e não apagava nada.
+- **Atualizar o app no meio de uma medição de campanha** fazia o agendamento terminar com erro no fim. A medição ficava guardada, mas o aviso não saía.
+- Na tela Medindo, por Wi-Fi, a lista de etapas passava da largura da janela e cortava o lado direito.
+- Apagar um cenário ou restaurar um backup agora também espera a medição de uma campanha.
+- O título de uma campanha com colchetes ou dois-pontos saía incompleto no terminal.
+
 ## [0.9.1] - 2026-12-31
 
 O cabo sai do mapa do Wi-Fi.

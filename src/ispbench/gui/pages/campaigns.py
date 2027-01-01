@@ -16,6 +16,7 @@ from ispbench.campaigns.schedule import SchedulerError
 from ispbench.config import BY_HAND
 from ispbench.gui import charts, dialogs, reports
 from ispbench.gui.context import AppContext
+from ispbench.gui.going_card import GoingCard
 from ispbench.gui.pages.campaign_editor import CampaignEditor
 from ispbench.gui.theme import scenario_color
 from ispbench.gui.widgets import Card, Page, button, column, header, label, link, more, row
@@ -29,6 +30,8 @@ class CampaignsPage(Page):
     open_run = Signal(str)
     create_scenario = Signal()
     open_rules = Signal()
+    watch = Signal()
+    """Follow the run that is going on now."""
 
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
@@ -103,10 +106,11 @@ class CampaignsPage(Page):
         used = service.used_this_month(ctx.db, now)
         pause = courtesy.pause_text(config, now) if going else None
         card = Card(role="quiet", margins=(20, 14, 20, 14))
-        words = column(
-            label(pause, "h3") if pause else None,
-            label(service.usage_text(used, config.monthly_limit_gb), None if pause else "muted"),
-            spacing=2,
+        words = column(spacing=2)
+        if pause:
+            words.addWidget(label(pause, "h3"))
+        words.addWidget(
+            label(service.usage_text(used, config.monthly_limit_gb), None if pause else "muted")
         )
         if config.monthly_limit_gb:
             bar = QProgressBar()
@@ -169,6 +173,7 @@ class CampaignsPage(Page):
         )
         speed = tr("{n} com teste de velocidade").format(n=tests)
         card.add(column(top, label(f"{count}, {speed}", "muted"), spacing=4))
+        card.add(GoingCard(self.ctx, self.watch.emit, campaign=c.id))
 
         progress = service.progress_text(item)
         following = service.next_time(c, self.ctx.config)

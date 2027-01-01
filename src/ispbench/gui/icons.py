@@ -10,8 +10,11 @@ from functools import cache
 from importlib import resources
 
 from PySide6.QtCore import QByteArray, QRectF, QSize, Qt
-from PySide6.QtGui import QGuiApplication, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
+
+DOT = "#FF5A4D"
+"""Of what is being recorded, like the light of a camera."""
 
 
 @cache
@@ -66,6 +69,27 @@ def icon(name: str, color: str, size: int = 18, *, active: str | None = None) ->
 def app_icon() -> QIcon:
     """The app's own icon (assets/brand), not a Lucide one."""
     return QIcon(str(resources.files("ispbench.gui").joinpath("resources", "icon.svg")))
+
+
+def measuring_icon() -> QIcon:
+    """The same, with a dot on the corner: something is being measured."""
+    made = QIcon()
+    for px in (22, 32, 48, 64, 128):
+        picture = app_icon().pixmap(px, px)
+        painter = QPainter(picture)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        across = px * 0.42
+        spot = QRectF(px - across, px - across, across, across)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+        painter.setBrush(QColor("black"))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(spot.adjusted(-px * 0.05, -px * 0.05, px * 0.05, px * 0.05))
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+        painter.setBrush(QColor(DOT))
+        painter.drawEllipse(spot)
+        painter.end()
+        made.addPixmap(picture)
+    return made
 
 
 def size(px: int) -> QSize:

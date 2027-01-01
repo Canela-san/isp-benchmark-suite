@@ -29,3 +29,4 @@ Cada arquivo registra uma decisão importante: o contexto, o que foi decidido, a
 | [0023](0023-simulacao-do-wifi.md) | O Wi-Fi da casa pode ser simulado, e a casa corrige a conta | aceita |
 | [0024](0024-o-que-a-planta-nao-mostra.md) | As medições dizem o que a planta não mostra, e escolhem o lugar do roteador | aceita |
 | [0025](0025-escolher-a-operadora.md) | Uma tela para escolher a operadora, com notas que dizem a própria dúvida | aceita |
+| [0026](0026-acompanhar-qualquer-medicao.md) | Toda medição conta o que está fazendo, num arquivo ao lado da trava | aceita |
