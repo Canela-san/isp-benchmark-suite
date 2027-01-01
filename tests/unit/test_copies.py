@@ -72,28 +72,7 @@ def test_go_back_and_undo(filled: Database) -> None:
     assert {c.kind for c in copies.copies(folder)} == {Kind.AUTO, Kind.UNDO}
 
 
-def test_a_copy_of_an_older_version_is_brought_up_to_date(tmp_path: Path) -> None:
-    from ispbench.storage import connect, migrations
-    from tests.factories import add_old_run, add_old_scenario
-
-    folder = tmp_path / "backups"
-    folder.mkdir()
-    old = folder / "ispbench-schema2-20261201T100000Z.db"
-    scenario = make_scenario()
-    with closing(connect(old)) as conn:
-        migrations.migrate(conn, backup_dir=None, up_to=2)
-        add_old_scenario(conn, scenario)
-        add_old_run(conn, make_run(scenario.id))
-        conn.execute("PRAGMA journal_mode = DELETE")
-    with Database.open(tmp_path / "x.db") as db:
-        [copy] = copies.copies(folder)
-        assert (copy.kind, copy.runs) == (Kind.UPDATE, 1)
-        copies.restore(db, copy.path, folder)
-        assert db.schema_version == migrations.latest_version()
-        assert db.runs.count() == 1
-
-
-@pytest.mark.parametrize("damage", ["garbage", "newer", "other"])
+@pytest.mark.parametrize("damage", ["garbage", "newer", "other", "older"])
 def test_a_bad_copy_changes_nothing(filled: Database, damage: str) -> None:
     folder = filled.copies_folder
     path = copies.make(filled.conn, folder, Kind.AUTO, NOW)
@@ -103,7 +82,7 @@ def test_a_bad_copy_changes_nothing(filled: Database, damage: str) -> None:
         path.unlink()
         with closing(sqlite3.connect(path)) as conn:
             conn.execute("CREATE TABLE coisa (x)")
-            conn.execute(f"PRAGMA user_version = {99 if damage == 'newer' else 1}")
+            conn.execute(f"PRAGMA user_version = { {'newer': 99, 'older': 7}.get(damage, 9) }")
     with pytest.raises(BadCopyError):
         copies.restore(filled, path, folder)
     assert filled.runs.count() == 3

@@ -20,6 +20,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Signal
 
 from ispbench import paths
+from ispbench.gui import threads
 
 
 class InstanceGuard(QObject):
@@ -30,6 +31,7 @@ class InstanceGuard(QObject):
         super().__init__()
         self.path = path or paths.data_dir() / "app-instance.json"
         self._server: socket.socket | None = None
+        self._thread: threading.Thread | None = None
         self._token = secrets.token_hex(16)
 
     def another_is_running(self) -> bool:
@@ -57,11 +59,10 @@ class InstanceGuard(QObject):
         self.path.write_text(
             json.dumps({"port": server.getsockname()[1], "token": self._token}), encoding="utf-8"
         )
-        threading.Thread(target=self._serve, name="ispbench-instance", daemon=True).start()
+        self._thread = threads.start(lambda: self._serve(server), "instance")
 
-    def _serve(self) -> None:
-        server = self._server
-        while server is not None:
+    def _serve(self, server: socket.socket) -> None:
+        while True:
             try:
                 connection, _ = server.accept()
             except OSError:
@@ -80,7 +81,12 @@ class InstanceGuard(QObject):
     def close(self) -> None:
         server, self._server = self._server, None
         if server is not None:
+            with contextlib.suppress(OSError):
+                server.shutdown(socket.SHUT_RDWR)  # on Linux, closing does not wake who waits
             server.close()
+        if self._thread is not None:
+            self._thread.join(timeout=3)
+            self._thread = None
         with contextlib.suppress(OSError, ValueError):
             data = json.loads(self.path.read_text(encoding="utf-8"))
             if data.get("token") == self._token:

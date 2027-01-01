@@ -17,7 +17,14 @@ from ispbench.config import Config
 from ispbench.gui import dialogs, recover, theme, trouble
 from ispbench.gui.context import AppContext
 from ispbench.gui.main_window import MainWindow
-from ispbench.storage import Database, SchemaTooNewError, copies, salvage
+from ispbench.storage import (
+    Database,
+    SchemaTooNewError,
+    SchemaTooOldError,
+    copies,
+    migrations,
+    salvage,
+)
 from ispbench.storage.copies import Kind
 from tests.factories import make_scenario
 
@@ -145,9 +152,10 @@ def test_giving_up_changes_nothing(
     assert path.read_bytes() == b"nada" * 3000 and len(list(tmp_path.glob("*danificado*"))) == 0
 
 
-def test_data_of_a_newer_app_and_a_full_disk(
-    qapp: QApplication, tmp_path: Path, answers: tuple[list[str], list[str]]
-) -> None:
+def test_data_of_another_app_and_a_full_disk(
+    qapp: QApplication, tmp_path: Path, answers: tuple[list[str], list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
     del qapp
     clicks, told = answers
 
@@ -156,6 +164,15 @@ def test_data_of_a_newer_app_and_a_full_disk(
 
     clicks.append("Fechar")
     assert recover.open_data(newer, tmp_path / "x.db") is None and "mais nova" in told[-1]
+
+    def older() -> AppContext:
+        raise SchemaTooOldError(7)
+
+    opened: list[str] = []
+    monkeypatch.setattr("ispbench.gui.desktop.open_url", opened.append)
+    clicks.append("Baixar a 0.9.1")
+    assert recover.open_data(older, tmp_path / "x.db") is None and "nada se perde" in told[-1]
+    assert opened == [migrations.BRIDGE]
     tries: list[int] = []
 
     def full() -> AppContext:

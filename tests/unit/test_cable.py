@@ -19,10 +19,8 @@ from ispbench.analysis.verdicts import Level
 from ispbench.domain import Medium, PortDrop, Run, RunBundle, WatchSpan, new_id
 from ispbench.domain.flags import PORT_BELOW, PORT_SLOWED
 from ispbench.storage import Database
-from ispbench.storage import migrations as migrations_module
-from ispbench.storage.database import connect
 from ispbench.watch.ports import Blinked, Dropped, PortWatch, Recovered
-from tests.factories import add_old_run, add_old_scenario, make_run, make_scenario
+from tests.factories import make_run, make_scenario
 
 LINUX = pytest.mark.skipif(sys.platform != "linux", reason="reads what the Linux kernel says")
 GOOD = {
@@ -265,23 +263,6 @@ def test_a_port_that_never_did_its_best_is_known_by_both_ends(db: Database) -> N
                                    adapter_key="x", context=old_router)))  # fmt: skip
     db.runs.mark_ports(scenario.id)
     assert speeds(db)[100.0]
-
-
-def test_the_runs_of_before_this_version_are_marked_too(tmp_path: Path) -> None:
-    path = tmp_path / "old.db"
-    conn = connect(path)
-    migrations_module.migrate(conn, backup_dir=None, up_to=5)
-    scenario = make_scenario()
-    add_old_scenario(conn, scenario)
-    for speed in (100.0, 1000.0, 1000.0):
-        run = make_run(scenario.id, iface_kind=Medium.ETHERNET, link_mbps=speed)
-        add_old_run(conn, run)
-        conn.execute("UPDATE run SET iface_kind = 'ethernet', link_mbps = ? WHERE id = ?",
-                     (speed, run.id))  # fmt: skip
-    conn.commit()
-    conn.close()
-    with Database.open(path) as db:
-        assert speeds(db) == {100.0: True, 1000.0: False}
 
 
 def test_the_result_blames_the_cable() -> None:

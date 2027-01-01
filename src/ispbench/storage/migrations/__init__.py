@@ -2,6 +2,7 @@
 
 Rules: a released migration never changes; a new schema version is a new file. Each file runs in
 its own transaction, and the database is copied to ``backups/`` before an existing one migrates.
+The first file is version 8, the one of ISP Bench 0.9: 1.0 knows nothing of what came before.
 """
 
 from __future__ import annotations
@@ -16,6 +17,10 @@ from pathlib import Path
 from ispbench.i18n import tr
 
 _NAME = re.compile(r"^(\d{4})_([a-z0-9_]+)\.sql$")
+BASE = 8
+"""The oldest schema that opens here."""
+BRIDGE = "https://github.com/Canela-san/isp-benchmark-suite/releases/tag/v0.9.1"
+"""The last app that opens the older ones, and leaves them in a schema known here."""
 
 
 class SchemaTooNewError(RuntimeError):
@@ -30,6 +35,19 @@ class SchemaTooNewError(RuntimeError):
         )
         self.found = found
         self.supported = supported
+
+
+class SchemaTooOldError(RuntimeError):
+    """The database is from before ``BASE``. Nothing is lost: the app of then brings it here."""
+
+    def __init__(self, found: int) -> None:
+        super().__init__(
+            tr(
+                "estes dados são de uma versão do ISP Bench anterior à 0.9. Abra-os uma vez com a "
+                "0.9.1, que os atualiza, e volte para esta versão: {page}"
+            ).format(page=BRIDGE)
+        )
+        self.found = found
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,7 +76,7 @@ def available() -> list[Migration]:
         if match:
             found.append(Migration(int(match[1]), match[2], entry.read_text(encoding="utf-8")))
     found.sort(key=lambda m: m.version)
-    for expected, migration in enumerate(found, start=1):
+    for expected, migration in enumerate(found, start=BASE):
         if migration.version != expected:
             raise RuntimeError(
                 f"migration {expected:04d} is missing (found {migration.version:04d})"
@@ -104,6 +122,8 @@ def migrate(
     start = user_version(conn)
     if start > latest:
         raise SchemaTooNewError(start, latest)
+    if 0 < start < BASE:
+        raise SchemaTooOldError(start)
     if start == latest:
         return MigrationReport(start, start, None)
 

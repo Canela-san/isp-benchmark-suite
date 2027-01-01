@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import threading
 from collections import Counter
 from collections.abc import Callable
 from functools import cached_property, partial
@@ -42,7 +41,7 @@ from ispbench.config import Config
 from ispbench.domain import Profile
 from ispbench.domain.models import Arranged
 from ispbench.environment import connection_of
-from ispbench.gui import dialogs, icons, motion, news
+from ispbench.gui import dialogs, icons, motion, news, threads
 from ispbench.gui.context import AppContext
 from ispbench.gui.going import Over
 from ispbench.gui.measure import BUSY, failure_text
@@ -319,6 +318,11 @@ class MainWindow(QMainWindow):
     def _screen(self, key: str) -> QWidget:
         page: QWidget = getattr(self, "run_page" if key == "run" else key)
         return page
+
+    def make(self, key: str) -> None:
+        """Ready for the first click, without showing it."""
+        if not self._closed:
+            self._screen(key)
 
     @property
     def screens(self) -> dict[str, QWidget]:
@@ -723,8 +727,7 @@ class MainWindow(QMainWindow):
         ctx = self.ctx
         if ctx.simulate or updates.brought_by_the_system():
             return
-        threading.Thread(target=lambda: self._looked.emit(news.look(ctx)), name="ispbench-updates",
-                         daemon=True).start()  # fmt: skip
+        threads.start(lambda: self._looked.emit(news.look(ctx)), "updates")
 
     def look_now(self) -> None:
         """The person asked: GitHub is asked once, whatever the choice about every day."""
@@ -733,7 +736,7 @@ class MainWindow(QMainWindow):
         def work() -> None:
             self._asked.emit(max(updates.ask_github(), updates.from_apt(), key=updates.number))
 
-        threading.Thread(target=work, name="ispbench-updates", daemon=True).start()
+        threads.start(work, "updates")
 
     def _answered(self, version: str) -> None:
         ctx = self.ctx

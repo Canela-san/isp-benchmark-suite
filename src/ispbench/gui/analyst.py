@@ -17,7 +17,7 @@ from PySide6.QtCore import QObject, Signal
 from ispbench.explore import Board, Table, load
 from ispbench.explore.answer import Answer, answer
 from ispbench.explore.table import speed_samples
-from ispbench.gui import screen_first
+from ispbench.gui import screen_first, threads
 from ispbench.storage import Database
 
 log = logging.getLogger(__name__)
@@ -54,10 +54,7 @@ class Analyst(QObject):
             self._question = question
             self._idle.clear()
             if self._thread is None:
-                self._thread = threading.Thread(
-                    target=self._work, name="ispbench-analysis", daemon=True
-                )
-                self._thread.start()
+                self._thread = threads.start(self._work, "analysis")
             self._wake.notify()
 
     @property

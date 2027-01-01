@@ -30,3 +30,5 @@ Cada arquivo registra uma decisão importante: o contexto, o que foi decidido, a
 | [0024](0024-o-que-a-planta-nao-mostra.md) | As medições dizem o que a planta não mostra, e escolhem o lugar do roteador | aceita |
 | [0025](0025-escolher-a-operadora.md) | Uma tela para escolher a operadora, com notas que dizem a própria dúvida | aceita |
 | [0026](0026-acompanhar-qualquer-medicao.md) | Toda medição conta o que está fazendo, num arquivo ao lado da trava | aceita |
+| [0027](0027-de-onde-a-1-0-parte.md) | A 1.0 parte dos dados da 0.9 | aceita |
+| [0028](0028-ler-quando-precisa.md) | Os módulos são lidos quando precisam, e a tela se prepara no tempo livre | aceita |

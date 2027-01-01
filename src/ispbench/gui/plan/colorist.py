@@ -20,7 +20,7 @@ from ispbench.analysis.propagation import GOOD_DBM, Air, speed_of
 from ispbench.domain import FloorPlan
 from ispbench.domain import plan_shapes as shapes
 from ispbench.domain.floorplan import Point, to_m
-from ispbench.gui import screen_first
+from ispbench.gui import screen_first, threads
 from ispbench.gui.plan import colors
 from ispbench.gui.plan.drawing import HeatPicture, contour, heat_picture, names_picture
 from ispbench.gui.plan.sim_desk import Asked
@@ -359,8 +359,7 @@ class Colorist(QObject):
             self._idle.clear()
             self._colored.clear()
             if self._thread is None:
-                self._thread = threading.Thread(target=self._work, name="ispbench-map", daemon=True)
-                self._thread.start()
+                self._thread = threads.start(self._work, "map")
             self._wake.notify()
         if self._took > BRIEF_S:
             return  # it would only stop the screen, and nothing would be ready

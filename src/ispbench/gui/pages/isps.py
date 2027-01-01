@@ -44,6 +44,8 @@ TABS = (
     ("way", N_("Caminho"), "route"),
     ("complain", N_("Reclamar"), "megaphone"),
 )
+ONLY_NUMBERS = ("board", "versus", "fit", "news")
+"""What is drawn from the answer alone: until the new one comes, the last stays on the screen."""
 
 
 class IspsPage(Page):
@@ -62,7 +64,7 @@ class IspsPage(Page):
         self.month = ""
         self.found: Found | None = None
         self.away: Away[Question, Found] = Away(ctx.db_path, Decider().answer, self,
-                                                name="ispbench-isps")  # fmt: skip
+                                                name="isps")  # fmt: skip
         self.away.answered.connect(self._answered)
         self.away.failed.connect(self._failed)
         self.process = MeasureProcess()
@@ -90,7 +92,8 @@ class IspsPage(Page):
 
     def refresh(self) -> None:
         self.ask()
-        self._draw()
+        if self.found is None or self.tab not in ONLY_NUMBERS:
+            self._draw()
 
     def ask(self) -> None:
         config = self.ctx.config

@@ -169,6 +169,14 @@ def check_database() -> Check:
             ).format(version=version, latest=latest),
             tr("Atualize o ISP Bench."),
         )
+    if 0 < version < migrations.BASE:
+        return Check(
+            "database",
+            tr("Suas medições"),
+            Level.ERROR,
+            tr("o banco é de uma versão do app anterior à 0.9"),
+            str(migrations.SchemaTooOldError(version)),
+        )
     detail = tr("{runs} medições em {db} (esquema {version})").format(
         runs=runs, db=db, version=version
     )

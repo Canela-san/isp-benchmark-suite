@@ -18,7 +18,7 @@ from ispbench.domain.enums import (
     WifiStandard,
 )
 from ispbench.domain.floorplan import FloorPlan
-from ispbench.domain.ids import new_id, uuid7, uuid7_from
+from ispbench.domain.ids import new_id, uuid7
 from ispbench.domain.models import (
     Campaign,
     CampaignSkip,
@@ -79,5 +79,4 @@ __all__ = [
     "WifiStandard",
     "new_id",
     "uuid7",
-    "uuid7_from",
 ]

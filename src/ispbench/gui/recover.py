@@ -13,7 +13,14 @@ from ispbench import textfmt, updates
 from ispbench.gui import desktop, dialogs
 from ispbench.gui.context import AppContext
 from ispbench.i18n import tr
-from ispbench.storage import Database, SchemaTooNewError, copies, salvage
+from ispbench.storage import (
+    Database,
+    SchemaTooNewError,
+    SchemaTooOldError,
+    copies,
+    migrations,
+    salvage,
+)
 
 RESCUE, COPY, CLEAN = "rescue", "copy", "clean"
 
@@ -29,6 +36,9 @@ def open_data(make: Callable[[], AppContext], db_path: Path) -> AppContext | Non
             return make()
         except SchemaTooNewError:
             _newer()
+            return None
+        except SchemaTooOldError:
+            _older()
             return None
         except sqlite3.OperationalError as exc:
             # A full disk, a folder without permission, a file in use: the data is fine.
@@ -58,6 +68,19 @@ def _newer() -> None:
     )  # fmt: skip
     if choice == 0:
         desktop.open_url(updates.PAGE)
+
+
+def _older() -> None:
+    parent = _parent()
+    choice = dialogs.ask(
+        parent, tr("Seus dados são de uma versão anterior à 0.9"),
+        tr("Nada foi mudado, e nada se perde. Instale a 0.9.1 e abra o app uma vez: ela atualiza "
+           "os dados. Depois, instale esta versão de novo."),
+        [(tr("Baixar a 0.9.1"), "primary"), (tr("Fechar"), None)],
+        icon_name="circle-exclamation-point", tone="info",
+    )  # fmt: skip
+    if choice == 0:
+        desktop.open_url(migrations.BRIDGE)
 
 
 def _again(reason: str) -> bool:

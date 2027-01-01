@@ -512,9 +512,13 @@ class RunRepository:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
         self._kept: dict[str, tuple[tuple[Any, ...], Run]] = {}
+        self._lists: dict[str | None, tuple[str | None, list[Run]]] = {}
+        """By scenario (``None``: all of them), the runs since a moment, newest first."""
+        self._lists_at = (0, 0)
 
     def forget(self) -> None:
         self._kept.clear()
+        self._lists.clear()
 
     def exists(self, run_id: str) -> bool:
         row = self._conn.execute("SELECT 1 FROM run WHERE id = ?", (run_id,)).fetchone()
@@ -780,6 +784,54 @@ class RunRepository:
         to leave out. ``ignored=False`` also leaves out what the person set aside: averages,
         verdicts and comparisons ask for that. ``medium``: only by the cable, or by the Wi-Fi. What
         is in the trash never comes."""
+        found = self._at_hand(scenario_id, since)
+        if found is None and limit is None:
+            found = self._read(scenario_id, since)
+            self._lists[scenario_id] = (since, found)
+        if found is None:
+            return self._read(
+                scenario_id, since, limit, newest_first=newest_first, skip=skip, ignored=ignored,
+                medium=medium,
+            )  # fmt: skip
+        left_out = frozenset(skip)
+        found = [
+            r for r in (found if newest_first else reversed(found))
+            if (since is None or r.started_at >= since)
+            and (scenario_id is None or r.scenario_id == scenario_id)
+            and (ignored or not r.ignored)
+            and (medium is None or r.iface_kind is medium)
+            and r.profile not in left_out
+        ]  # fmt: skip
+        return found if limit is None else found[:limit]
+
+    def _at_hand(self, scenario_id: str | None, since: str | None) -> list[Run] | None:
+        """A list read before, with these runs in it, while nobody wrote in the database: each
+        screen asks for the same thousands of them, by one filter or another."""
+        stamp = (
+            int(self._conn.execute("PRAGMA data_version").fetchone()[0]),  # by other connections
+            self._conn.total_changes,  # by this one
+        )
+        if stamp != self._lists_at:
+            self._lists.clear()
+            self._lists_at = stamp
+        for key in (scenario_id, None):
+            if key in self._lists:
+                start, runs = self._lists[key]
+                if start is None or (since is not None and since >= start):
+                    return runs
+        return None
+
+    def _read(
+        self,
+        scenario_id: str | None,
+        since: str | None,
+        limit: int | None = None,
+        *,
+        newest_first: bool = True,
+        skip: Sequence[Profile] = (),
+        ignored: bool = True,
+        medium: Medium | None = None,
+    ) -> list[Run]:
         query = f"SELECT {self._LISTED} FROM run"  # noqa: S608 - fixed column names
         params: list[Any] = []
         where = ["deleted_at IS NULL"]
@@ -816,6 +868,18 @@ class RunRepository:
         run = self._run_from_row(row)
         self._kept[values[0]] = (values, run)
         return run
+
+    def newest(self, most: int) -> builtins.list[str]:
+        """Only the ids: what there is to load a little at a time."""
+        rows = self._conn.execute(
+            "SELECT id FROM run WHERE deleted_at IS NULL ORDER BY started_at DESC, id DESC LIMIT ?",
+            (most,),
+        )
+        return [str(r[0]) for r in rows]
+
+    def listed(self, run_ids: Sequence[str]) -> builtins.list[Run]:
+        """These runs as ``select`` gives them, in any order."""
+        return [self._again(row) for row in self._in("run", "id", run_ids, self._LISTED)]
 
     def find(self, prefix: str) -> list[Run]:
         """Runs whose id starts with ``prefix`` (the command line accepts short ids)."""
@@ -893,23 +957,6 @@ class RunRepository:
             tuple(values),
         )
 
-    def _points(
-        self, table: str, owner: str, ids: Sequence[int], columns: str, order: str
-    ) -> dict[int, tuple[Any, ...]]:
-        """``(owner id) -> ((x, y), ...)`` for the two tables with a row per sample, where versions
-        up to 0.5.0 kept them."""
-        found: dict[int, list[tuple[Any, Any]]] = defaultdict(list)
-        for start in range(0, len(ids), BATCH):
-            batch = ids[start : start + BATCH]
-            marks = ", ".join("?" * len(batch))
-            for row in self._conn.execute(
-                f"SELECT {owner}, {columns} FROM {table} WHERE {owner} IN ({marks}) "  # noqa: S608
-                f"ORDER BY {owner}, {order}",
-                tuple(batch),
-            ):
-                found[row[0]].append((row[1], row[2]))
-        return {key: tuple(points) for key, points in found.items()}
-
     def _private(self, run_id: str) -> RunPrivate | None:
         return self.private([run_id]).get(run_id)
 
@@ -932,11 +979,11 @@ class RunRepository:
         rows = self._in("latency_series", "run_id", run_ids, what, "id").fetchall()
         points: dict[int, tuple[Any, ...]] = {}
         if samples:
-            old = [r["id"] for r in rows if r["samples"] is None]
-            points = self._points("latency_sample", "series_id", old, "t_ms, rtt_us", "seq")
-            for r in rows:
-                if r["samples"] is not None:
-                    points[r["id"]] = packing.unpack_probes(r["samples"])
+            points = {
+                r["id"]: packing.unpack_probes(r["samples"])
+                for r in rows
+                if r["samples"] is not None
+            }
         found: dict[str, list[LatencySeries]] = defaultdict(list)
         for row in rows:
             found[row["run_id"]].append(
@@ -971,11 +1018,11 @@ class RunRepository:
         rows = self._in("throughput_test", "run_id", run_ids, what, "id").fetchall()
         points: dict[int, tuple[Any, ...]] = {}
         if samples:
-            old = [r["id"] for r in rows if r["samples"] is None]
-            points = self._points("throughput_sample", "test_id", old, "t_ms, mbps", "t_ms")
-            for r in rows:
-                if r["samples"] is not None:
-                    points[r["id"]] = packing.unpack_speeds(r["samples"])
+            points = {
+                r["id"]: packing.unpack_speeds(r["samples"])
+                for r in rows
+                if r["samples"] is not None
+            }
         found: dict[str, list[ThroughputTest]] = defaultdict(list)
         for row in rows:
             found[row["run_id"]].append(
@@ -1100,47 +1147,6 @@ class RunRepository:
                 "SELECT id, ?, ? FROM run WHERE id = ?",
                 ((formulas, text, run_id) for run_id, text in data.items()),
             )
-
-    def old_samples(self) -> bool:
-        """Whether some series still has a row for each sample."""
-        row = self._conn.execute(
-            "SELECT EXISTS (SELECT 1 FROM latency_sample) OR EXISTS (SELECT 1 FROM "
-            "throughput_sample)"
-        ).fetchone()
-        return bool(row[0])
-
-    def pack_old_samples(self, most: int = BATCH) -> int:
-        """Pack the samples of up to ``most`` series that still have a row for each. Returns how
-        many were; 0 when there is nothing left."""
-        done = 0
-        for table, series, owner, columns, order, pack in (
-            (
-                "latency_sample", "latency_series", "series_id", "t_ms, rtt_us", "seq",
-                packing.pack_probes,
-            ),
-            (
-                "throughput_sample", "throughput_test", "test_id", "t_ms, mbps", "t_ms",
-                packing.pack_speeds,
-            ),
-        ):  # fmt: skip
-            with transaction(self._conn):
-                ids = [
-                    r[0]
-                    for r in self._conn.execute(
-                        f"SELECT DISTINCT {owner} FROM {table} LIMIT ?",  # noqa: S608
-                        (most - done,),
-                    )
-                ]
-                for key, points in self._points(table, owner, ids, columns, order).items():
-                    self._conn.execute(
-                        f"UPDATE {series} SET samples = ? WHERE id = ?",  # noqa: S608
-                        (pack(points), key),
-                    )
-                    self._conn.execute(f"DELETE FROM {table} WHERE {owner} = ?", (key,))  # noqa: S608
-                done += len(ids)
-            if done >= most:
-                break
-        return done
 
     # --- setting aside, moving and deleting --------------------------------------------------
 

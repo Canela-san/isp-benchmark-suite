@@ -1,4 +1,4 @@
-"""The ``ispbench`` command: the shared pieces and the first commands (doctor, import-legacy).
+"""The ``ispbench`` command: the shared pieces and the first command (doctor).
 
 Messages are in the language of the app. Machine-readable output (``--json``) uses the English
 field names of the data format.
@@ -156,66 +156,6 @@ def doctor(
         raise typer.Exit(1)
 
 
-@app.command("import-legacy")
-def import_legacy(
-    files: Annotated[
-        list[Path],
-        typer.Argument(
-            help="Arquivos Dataset_*.jsonl da ferramenta antiga.",
-            exists=True,
-            dir_okay=False,
-            readable=True,
-        ),
-    ],
-    dry_run: Annotated[
-        bool, typer.Option("--dry-run", help="Mostra o que seria importado, sem gravar.")
-    ] = False,
-    db_path: DbOption = None,
-) -> None:
-    """Importa as medições da ferramenta antiga (net_analyzer.sh).
-
-    Cada arquivo vira um cenário. Importar de novo só acrescenta as medições novas.
-    """
-    from ispbench.legacy import import_files
-    from ispbench.storage import Database
-
-    with Database.open(db_path) as db:
-        if db.migration.backup is not None:
-            console.print(
-                tr("Backup do banco antes de atualizá-lo: {backup}").format(
-                    backup=db.migration.backup
-                )
-            )
-        reports = import_files(files, db, dry_run=dry_run)
-
-    table = Table(title=tr("Simulação: nada foi gravado") if dry_run else None)
-    table.add_column(tr("Arquivo"))
-    table.add_column(tr("Cenário"))
-    table.add_column(tr("Novas"), justify="right")
-    table.add_column(tr("Já existiam"), justify="right")
-    table.add_column(tr("Linhas com erro"), justify="right")
-    for report in reports:
-        mark = tr(" [green](novo)[/]") if report.scenario_created else ""
-        table.add_row(
-            report.path.name,
-            report.scenario_title + mark,
-            str(report.runs_added),
-            str(report.runs_skipped),
-            str(len(report.errors)) if report.errors else "",
-        )
-    console.print(table)
-    for report in reports:
-        for error in report.errors:
-            errors.print(
-                tr("[yellow]{file}, linha {n}:[/] {message}").format(
-                    file=report.path.name, n=error.line, message=error.message
-                )
-            )
-    added = sum(r.runs_added for r in reports)
-    text = tr("{n} medições seriam importadas.") if dry_run else tr("{n} medições importadas.")
-    console.print(text.format(n=added))
-
-
 def _utf8_streams() -> None:
     """Windows pipes default to the ANSI code page, which cannot print ✓ or accented paths."""
     for stream in (sys.stdout, sys.stderr):
@@ -244,7 +184,7 @@ def translated(command: Any) -> Any:
 
 
 def main(argv: list[str] | None = None) -> int:
-    from ispbench.storage import SchemaTooNewError, SQLiteTooOldError
+    from ispbench.storage import SchemaTooNewError, SchemaTooOldError, SQLiteTooOldError
 
     _utf8_streams()
     set_language(_language())
@@ -253,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit as exit_:
         code = exit_.code
         return code if isinstance(code, int) else (0 if code is None else 1)
-    except (SchemaTooNewError, SQLiteTooOldError) as exc:
+    except (SchemaTooNewError, SchemaTooOldError, SQLiteTooOldError) as exc:
         # Known situations get a sentence, not a traceback.
         errors.print(tr("[red]Erro:[/] {exc}").format(exc=exc))
         return 2

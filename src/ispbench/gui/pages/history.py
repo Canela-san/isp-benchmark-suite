@@ -3,9 +3,10 @@ be thrown away, set aside or moved, and what was thrown away waits in the trash.
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from functools import partial
 
@@ -18,6 +19,7 @@ from PySide6.QtCore import (
     QPoint,
     QRectF,
     Qt,
+    QTimer,
     Signal,
 )
 from PySide6.QtGui import (
@@ -124,6 +126,13 @@ STATES = (
     ("flagged", N_("Com avisos")),
     ("starred", N_("Favoritas")),
 )
+IN_STATE: dict[str, Callable[[Measured], bool]] = {
+    "counted": lambda m: not m.run.ignored,
+    "ignored": lambda m: m.run.ignored,
+    "bad": lambda m: m.run.status in (RunStatus.FAILED, RunStatus.CANCELLED),
+    "flagged": lambda m: bool(marks(m)),
+    "starred": lambda m: m.run.starred,
+}
 UNKNOWN = "?"
 """Runs from before the app looked at the computer, or of a system that did not say."""
 USUAL = ("star", "when", "scenario", "link", "room", "computer", "profile", "down", "up", "latency",
@@ -143,6 +152,9 @@ LEAST_WANTED = (PROFILE, LOSS, TAGS, LATENCY, UP)
 NAME_WIDTH = 150
 MEASURED_ROWS = 60
 """How many lines are looked at to say how wide a column is."""
+AT_ONCE = 1500
+"""With more runs than this, a search waits for the person to stop typing for ``PAUSE_MS``."""
+PAUSE_MS = 120
 ONE_LINE = 860
 """Room for the filters side by side."""
 
@@ -158,10 +170,13 @@ def _named(name: str, field: QWidget) -> QWidget:
     return holder
 
 
+_ACCENTS = re.compile("[\u0300-\u036f]+")
+
+
 def _plain(text: str) -> str:
     """Without accents or capitals, so ``agua`` finds ``Água``."""
-    decomposed = unicodedata.normalize("NFKD", text.casefold())
-    return "".join(c for c in decomposed if not unicodedata.combining(c))
+    text = text.casefold()
+    return text if text.isascii() else _ACCENTS.sub("", unicodedata.normalize("NFKD", text))
 
 
 class _PickBox(QStyledItemDelegate):
@@ -338,6 +353,11 @@ class HistoryPage(Page):
         super().__init__()
         self.ctx = ctx
         self.in_trash = False
+        self._shelf: Shelf | None = None
+        """What was read of the scenario and the time chosen, before the other filters."""
+        self._texts: dict[str, str] = {}
+        self._typing = QTimer(self, singleShot=True, interval=PAUSE_MS)
+        self._typing.timeout.connect(lambda: self._sift())
         t = ctx.tokens
         self._build_filters()
         self._build_table()
@@ -423,7 +443,7 @@ class HistoryPage(Page):
         self.search.setAccessibleName(tr("Buscar nas medições"))
         self.search.setClearButtonEnabled(True)
         self.search.setMinimumWidth(150)
-        self.search.textChanged.connect(lambda _: self._fill())
+        self.search.textChanged.connect(lambda _: self._look_for())
         self.scenario_filter = NameCombo()
         self.scenario_filter.setAccessibleName(tr("Filtrar por cenário"))
         self.period_filter = Combo()
@@ -465,15 +485,10 @@ class HistoryPage(Page):
         self.saved_filter.setToolTip(tr("Os que você guardou na tela Análise."))
         self._panel_cells.append(_named(tr("Filtros guardados"), self.saved_filter))
         self.panel.hide()
-        for each in (
-            self.scenario_filter,
-            self.period_filter,
-            self.state_filter,
-            self.tag_filter,
-            self.saved_filter,
-            *self.trait_filters.values(),
-        ):
+        for each in (self.scenario_filter, self.period_filter):
             each.currentIndexChanged.connect(lambda _: self._fill())
+        for each in self._in_panel():
+            each.currentIndexChanged.connect(lambda _: self._sift())
 
     def _arrange(self, room: int) -> None:
         """The filters in one line, or in two when the window is narrow."""
@@ -644,7 +659,7 @@ class HistoryPage(Page):
     def _look_only_at(self, medium: str) -> None:
         ctx, scenario_id = self.ctx, self.scenario_filter.currentData()
         ctx.save_config(ctx.config.with_medium(scenario_id, medium))
-        self._fill()
+        self._sift()
 
     def _in_panel(self) -> tuple[NameCombo, ...]:
         return (self.state_filter, self.tag_filter, self.saved_filter,
@@ -667,14 +682,9 @@ class HistoryPage(Page):
         for trait, _, everything in TRAITS:
             combo = self.trait_filters[trait]
             chosen = combo.currentData()
-            found: dict[str, str] = {}
-            unknown = False
-            for item in items:
-                known = where.of(item.run, trait)
-                if known is None:
-                    unknown = True
-                else:
-                    found.setdefault(*known)
+            there = where.among((item.run for item in items), trait)
+            unknown = None in there
+            found = dict(sorted(known for known in there if known is not None))
             if chosen not in (None, UNKNOWN) and chosen not in found:
                 found[chosen] = combo.currentText()
             combo.blockSignals(True)
@@ -687,35 +697,46 @@ class HistoryPage(Page):
             combo.setCurrentIndex(max(0, combo.findData(chosen)))
             combo.blockSignals(False)
 
-    def _passes(self, item: Measured, where: Scene, scenario: str, words: Sequence[str]) -> bool:
+    def _words_of(self, item: Measured, where: Scene, scenario: str) -> str:
+        """Everything the search looks at in a run, kept while the same runs are on the screen."""
         run = item.run
-        for trait, combo in self.trait_filters.items():
-            wanted = combo.currentData()
-            if wanted is None:
-                continue
-            known = where.of(run, trait)
-            if (UNKNOWN if known is None else known[0]) != wanted:
-                return False
-        bad = run.status in (RunStatus.FAILED, RunStatus.CANCELLED)
-        state = {
-            "": True,
-            "counted": not run.ignored,
-            "ignored": run.ignored,
-            "bad": bad,
-            "flagged": bool(marks(item)),
-            "starred": run.starred,
-        }[self.state_filter.currentData() or ""]
-        if not state:
-            return False
-        if words:
+        text = self._texts.get(run.id)
+        if text is None:
             names = [known[1] for trait in Trait if (known := where.of(run, trait))]
             parts = (scenario, run.title, run.notes, run.router_name, run.isp_name_seen, *run.tags,
                      *names)  # fmt: skip
-            text = _plain(" ".join(p for p in parts if p))
-            return all(word in text for word in words)
-        return True
+            text = self._texts[run.id] = _plain(" ".join(p for p in parts if p))
+        return text
+
+    def _sifted(self, shelf: Shelf, where: Scene) -> list[Measured]:
+        """The runs that pass by every filter."""
+        items = self._kept_by_saved(list(shelf.items))
+        if tag := self.tag_filter.currentData():
+            items = [m for m in items if tag in m.run.tags]
+        for trait, combo in self.trait_filters.items():
+            if (wanted := combo.currentData()) is not None:
+                found = [(m, where.of(m.run, trait)) for m in items]
+                items = [m for m, k in found if (UNKNOWN if k is None else k[0]) == wanted]
+        if state := self.state_filter.currentData():
+            items = [m for m in items if IN_STATE[state](m)]
+        if words := _plain(self.search.text()).split():
+            titles = shelf.titles
+            texts = [self._words_of(m, where, titles.get(m.run.scenario_id, "")) for m in items]
+            items = [
+                m for m, text in zip(items, texts, strict=True) if all(w in text for w in words)
+            ]
+        return items
+
+    def _look_for(self) -> None:
+        """While the person types. With thousands of runs, only when they stop for a moment: the
+        letters never wait for the table."""
+        if self._shelf is None or len(self._shelf.items) > AT_ONCE:
+            self._typing.start()
+        else:
+            self._sift()
 
     def _fill(self) -> None:
+        """Read the runs of the scenario and the time chosen, and show the ones that pass."""
         db = self.ctx.db
         since: dict[str, datetime] = {}
         if self.in_trash:
@@ -734,21 +755,29 @@ class HistoryPage(Page):
                 items = [m for m in items if m.run.id in self.only[0]]
         titles = {s.id: s.title for s in db.scenarios.list(include_archived=True)}
         where = scenes(db, [m.run for m in items])
+        self._texts.clear()
+        self._shelf = Shelf(items, titles, where, since)
         if not self.in_trash:
             self._fill_traits(items, where)
-            words = _plain(self.search.text()).split()
-            items = self._kept_by_saved(items)
-            if tag := self.tag_filter.currentData():
-                items = [m for m in items if tag in m.run.tags]
-            items = [
-                m for m in items if self._passes(m, where, titles.get(m.run.scenario_id, ""), words)
-            ]
+        self._sift(fresh=True)
+
+    def _sift(self, *, fresh: bool = False) -> None:
+        """What is shown of what was read. ``fresh``: there are other runs, and the columns are
+        measured again; while searching they stay as they are, which is also calmer to look at."""
+        self._typing.stop()
+        shelf = self._shelf
+        if shelf is None or shelf.where is None:
+            self._fill()
+            return
+        items = list(shelf.items)
+        if not self.in_trash:
+            items = self._sifted(shelf, shelf.where)
             only = "" if self.only else self.ctx.config.medium(self.scenario_filter.currentData())
             self.medium.select(only)
             self.medium.show_counts(media_count(items))
             items = by_medium(items, Medium(only) if only else None)
         self._label_more()
-        self._fill_table(items, titles, where, since)
+        self._fill_table(items, shelf.titles, shelf.where, shelf.since, fresh=fresh)
         self._show_mode(len(items))
         self._picked()
         self._suggest([m.run for m in items])
@@ -839,6 +868,8 @@ class HistoryPage(Page):
         titles: dict[str, str],
         where: Scene,
         since: dict[str, datetime],
+        *,
+        fresh: bool,
     ) -> None:
         picked = set(self.selected())
         header = self.table.horizontalHeader()
@@ -858,7 +889,7 @@ class HistoryPage(Page):
         }
         self.table.empty = frozenset(c for c, nothing in empty.items() if nothing)
         self.table.chosen = self.ctx.config.history_columns
-        self.table.fit_columns(fresh=True)
+        self.table.fit_columns(fresh=fresh)
         self._pick(picked)
         self.table.setUpdatesEnabled(True)
 

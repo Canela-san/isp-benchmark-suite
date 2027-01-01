@@ -31,7 +31,6 @@ from ispbench.gui.context import AppContext
 from ispbench.gui.main_window import MainWindow
 from ispbench.gui.pages import settings as settings_page
 from ispbench.gui.pages.scenario_editor import ScenarioEditor
-from tests.conftest import LEGACY
 from tests.homes import draw_home
 
 pytestmark = pytest.mark.gui
@@ -190,17 +189,6 @@ def test_a_damaged_file_is_refused(
     window.settings._import()
     assert answers.told[-1][0] == "Arquivo recusado"
     assert ctx.db.scenarios.count() == 0
-
-
-def test_import_from_the_old_tool(
-    window: MainWindow, ctx: AppContext, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    answers = Answers(monkeypatch, yes=True)
-    files = sorted(str(p) for p in LEGACY.glob("Dataset_*.jsonl"))
-    fake_files(monkeypatch, getOpenFileNames=(files, ""))
-    window.settings._import_legacy()
-    assert answers.told[-1][0] == "Importado"
-    assert len(ctx.db.runs.select()) > 0
 
 
 def test_erase_everything(

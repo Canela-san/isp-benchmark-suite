@@ -35,9 +35,7 @@ from ispbench.storage.archive import SUFFIX, BadArchiveError, Inside
 
 _CHILDREN = (
     ("latency_series", "run_id", None),
-    ("latency_sample", "series_id", "latency_series"),
     ("throughput_test", "run_id", None),
-    ("throughput_sample", "test_id", "throughput_test"),
     ("route_trace", "run_id", None),
     ("route_hop", "trace_id", "route_trace"),
     ("run_event", "run_id", None),
@@ -250,8 +248,7 @@ def join(db: Database, opened: Opened) -> Joined:
     try:
         with transaction(conn):
             conn.execute("PRAGMA defer_foreign_keys = ON")
-            for table in ("computer", "target"):
-                _bring(conn, table)
+            _bring(conn, "computer")
             plans = _bring_plans(conn)
             scenarios = _bring(conn, "scenario")
             conn.execute(

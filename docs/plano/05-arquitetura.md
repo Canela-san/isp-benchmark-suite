@@ -108,7 +108,6 @@ isp-benchmark-suite/
 │   ├── analysis/               # stats.py, verdicts.py, compare.py, anatel.py
 │   ├── reports/                # templates Jinja2, gráficos estáticos
 │   ├── scheduling/             # systemd.py, windows_tasks.py
-│   ├── legacy/                 # importador dos .jsonl antigos
 │   ├── cli/                    # comandos Typer
 │   ├── gui/                    # app.py, theme/, views/, viewmodels/, widgets/, resources/
 │   ├── i18n.py                 # tr(), trn() e N_(); catálogos em data/locale/ (ADR 0013)

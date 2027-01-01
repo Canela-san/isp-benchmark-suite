@@ -59,9 +59,9 @@ timeout 120 "$gui" --version
 step "doctor"
 timeout 120 "$cli" doctor
 
-step "database and migrations inside the bundle (import of the test fixtures)"
-timeout 120 "$cli" import-legacy tests/fixtures/legacy/Dataset_*.jsonl | tee "$home/import.txt"
-grep -q "8 medições importadas" "$home/import.txt"
+step "database and migrations inside the bundle (a backup made by 0.9)"
+timeout 120 "$cli" backup load tests/fixtures/v0.9/everything.ispbackup | tee "$home/import.txt"
+grep -q "14 medições" "$home/import.txt"
 
 step "the window opens and paints its first frame (offscreen)"
 timeout 300 "$gui" --exit-on-open

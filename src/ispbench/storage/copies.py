@@ -244,7 +244,10 @@ def restore(db: Database, copy: Path, folder: Path, undo: Path | None = None) ->
                 source.execute("PRAGMA trusted_schema = OFF")
                 if source.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                     raise BadCopyError(tr("a cópia está danificada"))
-                if not 1 <= migrations.user_version(source) <= migrations.latest_version():
+                version = migrations.user_version(source)
+                if 0 < version < migrations.BASE:
+                    raise BadCopyError(str(migrations.SchemaTooOldError(version)))
+                if not migrations.BASE <= version <= migrations.latest_version():
                     raise BadCopyError(tr("a cópia é de outra versão do app"))
                 source.execute("SELECT count(*) FROM run, scenario WHERE 0")
                 undo = undo or make(db.conn, folder, Kind.UNDO)

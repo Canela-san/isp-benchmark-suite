@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 from datetime import datetime
 from typing import Any
 
@@ -62,25 +61,3 @@ def make_campaign(scenario_id: str, **changes: Any) -> Campaign:
     }
     values.update(changes)
     return Campaign(**values)
-
-
-def add_old_scenario(conn: sqlite3.Connection, scenario: Scenario) -> None:
-    """A scenario in a database of an older schema: only the columns every version has."""
-    conn.execute(
-        "INSERT INTO scenario (id, title, medium, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-        (scenario.id, scenario.title, str(scenario.medium), scenario.created_at,
-         scenario.updated_at),
-    )  # fmt: skip
-
-
-def add_old_run(conn: sqlite3.Connection, run: Run) -> None:
-    """A run in a database of an older schema: only the columns every version has."""
-    values = {
-        "id": run.id, "scenario_id": run.scenario_id, "profile": str(run.profile),
-        "trigger": str(run.trigger), "status": str(run.status), "started_at": run.started_at,
-        "local_tz": run.local_tz, "app_version": run.app_version,
-        "method_version": run.method_version,
-    }  # fmt: skip
-    names = ", ".join(values)
-    marks = ", ".join("?" * len(values))
-    conn.execute(f"INSERT INTO run ({names}) VALUES ({marks})", tuple(values.values()))  # noqa: S608

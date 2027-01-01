@@ -70,7 +70,6 @@ from ispbench.services import (
     connections,
     known_rooms,
     measured,
-    room_as_place,
 )
 from ispbench.simulation import band_name, moves_of
 
@@ -571,7 +570,7 @@ class MapPage(QWidget):
         if self.plan is None:
             now = utc_now()
             title = scenario.location_label or scenario.title
-            plan = FloorPlan(id=new_id(), title=tr("Casa") if room_as_place(scenario) else title,
+            plan = FloorPlan(id=new_id(), title=title,
                              created_at=now, updated_at=now)  # fmt: skip
             self.ctx.db.plans.save(plan)
             self._use_plan(plan.id)

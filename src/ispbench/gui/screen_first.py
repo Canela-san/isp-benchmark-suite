@@ -20,12 +20,18 @@ LONGEST_S = 0.25
 
 
 class ScreenFirst(QObject):
-    """From when the event loop wakes up until it has nothing else to do, the screen is busy."""
+    """The screen is busy while the event loop hands out what was asked of it, like drawing, and
+    while the code of some click or timer is running.
+
+    The loop tells the first, by ``awake`` and ``aboutToBlock``. Clicks and timers come after it
+    says that it will rest, so for them each calculation looks at where the thread of the window
+    is: in another place than a moment ago, it is working."""
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._since: float | None = None
         self._main = threading.main_thread().ident
+        self._spot: object = None
         loop = QAbstractEventDispatcher.instance()
         if loop is not None:
             loop.awake.connect(self._awake)
@@ -49,8 +55,22 @@ class ScreenFirst(QObject):
         """Called by the other threads."""
         if threading.get_ident() == self._main:
             return
-        while (since := self._since) is not None and time.monotonic() - since < LONGEST_S:
+        began = time.monotonic()
+        while True:
+            now, since = time.monotonic(), self._since
+            drawing = since is not None and now - since < LONGEST_S
+            if not drawing and (not self._moved() or now - began > LONGEST_S):
+                return
             time.sleep(SLICE_S)
+
+    def _moved(self) -> bool:
+        """Whether the thread of the window is in another line of some function since the last
+        look. Waiting for an event, it stays in the line that started the loop."""
+        frame = sys._current_frames().get(self._main or 0)
+        spot = None if frame is None else (frame.f_code, frame.f_lasti)
+        del frame  # it holds what the function holds, like a painter that has to end
+        before, self._spot = self._spot, spot
+        return spot != before
 
     def stop(self) -> None:
         calm.set_hold(None)

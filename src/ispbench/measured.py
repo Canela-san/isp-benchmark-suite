@@ -12,7 +12,7 @@ import json
 import sqlite3
 import time
 import zlib
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, fields
 from datetime import UTC, datetime, timedelta
 from itertools import batched
@@ -49,6 +49,7 @@ class Seen:
 
 
 TIDY_BATCH = 100
+WARM_BATCH = 100
 """Runs or series at a time: a fraction of a second, so nobody waits for the database."""
 SEEN = tuple(f.name for f in fields(Seen))
 VERSION = FORMULAS * 100_000 + zlib.crc32(",".join((*KEPT, *SEEN)).encode()) % 100_000
@@ -186,6 +187,14 @@ def with_numbers(db: Database, runs: Sequence[Run]) -> list[Measured]:
     return items
 
 
+def warm_up(db: Database, most: int = 5000) -> Iterator[int]:
+    """Bring the newest runs to memory, a few at each step, before some screen lists them all."""
+    ids = db.runs.newest(most)
+    for start in range(0, len(ids), WARM_BATCH):
+        with_numbers(db, db.runs.listed(ids[start : start + WARM_BATCH]))
+        yield start
+
+
 def summarize(db: Database, run_ids: Iterable[str]) -> int:
     """Compute the numbers of runs and keep them. Returns how many."""
     ids = list(run_ids)
@@ -202,21 +211,21 @@ def summarize(db: Database, run_ids: Iterable[str]) -> int:
 
 
 def untidy(db: Database) -> bool:
-    return bool(db.runs.without_summary(VERSION, 1)) or db.runs.old_samples()
+    return bool(db.runs.without_summary(VERSION, 1))
 
 
 def tidy(db: Database, budget_s: float = 5.0) -> bool:
-    """What an update leaves to do, a little at a time: the summaries that are missing, the newest
-    first, and the samples that versions up to 0.5.0 kept one per row. Returns whether there is
-    more."""
+    """What an update leaves to do, a little at a time: the summaries of before its formulas, the
+    newest first. Returns whether there is more."""
     end = time.monotonic() + budget_s
     while time.monotonic() < end:
         missing = db.runs.without_summary(VERSION, TIDY_BATCH)
-        if missing:
-            summarize(db, missing)
-        elif not db.runs.pack_old_samples(TIDY_BATCH):
+        if not missing:
             return False
+        summarize(db, missing)
     return True
 
 
-__all__ = ["Measured", "Seen", "measured", "summarize", "tidy", "untidy", "with_numbers"]
+__all__ = [
+    "Measured", "Seen", "measured", "summarize", "tidy", "untidy", "warm_up", "with_numbers",
+]  # fmt: skip

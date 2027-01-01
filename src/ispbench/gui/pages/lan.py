@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import threading
 from typing import Any
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -15,7 +14,7 @@ from ispbench import netinfo, textfmt
 from ispbench.analysis.compare import compare
 from ispbench.analysis.metrics import RunMetrics, run_metrics
 from ispbench.domain import Direction, Profile, RunStatus, Scenario
-from ispbench.gui import charts
+from ispbench.gui import charts, threads
 from ispbench.gui.context import AppContext
 from ispbench.gui.measure import BUSY, MeasureProcess, run_arguments
 from ispbench.gui.rooms import RoomCombo
@@ -57,7 +56,7 @@ class _Background(QObject):
             with contextlib.suppress(RuntimeError):  # the window closed before the answer
                 self.partners.emit(found)
 
-        threading.Thread(target=work, daemon=True).start()
+        threads.start(work, "lan")
 
     def look(self) -> None:
         def work() -> None:
@@ -68,7 +67,7 @@ class _Background(QObject):
             with contextlib.suppress(RuntimeError):
                 self.connection.emit(context)
 
-        threading.Thread(target=work, daemon=True).start()
+        threads.start(work, "lan")
 
 
 class LanPage(Page):

@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import lru_cache
+from operator import attrgetter
 from typing import Any
 
 from ispbench import textfmt
@@ -130,7 +132,15 @@ def connection_of(run: Run) -> ConnectionKind | None:
     if run.iface_kind in (None, Medium.OTHER):
         return None
     assert run.iface_kind is not None  # noqa: S101 - for the type checker
-    return ConnectionKind(run.iface_kind, run.wifi_standard, band_of(run.wifi_freq_mhz))
+    return _kind(run.iface_kind, run.wifi_standard, run.wifi_freq_mhz)
+
+
+@lru_cache(maxsize=512)
+def _kind(
+    medium: Medium, standard: WifiStandard | None, freq_mhz: int | None
+) -> ConnectionKind:  # fmt: skip
+    """A few of them, for thousands of runs."""
+    return ConnectionKind(medium, standard, band_of(freq_mhz))
 
 
 def medium_named(text: str) -> Medium | None:
@@ -480,6 +490,13 @@ class Scene:
         """``(key, name)``, or ``None`` when the run does not know."""
         return _TRAITS[trait](self, run)
 
+    def among(self, runs: Iterable[Run], trait: Trait) -> set[tuple[str, str] | None]:
+        """The different ones of many runs: each is named once, and not once for each run."""
+        if trait is Trait.NETWORK:  # its name is kept apart from the run
+            return {self._network(run) for run in runs}
+        says = attrgetter(*_SAYS[trait])
+        return {self.of(run, trait) for run in {says(run): run for run in runs}.values()}
+
     def _computer(self, run: Run) -> tuple[str, str] | None:
         computer = self.computers.get(run.computer_id or "")
         return None if computer is None else (computer.id, computer_name(computer))
@@ -501,6 +518,13 @@ class Scene:
         return None if name is None else (name, name)
 
 
+_SAYS = {
+    Trait.COMPUTER: ("computer_id",),
+    Trait.ADAPTER: ("adapter_key", "adapter_name"),
+    Trait.CONNECTION: ("iface_kind", "wifi_standard", "wifi_freq_mhz"),
+    Trait.ROOM: ("room",),
+}
+"""What of a run each of them is made of."""
 _TRAITS: dict[Trait, Callable[[Scene, Run], tuple[str, str] | None]] = {
     Trait.COMPUTER: Scene._computer,
     Trait.ADAPTER: Scene._adapter,

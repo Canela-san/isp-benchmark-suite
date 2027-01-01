@@ -40,7 +40,7 @@ Tamanho relativo de cada fase: **P** (pequena), **M** (média), **G** (grande). 
 - `pyproject.toml`, estrutura `src/`, `uv`, `ruff`, `mypy`, `pytest`, `pre-commit`.
 - CI em Ubuntu e Windows.
 - Modelos de domínio, esquema SQLite, sistema de migrações com backup, repositórios.
-- Importador dos dados antigos com fixtures anonimizadas ([4.8](04-dados.md#48-importação-dos-dados-antigos)).
+- Importador dos dados antigos com fixtures anonimizadas (até a 0.9.1).
 - **Esqueleto empacotado:** `ispbench --version`, `ispbench doctor` (verifica ICMP sem privilégio, ferramentas de Wi-Fi, pasta de dados) e uma janela PySide6 vazia, gerados como `.deb` e MSIX pelo CI e instalados em Debian/Ubuntu limpos e num Windows limpo. Comparar PyInstaller e `pyside6-deploy`. Testar uma tarefa do Agendador chamando o *alias* do MSIX.
 - ADRs 1 a 7 escritos.
 
@@ -350,7 +350,7 @@ Já saíram da 0.9.0 e foram para [depois da 1.0](#depois-da-10), para a versão
 
 - Beta com amigos e parentes de **operadoras diferentes**, o que também gera as primeiras comparações reais entre operadoras.
 - Correções a partir do retorno. Nenhuma função nova no beta. Antes dele, ainda entram ideias novas na série 0.9.
-- **A 1.0.0 conta como a primeira versão.** Ela não precisa abrir bancos nem arquivos das versões 0.x: saem as migrações antigas, o `import-legacy` e os formatos anteriores. Quem já usa o app será avisado antes, com um jeito de guardar o que tem.
+- **A 1.0.0 conta como a primeira versão.** Ela abre os dados da 0.9, e só: saíram as migrações antigas, o `import-legacy` e os formatos anteriores. Quem tem dados de antes passa pela 0.9.1, e o app diz como ([ADR 0027](../adr/0027-de-onde-a-1-0-parte.md)).
 - Publicação na Microsoft Store.
 
 **Pronto quando:** a lista de verificação de lançamento está completa e a 1.0 está publicada nos dois canais.

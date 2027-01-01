@@ -21,6 +21,7 @@ from ispbench.campaigns import service
 from ispbench.campaigns.schedule import MemoryScheduler, Scheduler, SchedulerError, system_scheduler
 from ispbench.detect import Provider
 from ispbench.domain import Computer, Scenario
+from ispbench.gui import threads
 from ispbench.gui.connected import Connected
 from ispbench.gui.going import Going
 from ispbench.gui.theme import Tokens
@@ -170,8 +171,7 @@ class AppContext(QObject):
 
         if self._closing.is_set():
             return
-        self._tidying = threading.Thread(target=work, name="ispbench-tidy", daemon=True)
-        self._tidying.start()
+        self._tidying = threads.start(work, "tidy")
 
     def _look_outside(self) -> None:
         if self._tidying is not None:

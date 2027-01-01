@@ -220,7 +220,6 @@ ispbench serve                                     # no computador do cabo: vira
 ispbench run --profile lan --code 482913           # no outro: mede o Wi-Fi contra o parceiro
 ispbench tool dns                                  # qual DNS é mais rápido aqui
 ispbench tool channels                             # vale trocar o canal do Wi-Fi?
-ispbench import-legacy Dataset_*.jsonl             # importa as medições do net_analyzer.sh
 ```
 
 `ispbench run --simulate --db teste.db` mede uma rede simulada, sem internet, para experimentar. Cada comando explica as opções com `--help`.

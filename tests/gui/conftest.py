@@ -13,6 +13,8 @@ import pytest
 # No window of a test on the desktop of whoever runs it, whatever the session asks for. To watch:
 # ISPBENCH_TEST_DISPLAY=wayland (or xcb).
 os.environ["QT_QPA_PLATFORM"] = os.environ.get("ISPBENCH_TEST_DISPLAY", "offscreen")
+if sys.platform == "linux":
+    os.environ["QT_NO_GLIB"] = "1"  # the event loop the app uses (gui/desktop.py)
 if sys.platform == "win32":
     # Without a window Qt finds no font there, and draws every letter as a wide box.
     os.environ.setdefault("QT_QPA_FONTDIR", os.path.expandvars(r"%WINDIR%\Fonts"))

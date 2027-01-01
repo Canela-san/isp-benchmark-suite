@@ -267,5 +267,4 @@ A mesma funcionalidade, para quem prefere terminal, scripts e servidores sem tel
 | `ispbench campaign add / list / pause / remove` | campanhas e seus agendamentos no sistema |
 | `ispbench serve` | servidor de teste da rede local (modo parceiro) |
 | `ispbench export / import` | `.ispbench`, CSV, JSON |
-| `ispbench import-legacy ARQUIVOS` | importa os `.jsonl` do script antigo |
 | `ispbench report SCENARIO [--template operadora\|comparacao\|periodo]` | gera o relatório HTML |

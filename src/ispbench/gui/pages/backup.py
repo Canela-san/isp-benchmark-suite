@@ -131,7 +131,7 @@ class Backups(QObject):
         """What is going on, in words; empty when nothing is."""
         self.broke = False
         self.away: Away[Job, Callable[[], object]] = Away(
-            ctx.db_path, lambda db, job: job(db), self, name="ispbench-backup"
+            ctx.db_path, lambda db, job: job(db), self, name="backup"
         )
         self.away.answered.connect(self._done)
         self.away.failed.connect(self._failed)

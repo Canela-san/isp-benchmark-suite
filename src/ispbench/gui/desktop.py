@@ -45,6 +45,17 @@ def use_the_portal(platform: str = sys.platform) -> None:
         os.environ[PLATFORM_THEME] = "xdgdesktopportal"
 
 
+def use_own_loop(platform: str = sys.platform) -> None:
+    """The event loop of Qt itself, before Qt starts, and not the one of GLib.
+
+    The loop of GLib draws and answers the clicks between the signals ``aboutToBlock`` and
+    ``awake``, which is when ``screen_first`` takes the window for idle: the heavy calculations ran
+    exactly while the window had something to do, and it stopped for a tenth of a second at a time.
+    Nothing here needs GLib's."""
+    if platform == "linux":
+        os.environ.setdefault("QT_NO_GLIB", "1")
+
+
 _translator: list[QTranslator] = []
 
 

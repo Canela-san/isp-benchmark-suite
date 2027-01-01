@@ -43,16 +43,14 @@ from ispbench.exchange.ispbench_file import (
     read_file,
 )
 from ispbench.exchange.tables import CsvStyle, iter_json_lines, schema_path, write_csv
-from ispbench.legacy import import_files
 from ispbench.reports.html import build
 from ispbench.runner.core import Runner
 from ispbench.runner.profiles import PROFILES
 from ispbench.services import move_runs
 from ispbench.simnet import SimNetwork
-from ispbench.storage import Database, migrations
-from ispbench.storage.database import connect
-from tests.conftest import LEGACY
-from tests.factories import NOW, add_old_run, add_old_scenario, make_run, make_scenario
+from ispbench.storage import Database
+from tests.conftest import shared_by_09
+from tests.factories import NOW, make_run, make_scenario
 from tests.homes import draw_home
 from tests.plans import make_plan
 
@@ -70,10 +68,11 @@ async def _two_runs(scenario: Scenario) -> list[RunBundle]:
 
 @pytest.fixture(scope="module")
 def source_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Old-tool runs and two simulated runs, built once for the whole module."""
-    path = tmp_path_factory.mktemp("exchange") / "source.db"
+    """The example shared by 0.9 and two simulated runs, built once for the whole module."""
+    folder = tmp_path_factory.mktemp("exchange")
+    path = folder / "source.db"
     with Database.open(path) as db:
-        import_files(sorted(LEGACY.glob("Dataset_*.jsonl")), db)
+        import_file(db, shared_by_09(folder))
         scenario = make_scenario(title="Simulado · Wi-Fi 6E")
         db.scenarios.add(scenario)
         for bundle in asyncio.run(_two_runs(scenario)):
@@ -281,8 +280,14 @@ def test_campaigns_travel_but_do_not_start_elsewhere(filled: Database, tmp_path:
         assert import_file(other, target).runs_added == 0
 
 
+def _quiet(db: Database) -> Scenario:
+    """The scenario of the simulated runs, with no outage or event of its own or of everyone."""
+    db.conn.execute("DELETE FROM milestone")
+    return next(s for s in db.scenarios.list() if s.title.startswith("Simulado"))
+
+
 def test_outages_and_events_travel(filled: Database, tmp_path: Path) -> None:
-    scenario = filled.scenarios.list()[0]
+    scenario = _quiet(filled)
     at = "2026-12-20T10:00:00.000Z"
     later = "2026-12-20T10:05:00.000Z"
     filled.outages.save_span(
@@ -321,7 +326,7 @@ def test_outages_and_events_travel(filled: Database, tmp_path: Path) -> None:
 
 
 def test_the_report_tells_the_outages_and_the_events(filled: Database) -> None:
-    scenario = filled.scenarios.list()[0]
+    scenario = _quiet(filled)
     at, until = "2026-12-20T10:00:00.000Z", "2026-12-21T10:00:00.000Z"
     fell = Outage(
         id=new_id(), scenario_id=scenario.id, started_at=at,
@@ -345,33 +350,6 @@ def test_a_run_whose_campaign_did_not_come_is_kept(filled: Database, tmp_path: P
     with Database.open(tmp_path / "other.db") as other:
         assert import_file(other, changed).runs_added == filled.runs.count()
         assert all(r.campaign_id is None for r in other.runs.select())
-
-
-@pytest.mark.parametrize("version", range(1, 7), ids=[f"0.{n}" for n in range(2, 8)])
-def test_backups_of_older_versions_are_still_read(tmp_path: Path, version: int) -> None:
-    """A .ispbench made before campaigns (0.2) or before the computers were known (0.3)."""
-    old = tmp_path / "antigo.ispbench"
-    scenario = make_scenario(title="De antes")
-    run = make_run(scenario.id)
-    conn = connect(old)
-    try:
-        migrations.migrate(conn, backup_dir=None, up_to=version)
-        conn.execute("PRAGMA journal_mode = DELETE")
-        add_old_scenario(conn, scenario)
-        add_old_run(conn, run)
-        conn.execute(
-            "CREATE TABLE export_meta (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL) STRICT"
-        )
-        meta = {"format_version": "1", "schema_version": str(version), "app_version": "0.2.1"}
-        conn.executemany("INSERT INTO export_meta VALUES (?, ?)", meta.items())
-    finally:
-        conn.close()
-    before = old.read_bytes()
-    with Database.open(tmp_path / "new.db") as db:
-        assert import_file(db, old).runs_added == 1
-        assert db.scenarios.get(scenario.id) == scenario
-        assert db.runs.get(run.id) == run
-    assert old.read_bytes() == before  # the person's file is never touched
 
 
 def _with_computer(name: str | None = None) -> Computer:

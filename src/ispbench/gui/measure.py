@@ -20,6 +20,7 @@ from typing import Any
 from PySide6.QtCore import QObject, Signal
 
 from ispbench.domain import Profile
+from ispbench.gui import threads
 from ispbench.i18n import tr
 from ispbench.launch import cli_command
 from ispbench.runner.lock import STARTED_BY
@@ -127,7 +128,7 @@ class MeasureProcess(QObject):
             env=environment,
             **kwargs,
         )
-        threading.Thread(target=self._read, name="ispbench-run-reader", daemon=True).start()
+        threads.start(self._read, "run-reader")
 
     def _read(self) -> None:
         process = self._process

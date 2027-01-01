@@ -7,7 +7,6 @@ the deterministic variant that imports need.
 
 from __future__ import annotations
 
-import hashlib
 import os
 import time
 import uuid
@@ -38,15 +37,6 @@ def uuid7(ts_ms: int | None = None, random_bits: bytes | None = None) -> uuid.UU
     value |= 0b10 << 62
     value |= rand_b
     return uuid.UUID(int=value)
-
-
-def uuid7_from(ts_ms: int, *seed: str) -> uuid.UUID:
-    """A deterministic UUIDv7: same timestamp and seed, same id.
-
-    Used where importing the same data twice must not create duplicates (legacy files).
-    """
-    digest = hashlib.sha256("\x1f".join(seed).encode("utf-8")).digest()
-    return uuid7(ts_ms, digest)
 
 
 def new_id() -> str:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -9,6 +10,7 @@ from ispbench.analysis.metrics import run_metrics
 from ispbench.domain import (
     Direction,
     LatencySeries,
+    Medium,
     Phase,
     ProbeKind,
     ResultStatus,
@@ -20,11 +22,11 @@ from ispbench.domain import (
     ThroughputTest,
 )
 from ispbench.domain.backdrop import Backdrop, Placing
-from ispbench.measured import measured, tidy
+from ispbench.measured import measured
 from ispbench.storage import Database, SchemaTooNewError, connect
 from ispbench.storage import migrations as migrations_module
 from ispbench.storage.migrations import Migration
-from tests.factories import add_old_run, add_old_scenario, make_run, make_scenario
+from tests.factories import make_run, make_scenario
 from tests.homes import draw_home
 
 
@@ -34,11 +36,11 @@ def _tables(conn: sqlite3.Connection) -> set[str]:
 
 
 def test_new_database_has_the_whole_schema(db: Database) -> None:
-    assert db.schema_version == migrations_module.latest_version() == 8
+    assert db.schema_version == migrations_module.latest_version() == 9
     assert {
-        "scenario", "campaign", "campaign_skip", "run", "run_private", "target", "latency_series",
-        "latency_sample", "throughput_test", "throughput_sample", "route_trace", "route_hop",
-        "run_event", "computer", "run_summary", "watch_span", "outage", "milestone",
+        "scenario", "campaign", "campaign_skip", "run", "run_private", "latency_series",
+        "throughput_test", "route_trace", "route_hop", "run_event", "computer", "run_summary",
+        "watch_span", "outage", "milestone",
         "board", "saved_filter", "floor_plan", "floor_plan_image",
     } <= _tables(db.conn)  # fmt: skip
     assert db.migration.from_version == 0
@@ -80,7 +82,9 @@ def test_existing_database_is_backed_up_before_migrating(
         first.scenarios.add(make_scenario(title="Antes da migração"))
 
     shipped = migrations_module.available()
-    extra = Migration(len(shipped) + 1, "add_note", "ALTER TABLE scenario ADD COLUMN note TEXT;")
+    extra = Migration(
+        shipped[-1].version + 1, "add_note", "ALTER TABLE scenario ADD COLUMN note TEXT;"
+    )
     monkeypatch.setattr(migrations_module, "available", lambda: [*shipped, extra])
 
     with Database.open(path) as migrated:
@@ -90,28 +94,10 @@ def test_existing_database_is_backed_up_before_migrating(
         assert backup.parent == tmp_path / "backups"
     copy = sqlite3.connect(backup)
     try:
-        assert copy.execute("PRAGMA user_version").fetchone()[0] == len(shipped)
+        assert copy.execute("PRAGMA user_version").fetchone()[0] == shipped[-1].version
         assert copy.execute("SELECT title FROM scenario").fetchone()[0] == "Antes da migração"
     finally:
         copy.close()
-
-
-@pytest.mark.parametrize("version", [1, 2, 3, 4, 5], ids=["0.2", "0.3", "0.4", "0.5", "0.6"])
-def test_the_measurements_of_older_versions_stay(tmp_path: Path, version: int) -> None:
-    path = tmp_path / "x.db"
-    scenario = make_scenario()
-    run = make_run(scenario.id)
-    conn = connect(path)
-    migrations_module.migrate(conn, backup_dir=None, up_to=version)
-    add_old_scenario(conn, scenario)
-    add_old_run(conn, run)
-    conn.close()
-    with Database.open(path) as db:
-        assert db.migration.from_version == version
-        assert db.migration.backup is not None
-        assert db.runs.select() == [run]  # neither set aside nor in the trash
-        assert db.runs.trash_count() == 0
-        assert not db.conn.execute("PRAGMA foreign_key_check").fetchall()
 
 
 def test_failed_migration_leaves_the_database_untouched(
@@ -154,10 +140,10 @@ def test_migration_gaps_are_detected(monkeypatch: pytest.MonkeyPatch) -> None:
 
     class Folder:
         def iterdir(self) -> list[Entry]:
-            return [Entry("0001_a.sql"), Entry("0003_c.sql")]
+            return [Entry("0008_a.sql"), Entry("0010_c.sql")]
 
     monkeypatch.setattr(migrations_module.resources, "files", lambda _: Folder())
-    with pytest.raises(RuntimeError, match="0002"):
+    with pytest.raises(RuntimeError, match="0009"):
         migrations_module.available()
 
 
@@ -289,35 +275,10 @@ def test_deleting_a_run_removes_its_results(db: Database) -> None:
     for table in (
         "run_private",
         "latency_series",
-        "latency_sample",
         "throughput_test",
         "route_hop",
     ):
         assert db.conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0  # noqa: S608
-
-
-def test_samples_of_older_versions_are_read_and_then_packed(db: Database) -> None:
-    scenario = make_scenario()
-    db.scenarios.add(scenario)
-    bundle = _bundle(scenario.id)
-    db.runs.add(bundle)
-    series = db.conn.execute("SELECT id FROM latency_series").fetchone()[0]
-    test = db.conn.execute("SELECT id FROM throughput_test ORDER BY id").fetchone()[0]
-    db.conn.execute("UPDATE latency_series SET samples = NULL")
-    db.conn.execute("UPDATE throughput_test SET samples = NULL")
-    for seq, (t, rtt) in enumerate(bundle.latency[0].samples):
-        db.conn.execute("INSERT INTO latency_sample VALUES (?, ?, ?, ?)", (series, seq, t, rtt))
-    for t, mbps in bundle.throughput[0].samples:
-        db.conn.execute("INSERT INTO throughput_sample VALUES (?, ?, ?)", (test, t, mbps))
-
-    before = db.runs.bundle(bundle.run.id, samples=True)
-    assert before is not None and before.latency == bundle.latency
-    assert db.runs.old_samples()
-    assert not tidy(db)
-    assert not db.runs.old_samples()
-    after = db.runs.bundle(bundle.run.id, samples=True)
-    assert after is not None
-    assert (after.latency, after.throughput) == (bundle.latency, bundle.throughput)
 
 
 def test_numbers_are_computed_once_and_follow_the_run(tmp_path: Path) -> None:
@@ -385,3 +346,47 @@ def test_a_spot_goes_along_with_the_wall_and_knows_its_floor(db: Database) -> No
     db.runs.set_room([placed.id], "Quarto")  # said by hand: another place, of no known spot
     moved = db.runs.get(placed.id)
     assert moved is not None and (moved.spot, moved.plan_id, moved.floor) == (None, None, None)
+
+
+def test_the_lists_follow_every_change(tmp_path: Path) -> None:
+    """They are kept while nobody writes: not by this connection, nor by another."""
+    path = tmp_path / "x.db"
+    here, there = make_scenario(title="Aqui"), make_scenario(title="Lá")
+    with Database.open(path) as db, Database.open(path) as other:
+        db.scenarios.add(here)
+        db.scenarios.add(there)
+        days = ("2026-12-01", "2026-12-10", "2026-12-20")
+        runs = [
+            make_run(s.id, started_at=f"{day}T10:00:00.000Z", iface_kind=medium)
+            for day, s, medium in zip(days, (here, there, here),
+                                      (Medium.WIFI, Medium.WIFI, Medium.ETHERNET), strict=True)
+        ]  # fmt: skip
+        for run in runs:
+            db.runs.add(RunBundle(run=run))
+
+        def ids(**asked: Any) -> list[str]:
+            """The same, from what is at hand and from the database."""
+            kept = [r.id for r in db.runs.select(**asked)]
+            db.runs._lists.clear()
+            assert kept == [r.id for r in db.runs._read(
+                asked.get("scenario_id"), asked.get("since"), asked.get("limit"),
+                newest_first=asked.get("newest_first", True), skip=asked.get("skip", ()),
+                ignored=asked.get("ignored", True), medium=asked.get("medium"),
+            )]  # fmt: skip
+            db.runs.select()
+            return kept
+
+        a, b, c = (r.id for r in runs)
+        assert ids() == [c, b, a] and ids(newest_first=False) == [a, b, c]
+        assert ids(scenario_id=here.id) == [c, a] and ids(medium=Medium.WIFI) == [b, a]
+        assert ids(since="2026-12-05", limit=1) == [c] and ids(since="2026-12-05") == [c, b]
+        assert ids(skip=(runs[0].profile,)) == []
+        assert db.runs.select()[0] is db.runs.select()[0]
+        db.runs.set_ignored([b], True)
+        assert ids(ignored=False) == [c, a] and ids() == [c, b, a]
+        late = make_run(there.id, started_at="2026-12-25T10:00:00.000Z")
+        other.runs.add(RunBundle(run=late))  # a campaign, in its own process
+        assert ids() == [late.id, c, b, a] and ids(scenario_id=there.id) == [late.id, b]
+        mine = db.runs.select()
+        mine.clear()  # whoever asked may do as they like with the list
+        assert len(db.runs.select()) == 4

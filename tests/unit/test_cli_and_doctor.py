@@ -69,24 +69,6 @@ def test_warnings_do_not_fail_the_report() -> None:
     assert report.as_dict()["ok"] is True
 
 
-def test_import_then_list(capsys: pytest.CaptureFixture[str], legacy_files: list[Path]) -> None:
-    files = [str(p) for p in legacy_files]
-    assert main(["import-legacy", "--dry-run", *files]) == 0
-    assert "Simulação" in capsys.readouterr().out
-    assert main(["scenario", "list", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out) == []
-
-    assert main(["import-legacy", *files]) == 0
-    captured = capsys.readouterr()
-    assert "8 medições importadas" in captured.out
-    assert "linha 2" in captured.err  # the broken file's bad line is reported
-
-    assert main(["scenario", "list", "--json"]) == 0
-    listed = json.loads(capsys.readouterr().out)
-    assert sorted(s["runs"] for s in listed) == [1, 3, 4]
-    assert {s["origin"] for s in listed} == {"legacy"}
-
-
 def test_newer_database_gives_a_sentence_not_a_traceback(
     isolated_data_dir: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

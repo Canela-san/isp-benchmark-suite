@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal
@@ -11,7 +10,7 @@ from PySide6.QtWidgets import QCheckBox, QInputDialog, QWidget
 
 from ispbench import phone
 from ispbench.config import NTFY
-from ispbench.gui import dialogs
+from ispbench.gui import dialogs, threads
 from ispbench.gui.widgets import CARD_MARGINS, Card, button, column, label, link, row
 from ispbench.i18n import tr
 
@@ -116,7 +115,7 @@ class PhoneCard(QObject):
         def work() -> None:
             self._sent.emit(phone.send(settings, title, text, tries=1))
 
-        threading.Thread(target=work, name="ispbench-phone", daemon=True).start()
+        threads.start(work, "phone")
 
     def _answered(self, arrived: bool) -> None:
         self.sending = False

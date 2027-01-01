@@ -12,9 +12,11 @@ def load() -> str | None:
     (the app then keeps the system font)."""
     from PySide6.QtGui import QFontDatabase
 
-    loaded = False
+    families: set[str] = set()
     folder = resources.files("ispbench.data").joinpath("fonts")
     for item in folder.iterdir():
         if item.name.endswith(".ttf"):
-            loaded |= QFontDatabase.addApplicationFontFromData(item.read_bytes()) >= 0
-    return FAMILY if loaded and FAMILY in QFontDatabase.families() else None
+            number = QFontDatabase.addApplicationFontFromData(item.read_bytes())
+            # Of this font only: listing every one of the system takes 20 ms at every start.
+            families.update(QFontDatabase.applicationFontFamilies(number) if number >= 0 else ())
+    return FAMILY if FAMILY in families else None

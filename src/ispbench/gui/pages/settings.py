@@ -653,7 +653,6 @@ class SettingsPage(Page):
                 row(
                     button(tr("Exportar tudo…"), on_click=self._export),
                     button(tr("Importar .ispbench…"), on_click=self._import),
-                    link(tr("Importar da ferramenta antiga…"), self._import_legacy),
                     None,
                 ),
                 inside=CARD_MARGINS,
@@ -827,36 +826,6 @@ class SettingsPage(Page):
                 scenarios=len(result.scenarios_added),
             )
         )
-
-    def _import_legacy(self) -> None:
-        from ispbench.legacy import import_files
-
-        if self.busy():
-            return
-        chosen, _ = QFileDialog.getOpenFileNames(
-            self,
-            tr("Importar da ferramenta antiga"),
-            self._documents(),
-            tr("Arquivos da ferramenta antiga (*.jsonl)"),
-        )
-        if not chosen:
-            return
-        try:
-            results = import_files([Path(c) for c in chosen], self.ctx.db)
-        except (OSError, ValueError) as exc:
-            dialogs.inform(self, tr("Não deu para importar"), escape(str(exc)), error=True)
-            return
-        self.ctx.data_changed.emit()
-        added = sum(r.runs_added for r in results)
-        errors = sum(len(r.errors) for r in results)
-        text = tr("{n} medições importadas de {files} arquivos.").format(
-            n=added, files=len(results)
-        )
-        if errors:
-            text += " " + tr("{n} linhas com erro foram puladas.").format(n=errors)
-            dialogs.inform(self, tr("Importado"), text)
-        else:
-            self.ctx.say(text)
 
     def busy(self) -> bool:
         """What replaces or erases data waits for a run that is about to write its own."""

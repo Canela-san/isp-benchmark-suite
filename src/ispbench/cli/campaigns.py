@@ -16,7 +16,7 @@ import typer
 from rich.table import Table
 
 from ispbench import config as config_module
-from ispbench import textfmt
+from ispbench import reading, textfmt
 from ispbench.analysis.compare import lowered
 from ispbench.campaigns import courtesy, plan, service
 from ispbench.campaigns.notify import tell
@@ -594,6 +594,7 @@ def run_scheduled(
 def _ready_for_the_end() -> None:
     """Read from the disk now what is only used after measuring. An update of the app in these
     minutes replaces its files, and a part read then would come out broken."""
+    reading.everything()
     for name in ("_strptime", "glob"):  # the weekly copies
         importlib.import_module(name)
     if sys.platform == "win32":

@@ -6,16 +6,34 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 O app mostra quando uma campanha está medindo, e a sua medição espera a vez em vez de ser recusada.
 
+> **Vem de uma versão até a 0.8?** Abra o app uma vez com a [0.9.1](https://github.com/Canela-san/isp-benchmark-suite/releases/tag/v0.9.1) antes de atualizar. Quem já usa a 0.9 não precisa fazer nada.
+
 ### Adicionado
 
+- **Aviso de versão nova bem à vista,** no menu, em qualquer tela. Um clique mostra como atualizar: o comando do apt já pronto para copiar, ou a página para baixar. Quem instalou pelo apt também é avisado, sem o app perguntar nada na internet. Em **Configurações → Sobre** há um **Procurar agora**.
+- **Abrir de novo depois de atualizar.** Se o app for atualizado com a janela aberta, ele avisa e reabre com a versão nova.
 - **Saber quando há uma medição em andamento,** mesmo a de uma campanha, a do terminal ou a que ficou rodando depois de fechar a janela. O aviso aparece no Início, no menu, no cartão da campanha e no ícone perto do relógio, com a etapa e quanto falta.
 - **Acompanhar ao vivo.** Clique em Acompanhar e veja os números, as etapas e o gráfico, como numa medição sua. Quando acaba, o resultado abre. Dá para começar a acompanhar no meio: o que já passou aparece junto.
 - **A sua medição entra na fila.** Testar agora, Está lento agora?, Medir aqui (no Mapa) e as rodadas da Rede local não dão mais erro durante uma campanha: começam sozinhas quando ela termina. Com pressa, **Medir agora** interrompe a da campanha, que guarda o que já mediu e continua no próximo horário.
 - No terminal, `ispbench run` diz desde quando há outra medição e como esperar a vez (`--wait`).
 
+### Mudou
+
+- **O app ficou mais leve e mais rápido,** medido com 6 mil medições no banco:
+  - abre em 0,85 s, em vez de 1,04 s, e o terminal responde na metade do tempo;
+  - a primeira vez em cada tela não espera mais: o app prepara todas no tempo livre, sem atrapalhar quem está usando nem uma medição;
+  - a busca do Histórico não trava mais a digitação (eram 220 ms por letra);
+  - no Linux, a janela não para mais por um décimo de segundo enquanto o mapa ou uma análise faz contas.
+
+### Removido
+
+- **Os formatos de antes da 0.9.** Bancos, backups, cópias e arquivos `.ispbench` da 0.9 abrem como sempre. Os de versões até a 0.8 não são tocados, e o app diz como trazê-los pela 0.9.1.
+- **`ispbench import-legacy` e "Importar da ferramenta antiga".** O que já foi importado continua no histórico.
+
 ### Corrigido
 
 - **Letras cortadas ao meio ao criar uma campanha,** numa tela mais baixa do que a janela. Agora nenhuma janela do app espreme os campos: o que não cabe rola, e os botões ficam sempre à vista. Um teste abre todas elas numa tela pequena, nos dois idiomas, e confere cada palavra.
+- **O app podia fechar sozinho** ao trocar de tema ou de idioma, ou ao sair, com alguma resposta ainda a caminho (a procura de versão nova, a leitura da rede).
 - **Apagar todos os dados não funcionava para quem tem uma planta desenhada.** O app dizia "Algo deu errado aqui" e não apagava nada.
 - **Atualizar o app no meio de uma medição de campanha** fazia o agendamento terminar com erro no fim. A medição ficava guardada, mas o aviso não saía.
 - Na tela Medindo, por Wi-Fi, a lista de etapas passava da largura da janela e cortava o lado direito.

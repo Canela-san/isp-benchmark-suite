@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 
-from ispbench.gui import screen_first
+from ispbench.gui import screen_first, threads
 from ispbench.storage import Database
 
 log = logging.getLogger(__name__)
@@ -26,7 +26,7 @@ class Away[Q, A](QObject):
 
     def __init__(
         self, db_path: Path, answer: Callable[[Database, Q], A], parent: QObject | None = None,
-        *, name: str = "ispbench-away",
+        *, name: str = "away",
     ) -> None:  # fmt: skip
         super().__init__(parent)
         self.db_path = db_path
@@ -50,8 +50,7 @@ class Away[Q, A](QObject):
             self._question = question
             self._idle.clear()
             if self._thread is None:
-                self._thread = threading.Thread(target=self._work, name=self._name, daemon=True)
-                self._thread.start()
+                self._thread = threads.start(self._work, self._name)
             self._wake.notify()
 
     @property

@@ -35,8 +35,8 @@ def _ensure_streams() -> None:
 
 OUR_SIZE = "ISPBENCH_SIZE"
 """Says that the size in the environment was put there by us."""
-PRELOAD_MS = 1500
-"""After the window opens, when the analysis reads the runs: it then opens at once."""
+LOOK_MS = 3000
+"""After the window opens, when it looks for a newer version."""
 
 
 def _parse(argv: list[str]) -> argparse.Namespace:
@@ -142,12 +142,14 @@ def main(argv: list[str] | None = None) -> int:
     from ispbench.gui.single_instance import InstanceGuard
     from ispbench.gui.tray import Tray
     from ispbench.gui.trouble import Trouble
+    from ispbench.gui.warm import Warm
     from ispbench.launch import cli_command
 
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
     desktop.use_the_portal()
+    desktop.use_own_loop()
     settings = first_settings()
     use_size(settings)
     app = QApplication([sys.argv[0], *args_list])
@@ -228,8 +230,10 @@ def main(argv: list[str] | None = None) -> int:
         else:
             window.show()
         if not args.exit_on_open:
-            QTimer.singleShot(PRELOAD_MS, window, window.compare.preload)
-            QTimer.singleShot(2 * PRELOAD_MS, window, window.look_for_updates)
+            warm = Warm(window)
+            warm.then = window.compare.preload
+            warm.start()
+            QTimer.singleShot(LOOK_MS, window, window.look_for_updates)
         state["window"] = window
         return window
 

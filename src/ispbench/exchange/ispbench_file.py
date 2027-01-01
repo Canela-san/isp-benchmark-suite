@@ -288,7 +288,14 @@ def check_schema(
             + ", ".join(f"{r[0]} {r[1]}" for r in others)
         )
     version = migrations.user_version(conn)
-    if not 1 <= version <= migrations.latest_version():
+    if 0 < version < migrations.BASE:
+        raise InvalidExportError(
+            tr(
+                "o arquivo é de uma versão do app anterior à 0.9. Abra-o com a 0.9.1 e salve de "
+                "novo: {page}"
+            ).format(page=migrations.BRIDGE)
+        )
+    if not migrations.BASE <= version <= migrations.latest_version():
         raise InvalidExportError(
             tr(
                 "o arquivo é da versão {version} do banco; esta versão do app lê até a {latest}"

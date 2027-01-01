@@ -12,7 +12,7 @@ import pytest
 from ispbench.cli import main
 from ispbench.domain import Medium
 from ispbench.storage import Database
-from tests.conftest import LEGACY
+from tests.conftest import shared_by_09
 
 
 def run_cli(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str]:
@@ -66,9 +66,7 @@ def test_measure_and_look(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
 
 def test_export_import_and_tables(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     db = str(tmp_path / "cli.db")
-    code, out = run_cli(
-        capsys, "import-legacy", *map(str, LEGACY.glob("Dataset_*.jsonl")), "--db", db
-    )
+    code, out = run_cli(capsys, "import", str(shared_by_09(tmp_path)), "--db", db)
     assert code == 0, out
     target = tmp_path / "tudo.ispbench"
     code, out = run_cli(capsys, "export", str(target), "--db", db)
@@ -81,25 +79,25 @@ def test_export_import_and_tables(tmp_path: Path, capsys: pytest.CaptureFixture[
     code, out = run_cli(capsys, "import", str(target), "--db", other)
     assert code == 0
     code, out = run_cli(capsys, "history", "--json", "--db", other)
-    assert len(json.loads(out)) == 8
+    assert len(json.loads(out)) == 14
 
     csv_file = tmp_path / "medicoes.csv"
     code, _ = run_cli(capsys, "export", str(csv_file), "--db", db)
     assert code == 0
-    assert csv_file.read_text(encoding="utf-8-sig").count("\n") == 9
+    assert csv_file.read_text(encoding="utf-8-sig").count("\n") == 15
     json_file = tmp_path / "medicoes.jsonl"
     code, _ = run_cli(capsys, "export", str(json_file), "--db", db)
     assert code == 0
-    assert len(json_file.read_text(encoding="utf-8").splitlines()) == 8
+    assert len(json_file.read_text(encoding="utf-8").splitlines()) == 14
 
 
 def test_compare_with_few_runs(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    db = str(tmp_path / "cli.db")
-    code, out = run_cli(
-        capsys, "import-legacy", *map(str, LEGACY.glob("Dataset_*.jsonl")), "--db", db
-    )
-    assert code == 0, out
-    code, out = run_cli(capsys, "compare", "5G", "Exemplo Cabo Coaxial", "--json", "--db", db)
+    path = tmp_path / "cli.db"
+    fast = ("--simulate", "--profile", "quick", "--time-scale", "0.01", "--progress", "none")
+    for title in ("Casa", "Trabalho"):
+        assert run_cli(capsys, "scenario", "add", title, "--db", str(path))[0] == 0
+        assert run_cli(capsys, "run", *fast, "--scenario", title, "--db", str(path))[0] == 0
+    code, out = run_cli(capsys, "compare", "Casa", "Trabalho", "--json", "--db", str(path))
     assert code == 0, out
     result = json.loads(out)
     assert result["summary"].startswith("Ainda é cedo para concluir")

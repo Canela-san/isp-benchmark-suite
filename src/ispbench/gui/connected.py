@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import contextlib
-import threading
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Signal
 
 from ispbench.detect import Provider
+from ispbench.gui import threads
 from ispbench.netinfo import NetContext
 
 LOOK_MS = 15_000
@@ -56,7 +56,7 @@ class Connected(QObject):
             with contextlib.suppress(RuntimeError):  # the app closed before the answer
                 self._read.emit(found)
 
-        threading.Thread(target=work, name="ispbench-connections", daemon=True).start()
+        threads.start(work, "connections")
 
     def _answered(self, found: list[NetContext]) -> None:
         self._busy = False
@@ -80,7 +80,7 @@ class Connected(QObject):
             with contextlib.suppress(RuntimeError):
                 self._asked.emit(found)
 
-        threading.Thread(target=work, name="ispbench-provider", daemon=True).start()
+        threads.start(work, "provider")
 
     def _provided(self, found: Provider) -> None:
         if not self._closed:

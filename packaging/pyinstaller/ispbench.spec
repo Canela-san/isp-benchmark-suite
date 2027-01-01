@@ -49,9 +49,14 @@ a.binaries, _ = trim.system_provided(a.binaries)
 a.binaries = trim.without_orphans(a.binaries)
 pyz = PYZ(a.pure)
 
+# The hook of Qt loads it at every start, 150 ms that the terminal does not need: the command that
+# draws charts loads it by itself, and the wheel of PySide6 already knows where its files are.
+without_qt = [script for script in a.scripts if script[0] != "pyi_rth_pyside6"]
+assert len(without_qt) == len(a.scripts) - 1, "the hook of Qt has another name now"
+
 cli = EXE(
     pyz,
-    a.scripts,
+    without_qt,
     [],
     exclude_binaries=True,
     name="ispbench",

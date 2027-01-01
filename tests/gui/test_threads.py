@@ -1,0 +1,60 @@
+"""Whoever asks for something in another thread may be gone before the answer."""
+
+from __future__ import annotations
+
+import threading
+import weakref
+from pathlib import Path
+
+import pytest
+from PySide6.QtCore import QObject, Signal
+from PySide6.QtWidgets import QApplication
+from pytestqt.qtbot import QtBot
+
+from ispbench.gui import threads
+from ispbench.gui.single_instance import InstanceGuard
+
+
+class Page(QObject):
+    answered = Signal(str)
+
+    def __init__(self, gone: list[int]) -> None:
+        super().__init__()
+        self.destroyed.connect(lambda: gone.append(threading.get_ident()))
+
+
+def test_the_window_is_the_last_to_let_go(qtbot: QtBot, qapp: QApplication) -> None:
+    """A Qt object destroyed by another thread brings the whole app down."""
+    del qapp
+    gone: list[int] = []
+    go = threading.Event()
+    page = Page(gone)
+    seen = weakref.ref(page)
+
+    def work(page: Page = page) -> None:
+        go.wait(5)
+        page.answered.emit("late")
+
+    thread = threads.start(work, "test")
+    del page, work  # the window was closed: only the thread remembers it
+    go.set()
+    thread.join(5)
+    assert seen() is not None and gone == []
+    qtbot.waitUntil(lambda: bool(gone), timeout=5000)
+    assert gone == [threading.get_ident()] and seen() is None
+
+
+def test_many_windows_one_after_the_other(
+    qapp: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each one leaves nothing behind: no thread, no file."""
+    monkeypatch.setenv("XDG_ACTIVATION_TOKEN", "token")
+    path = tmp_path / "instance.json"
+    for _ in range(50):
+        first = InstanceGuard(path)
+        first.listen()
+        assert InstanceGuard(path).another_is_running()
+        first.close()
+        qapp.processEvents()
+    assert not path.exists()
+    assert not [t for t in threading.enumerate() if t.name == "ispbench-instance"]
