@@ -6,7 +6,6 @@ from __future__ import annotations
 import threading
 from collections import Counter
 from collections.abc import Callable
-from datetime import UTC, datetime
 from functools import cached_property, partial
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -70,6 +69,7 @@ if TYPE_CHECKING:  # each of them is only read from the disk when it is first sh
     from ispbench.gui.pages.sitting import SittingPage
     from ispbench.gui.pages.tools import ToolsPage
     from ispbench.gui.pages.wizard import Wizard
+    from ispbench.gui.update_notice import UpdateDialog
 
 NAV = (
     ("home", "house", N_("Início")),
@@ -101,6 +101,7 @@ class MainWindow(QMainWindow):
     app opens again. ``example`` or ``mine``: with the made-up data, or back with the person's
     own."""
     _looked = Signal(object)
+    _asked = Signal(str)
     tray_changed = Signal()
     left = Signal()
     """The window closed for good, and not only to the icon near the clock."""
@@ -232,6 +233,13 @@ class MainWindow(QMainWindow):
         self.ctx.closing.connect(self._think.stop)
         self._think.start()
         self._looked.connect(self._updates_known)
+        self._asked.connect(self._answered)
+        self._minutes = 0
+        self.ctx.config_changed.connect(self._say_version)
+        self._minute = QTimer(self, interval=60_000)
+        self._minute.timeout.connect(self._each_minute)
+        self._minute.start()
+        self.ctx.closing.connect(self._minute.stop)
         self._add("home", self.home)
         self._add("measuring", self.measuring)
         # And each one is filled when first shown, or when the data changed since then.
@@ -255,6 +263,16 @@ class MainWindow(QMainWindow):
         self.live.clicked.connect(self._live_clicked)
         self.live.hide()
         side.addWidget(self.live)
+        self.update_button = QToolButton()
+        self.update_button.setProperty("nav", True)
+        self.update_button.setProperty("update", True)
+        self.update_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.update_button.setIcon(icons.icon("sparkles", t.accent, 18))
+        self.update_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update_button.setMinimumWidth(212)
+        self.update_button.clicked.connect(self.show_update)
+        side.addWidget(self.update_button)
+        self._say_version()
         side.addWidget(self._nav_button("settings", "settings", tr("Configurações"), ","))
         side.addSpacing(8)
         version = label(tr("Versão {v}").format(v=__version__), "small", wrap=False)
@@ -412,6 +430,7 @@ class MainWindow(QMainWindow):
         page.theme_changed.connect(lambda: self.rebuild_requested.emit("theme"))
         page.size_changed.connect(lambda: self.rebuild_requested.emit("size"))
         page.see_example.connect(lambda: self.rebuild_requested.emit("example"))
+        page.look_for_updates.connect(self.look_now)
         page.tray_changed.connect(self.tray_changed.emit)
         return page
 
@@ -452,7 +471,7 @@ class MainWindow(QMainWindow):
         edge = 12 if narrow else 18
         self._side.setContentsMargins(edge, 22, edge, 18)
         style = Qt.ToolButtonStyle
-        for each in (*self.nav_buttons.values(), self.live):
+        for each in (*self.nav_buttons.values(), self.live, self.update_button):
             each.setMinimumWidth(NARROW_WIDTH - 24 if narrow else 212)
             each.setToolButtonStyle(
                 style.ToolButtonIconOnly if narrow else style.ToolButtonTextBesideIcon
@@ -655,24 +674,86 @@ class MainWindow(QMainWindow):
 
     def _go(self, where: str) -> None:
         screen, _, part = where.partition(":")
-        if part:
+        if where == "update":
+            self.show_update()
+        elif part:
             self._open_settings(part)
         else:
             self.show_screen(screen)
 
+    def _each_minute(self) -> None:
+        self._minutes += 1
+        if self._minutes % 60 == 0:
+            self.look_for_updates()
+        self._say_version()
+
+    def _say_version(self) -> None:
+        """Always in sight while there is a version to get, or one installed under this window."""
+        if self._closed:
+            return
+        found, here = updates.newer(self.ctx.config), updates.replaced()
+        text = tr("Abrir a versão nova") if here else tr("Versão {v} saiu").format(v=found)
+        self.update_button.setText(f"  {text}")
+        self.update_button.setAccessibleName(text)
+        self.update_button.setToolTip(
+            tr("O app foi atualizado. Abra de novo para usar a versão nova.")
+            if here else tr("Como atualizar")
+        )  # fmt: skip
+        self.update_button.setVisible(bool(found or here) and not self.ctx.example)
+
+    def show_update(self) -> UpdateDialog | None:
+        from ispbench.gui.update_notice import UpdateDialog
+
+        version = "" if updates.replaced() else updates.newer(self.ctx.config)
+        if not version and not updates.replaced():
+            return None
+        dialog = UpdateDialog(
+            self.ctx, self, version, lambda: self.rebuild_requested.emit("size")
+        )  # the way a new size of everything opens the app again
+        dialog.finished.connect(lambda _: self._version_answered())
+        dialog.open()
+        return dialog
+
+    def _version_answered(self) -> None:
+        self._say_version()
+        self.home.refresh()
+
     def look_for_updates(self) -> None:
-        """Once a day, for who said yes."""
+        """What apt knows, always; GitHub, once a day for who said yes."""
         ctx = self.ctx
-        if not updates.is_due(ctx.config, datetime.now(UTC)) or ctx.simulate:
+        if ctx.simulate or updates.brought_by_the_system():
             return
         threading.Thread(target=lambda: self._looked.emit(news.look(ctx)), name="ispbench-updates",
                          daemon=True).start()  # fmt: skip
+
+    def look_now(self) -> None:
+        """The person asked: GitHub is asked once, whatever the choice about every day."""
+        self.ctx.say(tr("Procurando…"))
+
+        def work() -> None:
+            self._asked.emit(max(updates.ask_github(), updates.from_apt(), key=updates.number))
+
+        threading.Thread(target=work, name="ispbench-updates", daemon=True).start()
+
+    def _answered(self, version: str) -> None:
+        ctx = self.ctx
+        if not version:
+            ctx.say(tr("Não deu para saber agora. Tente mais tarde."))
+        elif updates.number(version) <= updates.number(__version__):
+            ctx.say(tr("Você já tem a versão mais nova, a {v}.").format(v=__version__))
+        else:
+            # Asked for, even one that was skipped before.
+            look = ctx.config.updates if ctx.config.updates != "no" else ""
+            ctx.save_config(ctx.config.with_(updates=look, updates_found=version, updates_off=""))
+            self._say_version()
+            self.show_update()
 
     def _updates_known(self, found: object) -> None:
         if isinstance(found, Config):
             now = self.ctx.config  # it may have changed meanwhile
             self.ctx.save_config(now.with_(updates_at=found.updates_at,
                                            updates_found=found.updates_found))  # fmt: skip
+            self._say_version()
             if updates.newer(self.ctx.config):
                 self.home.refresh()
 
@@ -1063,6 +1144,7 @@ class MainWindow(QMainWindow):
     def shut_down(self) -> None:
         """This window goes away (closed, or replaced by one in another language)."""
         self._think.stop()
+        self._minute.stop()
         self._closed = True
         for page in self.made.values():
             end = getattr(page, "shut_down", None)

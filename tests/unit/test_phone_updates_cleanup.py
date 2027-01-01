@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
+import sys
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -117,8 +123,87 @@ def test_a_newer_version(monkeypatch: pytest.MonkeyPatch) -> None:
                 httpx.MockTransport(lambda _: httpx.Response(200, text="<html>"))):  # fmt: skip
         again = updates.look(asked, NOW, odd)
         assert updates.newer(again) == "" and again.updates_at  # it asks again tomorrow
+    monkeypatch.setattr(doctor, "install_kind", lambda: "msix")
+    assert not updates.is_due(asked, NOW)  # the Store looks after its own
+
+
+POLICY = """ispbench:
+  Installed: 0.9.0
+  Candidate: {version}
+  Version table:
+     1.2.0 500
+"""
+
+
+@pytest.fixture
+def apt(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
+    """An installation by apt, whose lists already have some version."""
+    monkeypatch.setattr(updates, "__version__", "0.9.0")
     monkeypatch.setattr(doctor, "install_kind", lambda: "deb")
-    assert not updates.is_due(asked, NOW)
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    def has(version: str) -> None:
+        def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+            assert options["env"]["LC_ALL"] == "C"  # the words are in English for us
+            return subprocess.CompletedProcess(argv, 0, stdout=POLICY.format(version=version))
+
+        monkeypatch.setattr(subprocess, "run", run)
+
+    return has
+
+
+def test_what_apt_knows_needs_no_question(
+    apt: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nobody is asked anything on the internet: it is already in the computer."""
+    monkeypatch.setattr(updates, "ask_github", lambda *_: pytest.fail("asked without a yes"))
+    apt("0.9.0")
+    assert updates.newer(updates.look_around(Config(), NOW)) == ""
+    apt("1.0.0")
+    found = updates.look_around(Config(), NOW)
+    assert updates.newer(found) == "1.0.0"
+    assert updates.newer(found.with_(updates_off="1.0.0")) == ""
+    assert updates.look_around(Config(updates="no"), NOW) == Config(updates="no")
+    apt("(none)")
+    assert updates.from_apt() == ""
+
+
+def test_the_newest_of_what_the_two_say(
+    apt: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    apt("1.0.0")
+    monkeypatch.setattr(updates, "ask_github", lambda *_: "1.1.0")
+    assert updates.newer(updates.look_around(Config(updates="yes"), NOW)) == "1.1.0"
+    apt("1.2.0")
+    assert updates.newer(updates.look_around(Config(updates="yes"), NOW)) == "1.2.0"
+
+
+def test_without_an_answer_from_apt(
+    apt: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def slow(*_: object, **__: object) -> None:
+        raise subprocess.TimeoutExpired("apt-cache", 15)
+
+    monkeypatch.setattr(subprocess, "run", slow)
+    assert updates.from_apt() == ""
+    monkeypatch.setattr(shutil, "which", lambda _: None)
+    assert updates.from_apt() == ""
+
+
+def test_an_update_under_an_open_window(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    program = tmp_path / "ispbench-gui"
+    program.write_bytes(b"old")
+    assert not updates.replaced()  # from the source there is nothing to replace
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(program))
+    monkeypatch.setattr(updates, "_OPENED_WITH", updates._mark())
+    assert not updates.replaced()
+    new = tmp_path / "new"
+    new.write_bytes(b"new and bigger")
+    new.replace(program)  # what dpkg does
+    assert updates.replaced()
+    program.unlink()
+    assert not updates.replaced()  # in the middle of it: wait for the new one
 
 
 # --- what to leave out ----------------------------------------------------------------------------

@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QWidget
 
 from ispbench import __version__, updates
-from ispbench.gui import desktop, icons
+from ispbench.gui import icons
 from ispbench.gui.context import AppContext
 from ispbench.gui.widgets import Card, button, column, label, link, row
 from ispbench.i18n import N_, tr
@@ -58,7 +58,9 @@ def _news(ctx: AppContext, go: Callable[[str], object], done: Callable[[], objec
     return card
 
 
-def _newer(ctx: AppContext, version: str, done: Callable[[], object]) -> Card:
+def _newer(
+    ctx: AppContext, version: str, how: Callable[[], object], done: Callable[[], object]
+) -> Card:
     card = Card(margins=(22, 16, 22, 16))
 
     def not_this() -> None:
@@ -66,10 +68,8 @@ def _newer(ctx: AppContext, version: str, done: Callable[[], object]) -> Card:
         done()
 
     card.add(label(tr("Saiu a versão {v}").format(v=version), "h3"))
-    card.add(label(tr("Você usa a {v}. Baixe e instale por cima: nada seu se perde.").format(
-        v=__version__), "muted"))  # fmt: skip
-    card.add(row(button(tr("Abrir a página"), "primary",
-                        on_click=lambda: desktop.open_url(updates.PAGE)),
+    card.add(label(tr("Você usa a {v}. Nada seu se perde.").format(v=__version__), "muted"))
+    card.add(row(button(tr("Como atualizar"), "primary", on_click=how),
                  link(tr("Pular esta versão"), not_this), None))  # fmt: skip
     return card
 
@@ -93,11 +93,11 @@ def _question(ctx: AppContext, done: Callable[[], object]) -> Card:
 
 def card(ctx: AppContext, go: Callable[[str], object], done: Callable[[], object], *,
          measured_once: bool) -> QWidget | None:  # fmt: skip
-    """What to say now, if anything. ``done``: it was dealt with."""
+    """What to say now, if anything. ``go`` also knows ``update``. ``done``: it was dealt with."""
     if ctx.example:
         return None
     if version := updates.newer(ctx.config):
-        return _newer(ctx, version, done)
+        return _newer(ctx, version, lambda: go("update"), done)
     if has_news(ctx):
         return _news(ctx, go, done)
     if not ctx.config.updates and measured_once and not updates.brought_by_the_system():
@@ -106,9 +106,9 @@ def card(ctx: AppContext, go: Callable[[str], object], done: Callable[[], object
 
 
 def look(ctx: AppContext) -> object:
-    """In a thread: the choices with what GitHub said, or nothing when it is not the time."""
-    now = datetime.now(UTC)
-    return updates.look(ctx.config, now) if updates.is_due(ctx.config, now) else None
+    """In a thread: the choices with what was found, or nothing when it is all as before."""
+    found = updates.look_around(ctx.config, datetime.now(UTC))
+    return found if found != ctx.config else None
 
 
 __all__ = ["NEWS", "VERSION", "card", "has_news", "look"]

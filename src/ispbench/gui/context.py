@@ -49,6 +49,8 @@ class AppContext(QObject):
     """Runs or scenarios were added, changed or removed."""
     active_changed = Signal()
     """Another scenario became the active one."""
+    config_changed = Signal()
+    """The person chose something else, here or in the terminal."""
     said = Signal(object)
     """A ``toast.Said``: a short notice for the window to show."""
 
@@ -182,6 +184,7 @@ class AppContext(QObject):
         config_changed = chosen_at is not None and chosen_at != self._config_at and not self.example
         if config_changed:
             self.config, self._config_at = config_module.load(), chosen_at
+            self.config_changed.emit()
         if config_changed or self._data_version() != self._seen:
             self.data_changed.emit()
 
@@ -202,6 +205,7 @@ class AppContext(QObject):
             return
         config_module.save(settings)
         self._config_at = self._config_time()
+        self.config_changed.emit()
 
     @staticmethod
     def _config_time() -> int | None:

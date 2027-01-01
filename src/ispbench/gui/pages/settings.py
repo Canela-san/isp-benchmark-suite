@@ -148,6 +148,8 @@ class SettingsPage(Page):
     size_changed = Signal()
     """The app has to open again."""
     see_example = Signal()
+    look_for_updates = Signal()
+    """Now, because the person clicked."""
 
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
@@ -685,6 +687,7 @@ class SettingsPage(Page):
             look.toggled.connect(lambda on: self.ctx.save_config(
                 self.ctx.config.with_(updates="yes" if on else "no", updates_at="")))  # fmt: skip
             card.add(look)
+            card.add(row(button(tr("Procurar agora"), on_click=self.look_for_updates.emit), None))
         self.checks = label("", rich=True, selectable=True)
         self.checks.setAccessibleName(tr("Resultado da verificação do computador"))
         self.checks.hide()

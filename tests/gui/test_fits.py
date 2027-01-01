@@ -51,6 +51,7 @@ from ispbench.gui.plan.draft import Draft
 from ispbench.gui.plan.model_view import ModelDialog
 from ispbench.gui.plan.walls_table import WallsDialog
 from ispbench.gui.rooms import RoomDialog
+from ispbench.gui.update_notice import UpdateDialog
 from tests.gui.conftest import settle
 from tests.homes import draw_home
 
@@ -198,6 +199,7 @@ def _every_dialog(
         SideDialog: lambda: SideDialog(ctx, window, now.table, None),
         PanelsDialog: lambda: PanelsDialog(ctx, window),
         AssembleDialog: lambda: AssembleDialog(ctx, window, now),
+        UpdateDialog: lambda: UpdateDialog(ctx, window, "9.9.9", lambda: None),
         dialogs.TableDialog: lambda: dialogs.TableDialog("Uma tabela", ["A", "B"], [], window),
     }
 

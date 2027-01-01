@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 import pytest
 from PySide6.QtCore import QSize
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractButton,
     QApplication,
@@ -32,6 +32,7 @@ from ispbench.gui.main_window import NARROW_WIDTH, SIDE_WIDTH, MainWindow
 from ispbench.gui.pages.cleanup_dialog import CleanupDialog
 from ispbench.gui.pages.home import PARTS
 from ispbench.gui.pages.settings import SECTIONS, THEMES
+from ispbench.gui.update_notice import UpdateDialog
 
 
 def said(widget: QWidget) -> str:
@@ -307,8 +308,63 @@ def test_a_newer_version_is_told_to_who_said_yes(
     assert ctx.config.updates == "yes" and "Avisar quando" not in said(window.home)
     window._updates_known(ctx.config.with_(updates_found="9.9.9", updates_at="x"))
     assert "Saiu a versão 9.9.9" in said(window.home)
+    assert window.update_button.isVisible() and "9.9.9" in window.update_button.text()
     written(window.home, "Pular esta versão")[0].click()
     assert "9.9.9" not in said(window.home) and ctx.config.updates_off == "9.9.9"
+    assert not window.update_button.isVisible()
+
+
+@pytest.mark.parametrize("kind", ["deb", "setup"])
+def test_how_to_get_the_newer_version(
+    window: MainWindow, ctx: AppContext, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    opened: list[str] = []
+    monkeypatch.setattr("ispbench.gui.desktop.open_url", opened.append)
+    monkeypatch.setattr(updates, "kind", lambda: kind)
+    ctx.save_config(ctx.config.with_(updates_found="9.9.9"))
+    window.show_screen("history")  # in sight from any screen
+    window.update_button.click()
+    dialog = window.findChild(UpdateDialog)
+    assert dialog is not None and "9.9.9" in said(dialog)
+    written(dialog, "Ver o que mudou")[0].click()
+    assert opened.pop().endswith("/releases/tag/v9.9.9")
+    dialog.now.click()
+    if kind == "deb":
+        assert QGuiApplication.clipboard().text() == updates.APT
+        assert "Copiado" in said(dialog)
+        written(dialog, "Pular esta versão")[0].click()
+        assert not window.update_button.isVisible()
+    else:
+        assert opened == [updates.PAGE]
+
+
+def test_the_app_was_updated_while_open(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+    window.rebuild_requested.connect(asked.append)
+    monkeypatch.setattr(updates, "replaced", lambda: True)
+    window._each_minute()
+    assert window.update_button.text().strip() == "Abrir a versão nova"
+    dialog = window.show_update()
+    assert dialog is not None and "já está instalada" in said(dialog)
+    dialog.now.click()
+    assert asked == ["size"]
+
+
+def test_looking_for_a_version_now(
+    window: MainWindow, ctx: AppContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(updates, "brought_by_the_system", lambda: False)
+    window.show_screen("settings")
+    monkeypatch.setattr(window, "show_update", lambda: None)
+    assert written(window.settings, "Procurar agora")
+    for answer, told in (("", "Não deu para saber"), ("0.0.1", "já tem a versão mais nova")):
+        window._answered(answer)
+        assert told in window.toast.text.text()
+    ctx.save_config(ctx.config.with_(updates="no", updates_off="9.9.9"))
+    window._answered("9.9.9")
+    assert window.update_button.isVisible() and ctx.config.updates_off == ""
 
 
 # --- what to leave out ----------------------------------------------------------------------------

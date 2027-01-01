@@ -359,6 +359,9 @@ def stylesheet(t: Tokens) -> str:
     }}
     QToolButton[nav="true"]:hover {{ background: {t.sidebar_hover}; }}
     QToolButton[nav="true"]:focus {{ border: 2px solid {t.accent}; }}
+    QToolButton[update="true"] {{
+        color: {t.accent}; border: 1px solid {t.accent}; font-weight: 600; padding: 8px 11px;
+    }}
     QToolButton[nav="true"]:checked {{
         background: {t.accent};
         color: {t.accent_text};
