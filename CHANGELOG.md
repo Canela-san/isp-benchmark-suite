@@ -4,7 +4,9 @@ Todas as mudanças relevantes, da mais nova para a mais antiga. O formato segue 
 
 ## [Não lançado]
 
-A versão 1.0.0, em construção. O app mostra quando uma campanha está medindo, diz o que é normal na sua conexão, responde mais rápido e perdeu várias quedas.
+## [1.0.0] - 2027-01-01
+
+O app mostra quando uma campanha está medindo, diz o que é normal na sua conexão, avisa quando há versão nova e responde mais rápido. E vários erros que fechavam a janela sozinha foram corrigidos.
 
 > **Vem de uma versão até a 0.8?** Abra o app uma vez com a [0.9.1](https://github.com/Canela-san/isp-benchmark-suite/releases/tag/v0.9.1) antes de atualizar. Quem já usa a 0.9 não precisa fazer nada.
 
@@ -31,7 +33,7 @@ A versão 1.0.0, em construção. O app mostra quando uma campanha está medindo
   - relatórios, exportações, importações e imagens são feitos à parte: a janela continua respondendo (gerar um relatório com mapas a segurava por 2 segundos);
   - no Linux, a janela não para mais por um décimo de segundo enquanto o mapa ou uma análise faz contas;
   - quando chega uma medição nova durante uma análise, o Início se refaz em 0,3 s, e não em mais de 1 s;
-  - marcar todas as medições do Histórico responde na hora.
+  - marcar todas as medições do Histórico responde na hora;
   - mover uma medição de cenário é imediato (levava 2 segundos), e o fim de cada medição, também as de campanha, não fica mais pesado com o tempo de uso. A procura do cabo lento relia todas as medições para cada uma.
 - Links, números e botões alinhados com o texto em todas as telas, e as listas vazias dizem por onde começar.
 
@@ -381,7 +383,8 @@ A base do aplicativo: instala, abre, verifica o computador e importa as mediçõ
 
 - Os dados de medição (`datasets/` e `relatórios/`) saíram de todo o histórico do Git, porque tinham IP público, coordenadas e o nome da máquina.
 
-[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.9.1...HEAD
+[Não lançado]: https://github.com/Canela-san/isp-benchmark-suite/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.9.1...v1.0.0
 [0.9.1]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Canela-san/isp-benchmark-suite/compare/v0.7.0...v0.8.0
