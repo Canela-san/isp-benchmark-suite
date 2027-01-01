@@ -103,14 +103,13 @@ def test_a_calculation_waits_for_the_window(qtbot: QtBot, qapp: QApplication) ->
     thread = threading.Thread(target=work)
     thread.start()
     try:
-        qtbot.wait(60)
-        idle = steps[0]
+        qtbot.waitUntil(lambda: steps[0] > 20, timeout=5000)  # with nothing to do, it works
         QTimer.singleShot(0, click)
         qtbot.waitUntil(lambda: bool(answered), timeout=3000)
-        qtbot.wait(60)
-        assert steps[0] > idle + 10  # and it goes on afterwards
+        then = steps[0]
+        qtbot.waitUntil(lambda: steps[0] > then + 10, timeout=5000)  # and it goes on afterwards
     finally:
         over.set()
         thread.join(5)
         first.stop()
-    assert idle > 20 and answered[0] <= 8, (idle, answered)
+    assert answered[0] <= 8, answered

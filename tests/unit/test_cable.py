@@ -250,6 +250,38 @@ def test_a_faster_run_marks_the_slow_ones_of_before(db: Database) -> None:
     assert db.runs.mark_ports(here.id) == 0  # nothing left to change
 
 
+def test_each_card_has_its_own_best_in_one_pass(db: Database) -> None:
+    """Twice the runs, twice the work: it is asked after every measurement. Counted in steps of
+    the database, and not in time."""
+    scenario = make_scenario()
+    db.scenarios.add(scenario)
+    steps, done = [0], []
+
+    def step() -> int:
+        steps[0] += 1
+        return 0
+
+    cards, speeds_of = (None, "a", "b"), (100.0, 1000.0, 2500.0, None)
+    for size in (200, 400):
+        have = len(db.runs.select())
+        for n in range(have, size):
+            db.runs.add(RunBundle(run=make_run(
+                scenario.id, iface_kind=Medium.ETHERNET, adapter_key=cards[n % 3],
+                link_mbps=speeds_of[n * 7 % 4] if n % 3 else 100.0,
+            )))  # fmt: skip
+        steps[0] = 0
+        db.conn.set_progress_handler(step, 100)
+        db.runs.mark_ports(scenario.id)
+        db.conn.set_progress_handler(None, 100)
+        done.append(steps[0])
+    assert done[1] < 3 * done[0]
+    runs = db.runs.select()
+    best = {c: max(r.link_mbps or 0 for r in runs if r.adapter_key == c) for c in cards}
+    for run in runs:
+        slow = run.link_mbps is not None and run.link_mbps < best[run.adapter_key]
+        assert (PORT_BELOW in run.flags) is slow
+
+
 def test_a_port_that_never_did_its_best_is_known_by_both_ends(db: Database) -> None:
     """The first run ever is already at 100: the card and the router say they do a gigabit."""
     scenario = make_scenario()

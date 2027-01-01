@@ -32,6 +32,7 @@ A versão 1.0.0, em construção. O app mostra quando uma campanha está medindo
   - no Linux, a janela não para mais por um décimo de segundo enquanto o mapa ou uma análise faz contas;
   - quando chega uma medição nova durante uma análise, o Início se refaz em 0,3 s, e não em mais de 1 s;
   - marcar todas as medições do Histórico responde na hora.
+  - mover uma medição de cenário é imediato (levava 2 segundos), e o fim de cada medição, também as de campanha, não fica mais pesado com o tempo de uso. A procura do cabo lento relia todas as medições para cada uma.
 - Links, números e botões alinhados com o texto em todas as telas, e as listas vazias dizem por onde começar.
 
 ### Removido

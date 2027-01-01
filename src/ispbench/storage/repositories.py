@@ -1259,23 +1259,22 @@ class RunRepository:
     def mark_ports(self, scenario_id: str) -> int:
         """Mark the runs by the cable whose port was slower than it already was there, with the
         same card, or than both ends said they can do. Returns how many marks changed."""
-        best = """(SELECT max(o.link_mbps) FROM run AS o
-                    WHERE o.scenario_id = run.scenario_id AND o.iface_kind = 'ethernet'
-                      AND o.computer_id IS run.computer_id AND o.adapter_key IS run.adapter_key)"""
-        able = """coalesce(min(json_extract(context_json, '$.port_max_mbps'),
-                               json_extract(context_json, '$.port_peer_mbps')), 0)"""
-        rows = self._conn.execute(
-            f"""SELECT id, flags, link_mbps < max({best}, {able}) AS below FROM run
-                WHERE scenario_id = ? AND iface_kind = 'ethernet' AND link_mbps IS NOT NULL""",  # noqa: S608
-            (scenario_id,),
-        )
+        # The best of each card in one pass. Looking for it again at each run, as it was, took two
+        # seconds with 3,000 of them, after every measurement.
+        rest = """FROM (SELECT id, flags, link_mbps,
+                max(link_mbps) OVER (PARTITION BY computer_id, adapter_key) AS best,
+                coalesce(min(json_extract(context_json, '$.port_max_mbps'),
+                             json_extract(context_json, '$.port_peer_mbps')), 0) AS able
+            FROM run
+            WHERE scenario_id = ? AND iface_kind = 'ethernet' AND link_mbps IS NOT NULL)"""
+        line = "json_array(id, flags, link_mbps < max(best, able))"
         changed = []
-        for row in rows:
-            flags = json.loads(row["flags"])
-            if bool(row["below"]) != (PORT_BELOW in flags):
+        for text in unhurried(lines(self._conn, line, rest, (scenario_id,))):
+            run_id, marks, below = json.loads(text)
+            flags = json.loads(marks)
+            if bool(below) != (PORT_BELOW in flags):
                 others = [f for f in flags if f != PORT_BELOW]
-                changed.append((_json_list([*others, PORT_BELOW] if row["below"] else others),
-                                row["id"]))  # fmt: skip
+                changed.append((_json_list([*others, PORT_BELOW] if below else others), run_id))
         if changed:
             self._conn.executemany("UPDATE run SET flags = ? WHERE id = ?", changed)
         return len(changed)
