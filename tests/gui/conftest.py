@@ -4,6 +4,7 @@ import asyncio
 import os
 import sys
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -21,7 +22,8 @@ if sys.platform == "win32":
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMainWindow, QWidget
 from pytestqt.qtbot import QtBot
 
 from ispbench import config as config_module
@@ -172,3 +174,30 @@ def window(qtbot: QtBot, ctx: AppContext) -> MainWindow:
     main.show()
     qtbot.waitExposed(main)
     return main
+
+
+@contextmanager
+def no_loose_windows() -> Iterator[None]:
+    """A widget shown before it has a place, or after it lost it, blinks as a window of its own."""
+    app = QApplication.instance()
+    assert app is not None
+    loose = []
+
+    class Watch(QObject):
+        def eventFilter(self, seen: QObject, event: QEvent) -> bool:  # noqa: N802 - Qt
+            if (
+                event.type() is QEvent.Type.Show and isinstance(seen, QWidget) and seen.isWindow()
+                and not isinstance(seen, (QMainWindow, QDialog))
+                and seen.windowType() not in (Qt.WindowType.Popup, Qt.WindowType.ToolTip)
+            ):  # fmt: skip
+                words = [x.text() for x in (seen, *seen.findChildren(QLabel)) if hasattr(x, "text")]
+                loose.append((type(seen).__name__, words[:2]))
+            return False
+
+    watch = Watch()
+    app.installEventFilter(watch)
+    try:
+        yield
+    finally:
+        app.removeEventFilter(watch)
+    assert not loose, loose

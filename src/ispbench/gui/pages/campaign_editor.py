@@ -24,7 +24,7 @@ from ispbench.domain import Campaign, Profile, Scenario
 from ispbench.gui import dialogs
 from ispbench.gui.context import AppContext
 from ispbench.gui.rooms import RoomCombo
-from ispbench.gui.widgets import Card, Combo, NameCombo, Sheet, button, grid, label
+from ispbench.gui.widgets import Card, Combo, NameCombo, Sheet, button, grid, label, show_if
 from ispbench.i18n import N_, tr, trn
 
 LENGTHS = (3, 7, 14, 30, 90, None)
@@ -74,7 +74,7 @@ class CampaignEditor(Sheet):
             choices.addWidget(radio, index // 2, index % 2)
         layout.addLayout(choices)
         self.detail = label("", "muted")
-        self.detail.setVisible(campaign is None)
+        show_if(self.detail, campaign is None)
         layout.addWidget(self.detail)
 
         form = QFormLayout()

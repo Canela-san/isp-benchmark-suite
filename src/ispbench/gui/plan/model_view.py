@@ -31,7 +31,7 @@ from ispbench.gui.plan.drawing import HeatPicture
 from ispbench.gui.plan.view import View
 from ispbench.gui.plan.volumes import Block, Piece
 from ispbench.gui.theme import Tokens
-from ispbench.gui.widgets import button, label, within_screen
+from ispbench.gui.widgets import button, label, show_if, within_screen
 from ispbench.i18n import tr
 
 SLAB_MM = 220
@@ -337,7 +337,7 @@ class ModelDialog(QDialog):
         inside.setChecked(True)
         inside.toggled.connect(self.view.set_furnished)
         self.colors = QCheckBox(tr("Cores do sinal"))
-        self.colors.setVisible(heat is not None)
+        show_if(self.colors, heat is not None)
         self.colors.setChecked(heat is not None)
         self.colors.toggled.connect(lambda _: self._show(self.view.floor.id))
         spin = QCheckBox(tr("Girar sozinha"))

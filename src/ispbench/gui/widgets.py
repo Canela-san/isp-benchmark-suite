@@ -339,6 +339,15 @@ def tabular(widget: QLabel) -> QLabel:
     return widget
 
 
+def show_if(widget: QWidget, on: bool) -> None:
+    """``setVisible`` for a widget that may not have its place yet. Shown right away, it would be a
+    window of its own for a moment; not hidden, it comes up with the rest of the screen."""
+    if on and widget.parentWidget() is None:
+        widget.setAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide, False)
+    else:
+        widget.setVisible(on)
+
+
 def set_role(widget: QWidget, role: str) -> None:
     widget.setProperty("role", role)
     style = widget.style()
@@ -1168,6 +1177,9 @@ def clear_layout(layout: QLayout) -> None:
             break
         widget = item.widget()
         if widget is not None:
+            # Hidden on purpose: Qt may still have it in line to be shown, and it would come up as
+            # a window of its own.
+            widget.hide()
             widget.setParent(None)
             widget.deleteLater()
         else:

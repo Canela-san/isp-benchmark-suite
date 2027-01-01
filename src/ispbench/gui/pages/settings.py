@@ -51,6 +51,7 @@ from ispbench.gui.widgets import (
     label,
     link,
     row,
+    show_if,
 )
 from ispbench.i18n import LANGUAGES, N_, tr, trn
 from ispbench.runner import live
@@ -536,7 +537,7 @@ class SettingsPage(Page):
         inside = row(words[0], start, words[1], end)
         inside.setContentsMargins(0, 0, 0, 0)
         hours.setLayout(inside)
-        hours.setVisible(config.quiet_days != "none")
+        show_if(hours, config.quiet_days != "none")
         quiet.currentIndexChanged.connect(lambda i: hours.setVisible(i > 0))
         limits = sorted({*MONTHLY_GB, config.monthly_limit_gb})
         limit = self._choice(

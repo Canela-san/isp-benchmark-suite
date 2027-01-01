@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QDialog, QLineEdit, QWidget
 from ispbench.domain import Scenario
 from ispbench.domain.floorplan import MAX_NAME
 from ispbench.gui.context import AppContext
-from ispbench.gui.widgets import NameCombo, Sheet, button, grid
+from ispbench.gui.widgets import NameCombo, Sheet, button, grid, show_if
 from ispbench.i18n import N_, tr
 from ispbench.services import clean_room, known_rooms
 
@@ -59,7 +59,7 @@ class RoomDialog(Sheet):
         self.accept_button.setDefault(True)
         self.accept_button.setEnabled(False)
         clear = button(tr("Tirar o cômodo"), on_click=partial(self._choose, None))
-        clear.setVisible(can_clear)
+        show_if(clear, can_clear)
         self.buttons(clear, None, button(tr("Cancelar"), on_click=self.reject), self.accept_button)
         self.name.setFocus()
 

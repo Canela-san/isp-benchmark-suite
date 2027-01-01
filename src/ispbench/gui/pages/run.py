@@ -83,6 +83,7 @@ from ispbench.gui.widgets import (
     link,
     more,
     row,
+    show_if,
     tabular,
     titled,
 )
@@ -242,7 +243,7 @@ class RunPage(Page):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
         compare = link(tr("Comparar com todas as medições"), self._compare_connections)
-        compare.setVisible(len({n.split(" · ")[0] for n in names}) > 1)
+        show_if(compare, len({n.split(" · ")[0] for n in names}) > 1)
         layout.addLayout(titled(label(tr("Cada conexão, no mesmo teste"), "h3"), compare))
         sentence = fastest_sentence(list(zip(names, found, strict=True)))
         if sentence:
@@ -873,7 +874,8 @@ class RunPage(Page):
         for chart, title in ((latency, tr("Latência")), (speed, tr("Velocidade"))):
             card = Card()
             table = link(tr("Ver como tabela"), partial(dialogs.show_table, self, title, chart))
-            table.setVisible(bool(chart.series))
+            if not chart.series:
+                table.hide()  # never shown before it has a place, or it is a window for a moment
             card.add(titled(label(title, "h3"), table))
             card.add(chart, 1)
             cards.append(card)

@@ -52,7 +52,7 @@ from ispbench.gui.plan.model_view import ModelDialog
 from ispbench.gui.plan.walls_table import WallsDialog
 from ispbench.gui.rooms import RoomDialog
 from ispbench.gui.update_notice import UpdateDialog
-from tests.gui.conftest import settle
+from tests.gui.conftest import no_loose_windows, settle
 from tests.homes import draw_home
 
 pytestmark = pytest.mark.gui
@@ -214,10 +214,11 @@ def test_every_window_shows_all_its_words(
     made = _every_dialog(styled, window, two_scenarios[1], tmp_path)
     problems = []
     for kind, make in made.items():
-        dialog = make()
-        dialog.show()
-        for _ in range(4):
-            QApplication.processEvents()
+        with no_loose_windows():
+            dialog = make()
+            dialog.show()
+            for _ in range(4):
+                QApplication.processEvents()
         name = kind.__name__
         problems += [f"{name}: {p}" for p in cut(dialog) + _foot_in_sight(dialog)]
         if screen == "small" and dialog.height() > SMALL.height():

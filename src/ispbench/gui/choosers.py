@@ -32,7 +32,7 @@ from ispbench.explore.filters import METRIC, TEXT, UNKNOWN, WHEN, Filter, betwee
 from ispbench.explore.table import Table
 from ispbench.gui import icons
 from ispbench.gui.theme import Tokens
-from ispbench.gui.widgets import DateBox, button, label, row
+from ispbench.gui.widgets import DateBox, button, label, row, show_if
 from ispbench.i18n import tr
 
 KEY = Qt.ItemDataRole.UserRole
@@ -194,7 +194,7 @@ class ListPopup(Popup):
         self.setAccessibleName(title)
         self.list = _List(tokens, title)
         self.search = _Search(tokens, self.list, self._take)
-        self.search.setVisible(len(entries) > MANY)
+        show_if(self.search, len(entries) > MANY)
         group = None
         for entry in entries:
             if entry.group and entry.group != group:

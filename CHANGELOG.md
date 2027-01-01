@@ -44,6 +44,7 @@ O app mostra quando uma campanha está medindo, e a sua medição espera a vez e
 - **O app podia fechar sozinho** ao trocar de tema ou de idioma, ou ao sair, com alguma resposta ainda a caminho (a procura de versão nova, a leitura da rede).
 - **O app podia fechar sozinho** também ao mudar o tamanho da janela logo depois de trocar de aba ou de medição.
 - **A Análise parava com erro** quando uma das duas linhas não tinha nenhuma medição naquele filtro.
+- **Janelinhas que piscavam** ao abrir uma medição, criar uma campanha ou um cenário e em algumas listas: eram pedaços da tela mostrados antes de ter lugar.
 - Passar o mouse num gráfico que acabava de aparecer podia dar erro.
 - No terminal, `ispbench analyze --out` não gravava desenhos sem uma tela aberta (por SSH, por exemplo) em áreas de trabalho como o COSMIC. E uma pasta proibida, um disco cheio ou um banco danificado agora dão uma frase, e não um erro técnico.
 - **Apagar todos os dados não funcionava para quem tem uma planta desenhada.** O app dizia "Algo deu errado aqui" e não apagava nada.

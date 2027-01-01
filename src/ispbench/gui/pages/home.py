@@ -56,6 +56,7 @@ from ispbench.gui.widgets import (
     level_badge,
     link,
     row,
+    show_if,
     tabular,
     titled,
 )
@@ -705,7 +706,7 @@ class HomePage(Page):
         line = row(spacing=8)
         line.setContentsMargins(0, 0, 0, 0)
         holder.setLayout(line)
-        holder.setVisible(scenario is not None and now is not None)
+        show_if(holder, scenario is not None and now is not None)
         if scenario is None or now is None:
             return
         if not now:

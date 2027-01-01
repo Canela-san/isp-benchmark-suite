@@ -35,6 +35,7 @@ from ispbench.gui.widgets import (
     label,
     line_while_more,
     row,
+    show_if,
     within_screen,
 )
 from ispbench.i18n import N_, tr
@@ -116,7 +117,7 @@ class ScenarioEditor(QDialog):
         )
         self.detect.setToolTip(tr("Descobre a operadora, o roteador e a conexão em uso agora."))
         self.detected = label("", "small")
-        self.detect.setVisible(connected is not None)
+        show_if(self.detect, connected is not None)
         found = row(self.detect, spacing=12)
         found.addWidget(self.detected, 1)
         layout.addLayout(found)

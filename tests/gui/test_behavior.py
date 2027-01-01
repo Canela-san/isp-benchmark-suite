@@ -35,7 +35,7 @@ from ispbench.gui.widgets import Combo, SpeedBox
 from ispbench.netinfo import NetContext
 from ispbench.watch.autostart import MemoryAutostart
 from tests.factories import make_scenario
-from tests.gui.conftest import WIDE, settle
+from tests.gui.conftest import WIDE, no_loose_windows, settle
 from tests.homes import SWEEP, draw_home, measure_at
 
 pytestmark = pytest.mark.gui
@@ -387,3 +387,22 @@ def test_other_programs_get_the_systems_libraries(
     assert desktop.open_path(tmp_path)
     assert seen == [None, "/usr/local/lib"]
     assert os.environ["LD_LIBRARY_PATH"] == "/opt/ispbench/_internal"
+
+
+def test_no_piece_of_a_screen_shows_up_as_a_window(
+    window: MainWindow, ctx: AppContext, two_scenarios: tuple[Scenario, Scenario]
+) -> None:
+    del two_scenarios
+    with no_loose_windows():
+        for name in window.screens:
+            if name not in ("run", "measuring"):
+                window.show_screen(name)
+                settle(window)
+                QApplication.processEvents()
+        for _ in range(2):
+            for run in ctx.db.runs.select(limit=4):
+                window.open_run(run.id)
+                QApplication.processEvents()
+            ctx.data_changed.emit()
+            window.show_screen("home")
+            QApplication.processEvents()

@@ -51,6 +51,7 @@ from ispbench.gui.widgets import (
     label,
     nothing_yet,
     row,
+    show_if,
     within_screen,
 )
 from ispbench.i18n import N_, tr
@@ -377,7 +378,7 @@ class AssembleDialog(QDialog):
         note = QLineEdit(board.note if isinstance(board, Board) else "")
         note.setPlaceholderText(tr("O que dizer dele (opcional)"))
         note.setAccessibleName(tr("O que dizer de {name}").format(name=name))
-        note.setVisible(on)
+        show_if(note, on)
         check.toggled.connect(note.setVisible)
         up = button("", "ghost", icon_name="arrow-up", tokens=t)
         up.setAccessibleName(tr("Subir {name}").format(name=name))
