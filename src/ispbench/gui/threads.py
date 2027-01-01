@@ -24,7 +24,8 @@ class _Keeper(QObject):
 
     def keep(self, thread: threading.Thread, work: Callable[[], object]) -> None:
         self.held.append((thread, work))
-        self._timer.start()
+        if not self._timer.isActive():  # starting it again would put off its time, maybe forever
+            self._timer.start()
 
     def let_go(self) -> None:
         self.held = [(thread, work) for thread, work in self.held if thread.is_alive()]

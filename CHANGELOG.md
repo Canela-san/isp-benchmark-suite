@@ -50,6 +50,7 @@ O app mostra quando uma campanha está medindo, e a sua medição espera a vez e
 - **Apagar todos os dados não funcionava para quem tem uma planta desenhada.** O app dizia "Algo deu errado aqui" e não apagava nada.
 - **Atualizar o app no meio de uma medição de campanha** fazia o agendamento terminar com erro no fim. A medição ficava guardada, mas o aviso não saía.
 - Em Cenários, com a janela estreita, o segundo cartão passava da borda.
+- Nomes cortados com reticências nos gráficos de Estabilidade e de usos: agora ocupam duas linhas quando precisam.
 - Na tela Medindo, por Wi-Fi, a lista de etapas passava da largura da janela e cortava o lado direito.
 - Apagar um cenário ou restaurar um backup agora também espera a medição de uma campanha.
 - O título de uma campanha com colchetes ou dois-pontos saía incompleto no terminal.

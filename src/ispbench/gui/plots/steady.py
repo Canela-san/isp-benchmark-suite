@@ -31,8 +31,21 @@ class SteadyPlot(Plot):
     # --- where things go ------------------------------------------------------------------------
 
     def _names(self, width: float) -> float:
-        longest = max((self._wide(g.name, 13, 600) for g in self.steady.groups), default=0.0)
-        return min(max(longest + 30, 150.0), 0.24 * width)
+        longest = max(
+            (max(self._wide(g.name, 13, 600), self._wide(self._note(g), 11))
+             for g in self.steady.groups), default=0.0,
+        )  # fmt: skip
+        return min(max(longest + 32, 150.0), 0.24 * width)
+
+    @staticmethod
+    def _note(group: Steady.Group) -> str:
+        """``245 medições, 3 ruins``."""
+        text = textfmt.runs(group.runs)
+        if group.unsteady:
+            text = trn("{runs}, {n} ruim", "{runs}, {n} ruins", group.unsteady).format(
+                runs=text, n=group.unsteady
+            )
+        return text
 
     def _wide(self, text: str, size: int, weight: int = 500) -> float:
         font = QFont(self.font())
@@ -125,12 +138,7 @@ class SteadyPlot(Plot):
         look.key(x, y + 9, group.side, line=False)
         look.text(QRectF(x + 18, y, width - 18, 18), group.name, size=13, weight=600,
                   color=look.t.text)  # fmt: skip
-        text = textfmt.runs(group.runs)
-        if group.unsteady:
-            text = trn("{runs}, {n} ruim", "{runs}, {n} ruins", group.unsteady).format(
-                runs=text, n=group.unsteady
-            )
-        look.text(QRectF(x + 18, y + 19, width - 18, 15), text)
+        look.text(QRectF(x + 18, y + 19, width - 18, 15), self._note(group))
 
     def _score(self, look: Look, group: Steady.Group, index: int, rect: QRectF) -> None:
         """The number, the word and the bar, which also shows how sure the number is."""

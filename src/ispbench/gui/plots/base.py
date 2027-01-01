@@ -129,6 +129,21 @@ class Look:
         fits = QFontMetricsF(font).elidedText(text, Qt.TextElideMode.ElideRight, rect.width() + 1)
         self.painter.drawText(rect, align, fits)
 
+    def name(self, rect: QRectF, text: str, *, size: int = 12, weight: int = 600,
+             color: str = "") -> None:  # fmt: skip
+        """In two lines when one is not enough: a name cut in half is no name."""
+        spaces = [n for n, letter in enumerate(text) if letter == " "]
+        if not spaces or self.width_of(text, size, weight) <= rect.width() + 1:
+            self.text(rect, text, size=size, weight=weight, color=color)
+            return
+        # As even as they can be, so that the longer of the two is as short as possible.
+        at = min(spaces, key=lambda n: max(self.width_of(text[:n], size, weight),
+                                           self.width_of(text[n + 1 :], size, weight)))  # fmt: skip
+        high, middle = size + 2.0, rect.center().y()
+        for line, part in ((-1, text[:at]), (0, text[at + 1 :])):
+            self.text(QRectF(rect.left(), middle + line * high, rect.width(), high), part,
+                      size=size, weight=weight, color=color)  # fmt: skip
+
     def dashed(self, a: QPointF, b: QPointF, color: str, width: float = 1.5) -> None:
         pen = QPen(self.ink(color), width)
         pen.setDashPattern([4.0, 2.7])

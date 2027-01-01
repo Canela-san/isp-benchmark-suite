@@ -197,8 +197,7 @@ class ForestPlot(Plot):
             y = top + index * self._high
             look.pen(t.chart_grid)
             look.painter.drawLine(QPointF(0, y), QPointF(width, y))
-            look.text(QRectF(0, y, names - 10, self._high), name, size=12, weight=600,
-                      color=t.text)  # fmt: skip
+            look.name(QRectF(0, y, names - 10, self._high), name, color=t.text)
             for place, item in enumerate(found):
                 middle = y + self._high / 2 + (place - (len(found) - 1) / 2) * 15
                 self._mark(look, item, forest.others[place][1], middle)
@@ -320,8 +319,7 @@ class BarsPlot(Plot):
             few = bar.count < FEW
             again = index > 0 and bars.bars[index - 1].key == bar.key
             if not again:
-                look.text(QRectF(0, y, names - 10, self.ROW), bar.name, size=12, weight=600,
-                          color=t.text)  # fmt: skip
+                look.name(QRectF(0, y, names - 10, self.ROW), bar.name, color=t.text)
             end = x(bar.value)
             color = look.color(bar.side)
             rect = QRectF(min(zero, end), y + 8, max(2.0, abs(end - zero)), self.ROW - 16)
@@ -470,7 +468,7 @@ class UsesPlot(Plot):
             y = self._head + index * self.ROW
             look.pen(t.chart_grid)
             look.painter.drawLine(QPointF(0, y), QPointF(width, y))
-            look.text(QRectF(0, y, names - 10, self.ROW), use, size=12, weight=600, color=t.text)
+            look.name(QRectF(0, y, names - 10, self.ROW), use, color=t.text)
             for place, verdict in enumerate(found):
                 level: Level | None = verdict.level if verdict else None
                 x = names + place * wide

@@ -13,11 +13,12 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QImage, QMouseEvent, QPainter
+from PySide6.QtGui import QFontMetricsF, QImage, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
+from ispbench import i18n
 from ispbench.domain import Medium
 from ispbench.explore import Board, Chart, Table, View, load
 from ispbench.explore.answer import Answer, answer
@@ -330,3 +331,34 @@ def test_the_mouse_over_a_chart_not_drawn_yet_or_with_nothing(qtbot: QtBot, whol
                 assert plot.spot is None
                 plot.grab()
                 over(plot)
+
+
+@pytest.mark.parametrize("code", ["pt_BR", "en"])
+def test_no_chart_cuts_its_words(
+    example_path: Path, code: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In the widths of the app, with the names and the texts of two ISPs and of four rooms."""
+    cut = set()
+
+    class Watched(QFontMetricsF):
+        def elidedText(  # noqa: N802 - Qt
+            self, text: str, mode: Qt.TextElideMode, width: float, flags: int = 0
+        ) -> str:
+            shown = super().elidedText(text, mode, width, flags)
+            if shown != text:
+                cut.add((text, shown))
+            return shown
+
+    monkeypatch.setattr("ispbench.gui.plots.base.QFontMetricsF", Watched)
+    i18n.set_language(code)
+    with Database.open(example_path) as db:
+        table = load(db)
+        for split in ("isp", "room"):
+            board = Board("Tudo", split=split, views=EVERY, even=False)
+            found = answer(table, board, samples=lambda ids: speed_samples(db, ids))
+            for chart in found.charts:
+                for part in chart.parts:
+                    plot = plot_for(LIGHT, part.data, chart.view, list(COLORS), chart.scale)
+                    for width in (540, 1000):
+                        drawn(plot, width)
+    assert not cut

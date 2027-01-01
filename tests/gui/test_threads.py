@@ -58,3 +58,16 @@ def test_many_windows_one_after_the_other(
         qapp.processEvents()
     assert not path.exists()
     assert not [t for t in threading.enumerate() if t.name == "ispbench-instance"]
+
+
+def test_the_ones_that_ended_are_let_go_while_others_begin(qtbot: QtBot) -> None:
+    """New ones faster than the keeper looks: the old ones cannot pile up."""
+    threads.start(lambda: None, "first").join(5)
+    keeper = threads._keeper
+    assert keeper is not None
+    keeper._timer.setInterval(60)
+    for _ in range(20):
+        threads.start(lambda: None, "more").join(5)
+        qtbot.wait(15)
+    assert len(keeper.held) < 15
+    keeper._timer.setInterval(threads.LOOK_MS)
